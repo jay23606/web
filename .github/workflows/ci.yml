@@ -1,0 +1,39 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # The two repositories sit side by side, as they do on a developer's machine.
+      - uses: actions/checkout@v4
+        with: { path: web }
+      - uses: actions/checkout@v4
+        with: { repository: manydb/engine, path: engine }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.sum
+      - name: Types, unit tests and build
+        working-directory: web
+        run: npm ci && npm run typecheck && npm test && npm run build && test -s dist/index.html
+      - name: Build the engine
+        working-directory: engine
+        run: go build -o manydb .
+      # Both UIs must offer the same actions, menus and settings: the engine's parity tests read this source.
+      - name: Parity with the terminal UI
+        working-directory: engine
+        run: MANYDB_WEB_SRC="$GITHUB_WORKSPACE/web" make parity
+      - name: Browser tests
+        working-directory: web
+        run: npx playwright install --with-deps chromium && npx playwright test
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: playwright-report, path: web/playwright-report, if-no-files-found: ignore }

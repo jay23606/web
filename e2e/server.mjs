@@ -1,4 +1,5 @@
-// Starts manydb --frontend for the browser tests with a throwaway config: nothing of the developer's own
+// Starts the manydb engine (--frontend) for the browser tests; `vite preview` serves this repository's build in front of it.
+// It runs with a throwaway config: nothing of the developer's own
 // connections, history or settings is read or written. The SQLite file is created and filled by the
 // connection's bootstrap statements.
 import { spawn } from 'node:child_process'
@@ -9,9 +10,9 @@ import { fileURLToPath } from 'node:url'
 
 const port = process.argv[2] ?? '7812'
 const here = dirname(fileURLToPath(import.meta.url))
-const bin = resolve(process.env.MANYDB_BIN ?? join(here, '..', '..', process.platform === 'win32' ? 'manydb.exe' : 'manydb'))
+const bin = resolve(process.env.MANYDB_BIN ?? join(here, '..', '..', 'engine', process.platform === 'win32' ? 'manydb.exe' : 'manydb'))
 if (!existsSync(bin)) {
-  console.error(`manydb binary not found at ${bin}: run "make web build" in the repository root, or set MANYDB_BIN`)
+  console.error(`manydb binary not found at ${bin}: clone github.com/manydb/engine next to this repository and run "go build -o manydb ." there, or set MANYDB_BIN`)
   process.exit(1)
 }
 const root = mkdtempSync(join(tmpdir(), 'manydb-e2e-'))

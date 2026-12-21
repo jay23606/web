@@ -1,8 +1,10 @@
 import { defineConfig } from '@playwright/test'
 
-// Browser tests of the web UI: the real manydb binary serving the built app, against a SQLite file it creates.
-// Build first (`make web build` in the repository root), then `npm run test:e2e` here, or `make web-e2e`.
-const PORT = Number(process.env.MANYDB_E2E_PORT ?? 7812)
+// Browser tests of the web UI: this build (dist/, served by `vite preview`) in front of a real manydb engine, which
+// works on a SQLite file it creates. Build both first: `npm run build` here, and `go build -o manydb .` in the engine
+// repository cloned next to this one (or point MANYDB_BIN at a binary). Then `npm run test:e2e`.
+const PORT = Number(process.env.MANYDB_E2E_PORT ?? 7812) // the page, as the tests open it
+const API = PORT + 1 // the engine behind it
 
 export default defineConfig({
   testDir: 'e2e',
@@ -14,5 +16,8 @@ export default defineConfig({
   expect: { timeout: 7_000 },
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { baseURL: `http://127.0.0.1:${PORT}`, trace: 'retain-on-failure', viewport: { width: 1280, height: 800 } },
-  webServer: { command: `node e2e/server.mjs ${PORT}`, url: `http://127.0.0.1:${PORT}/api/meta`, reuseExistingServer: false, timeout: 30_000, stdout: 'pipe', stderr: 'pipe' },
+  webServer: [
+    { command: `node e2e/server.mjs ${API}`, url: `http://127.0.0.1:${API}/api/meta`, reuseExistingServer: false, timeout: 30_000, stdout: 'pipe', stderr: 'pipe' },
+    { command: `npx vite preview --host 127.0.0.1 --port ${PORT} --strictPort`, env: { MANYDB_API: `http://127.0.0.1:${API}` }, url: `http://127.0.0.1:${PORT}/`, reuseExistingServer: false, timeout: 30_000, stdout: 'pipe', stderr: 'pipe' },
+  ],
 })

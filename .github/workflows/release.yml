@@ -1,0 +1,28 @@
+name: release
+# A tag (v1.2.3) publishes the build as manydb-web_<version>.tar.gz with its checksum. The engine repository pins
+# one of these in web.lock and embeds it in the binary, so a web change ships when the engine moves its pin.
+on:
+  push:
+    tags: ["v[0-9]*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm test && npm run build && test -s dist/index.html
+      - name: Pack
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          tar -czf "manydb-web_${v}.tar.gz" -C dist .
+          sha256sum "manydb-web_${v}.tar.gz" > checksums.txt
+          cat checksums.txt >>"$GITHUB_STEP_SUMMARY"
+      - name: Publish
+        run: gh release create "$GITHUB_REF_NAME" manydb-web_*.tar.gz checksums.txt --generate-notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
