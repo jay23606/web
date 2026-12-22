@@ -55,7 +55,7 @@ export function DiagramTab({ sid, info, focus, onStructure, onPlan }: { sid: str
                     <span className="flex-1 min-w-0 truncate" title={c.name}>{c.name}</span><span className="text-ink-3 truncate max-w-[10ch]" title={c.type}>{c.type}</span>
                   </li>))}
               </ul>
-              {t.fks.map((k, i) => <div key={i} className="px-2.5 py-0.5 border-t border-rule text-ink-2 truncate" title={`${k.columns.join(', ')} → ${k.refTable}(${k.refColumns.join(', ')})`}>{k.columns.join(', ')} → {k.refTable}</div>)}
+              {t.fks.map((k, i) => <div key={i} className="px-2.5 py-0.5 border-t border-rule text-ink-2 truncate" title={`${k.columns.join(', ')} → ${k.refSchema && k.refSchema !== t.ref.Schema ? k.refSchema + '.' : ''}${k.refTable}(${k.refColumns.join(', ')})`}>{k.columns.join(', ')} → {k.refSchema && k.refSchema !== t.ref.Schema ? k.refSchema + '.' : ''}{k.refTable}</div>)}
             </section>
           )
         })}
