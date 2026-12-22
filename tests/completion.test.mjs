@@ -27,3 +27,15 @@ test('W-P2-08: alias. on a schema-qualified table keeps the schema', () => {
   assert.deepEqual(splitRef('customers'), ['', 'customers'])
   assert.equal(statementAt('select 1; select 2; select 3', 12).trim(), 'select 2')
 })
+
+test('#12: every table of a comma-separated FROM resolves', () => {
+  const pick = (sql, ...ks) => { const a = aliasesIn(sql); return ks.map((k) => a[k]) }
+  assert.deepEqual(pick('select * from customers c, orders o where c.id = o.cid', 'c', 'o'), ['customers', 'orders'])
+  assert.deepEqual(pick('select * from customers, app.orders as o, "Items" i order by 1', 'o', 'i'), ['app.orders', 'items'])
+  assert.deepEqual(pick('select * from (select a, b from inner_t t) s, orders o', 't', 'o'), ['inner_t', 'orders'])
+  assert.deepEqual(pick('select * from a x join b y on x.id = y.id, c z where 1 in (1, 2)', 'x', 'y', 'z'), ['a', 'b', 'c'])
+  assert.deepEqual(pick('update a x, b y set x.n = 1, y.m = 2', 'x', 'y', 'm'), ['a', 'b', undefined])
+  assert.deepEqual(tablesRead('select * from a x /* , no n */, b y -- , no m'), ['a', 'b'])
+  assert.deepEqual(tablesRead('insert into a select p, q from b y'), ['a', 'b'])
+  assert.deepEqual(tablesRead('select * from a x, '), ['a'])
+})
