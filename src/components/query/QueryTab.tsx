@@ -19,7 +19,7 @@ import { ExportDialog } from '../tools/ExportDialog'
 import { VariablesDialog } from './VariablesDialog'
 import { Dialog, GateFields, PlanDialog, ask, confirm } from '../shell/Dialogs'
 import { Select, type SelectHandle } from '../shell/Select'
-import { Grid, isNumeric, show, type GridRow, type Range } from '../grid/Grid'
+import { Grid, show, type GridRow, type Range } from '../grid/Grid'
 import { FindBar, newFind, type FindState } from '../grid/GridFind'
 import { SetValueDialog } from '../grid/SetValueDialog'
 import { SortDialog } from '../grid/SortDialog'
@@ -29,12 +29,12 @@ import { cfg } from '../../utils/config'
 import { foldedIndexes, loadHashes, saveHashes, stmtHash } from '../../utils/folds'
 import { ItemMenu } from '../grid/ItemMenu'
 import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfind'
-import { dupVals, editedMap, emptyPend, pendCount, planBody, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
+import { dupVals, editedMap, emptyPend, leftOver, onNewRows, pendCount, planBody, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
 import { CellEditor, type CellTarget } from '../grid/CellEditor'
 import { ExplainDialog } from './ExplainDialog'
 import { completionKeys, completionSource, type Env } from './Completion'
 import { cmTheme } from './cmtheme'
-import { normItem, stmtAt } from '../../utils/results'
+import { compareValues, normItem, stmtAt } from '../../utils/results'
 import { visible } from '../../utils/visible'
 
 // parameter values are remembered per session, so running a statement again pre-fills the dialog
@@ -127,6 +127,8 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   const [pends, setPends] = useState<Record<string, Pend>>({})
   const pendsRef = useRef(pends); pendsRef.current = pends
   const hist = useRef<Step[]>([]), undone = useRef<Step[]>([])
+  const pendsNow = useRef(pends); pendsNow.current = pends
+  const sent = useRef<Pend>(emptyPend()) // the changes the last plan was made from
   const nextId = useRef(1)
   const [plan, setPlan] = useState<Plan | null>(null)
   const busy = useRef(false)
@@ -146,6 +148,8 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     if (d.autoPinned && !pinnedRef.current) notify('This tab now keeps one connection until COMMIT or ROLLBACK')
     setPinned(!!d.pinned); setInTx(!!d.inTx)
   }
+  // the server rolled the tab's open transaction back (idle for 10 minutes) and refused this request: its error says so and carries the tab's state
+  const txLost = (e: unknown) => { if (e instanceof ApiError && e.body?.transactionLost) txState(e.body) }
   useEffect(() => {
     const gone = () => { if (pinnedRef.current) beacon(`/sessions/${sid}/pin/${pinId}`) } // the server also sweeps pins idle for 10 minutes
     window.addEventListener('pagehide', gone)
@@ -190,9 +194,10 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       if (limit < 0 || (limit || info.rowLimit || -1) > 1000) items = await runStream(req, mine.signal, keep)
       else { const r = await api<{ results: ExecItem[]; pinned?: boolean; inTx?: boolean; autoPinned?: boolean }>('POST', `/sessions/${sid}/exec`, req, mine.signal); txState(r); items = r.results.map(normItem) }
       const at = items.findIndex((x) => x.error)
-      setResults([...keep, ...items]); setJson(false); setChart(false); setFind(null); setFocusCell(null); setActive(items.length ? keep.length + Math.max(0, at) : Math.max(0, keep.length - 1)); setPassword('')
+      setResults([...keep, ...items]); setJson(false); setChart(false); setFind(null); setFocusCell(null); setSel(null); setActive(items.length ? keep.length + Math.max(0, at) : Math.max(0, keep.length - 1)); setPassword('')
       if (!items.length) setError('Nothing ran. Type a statement first.')
     } catch (e) {
+      txLost(e)
       if (e instanceof DOMException && e.name === 'AbortError') setError(`Cancelled after ${Math.round(performance.now() - t0)} ms.`)
       else if (e instanceof ApiError && e.status === 422 && e.body.params) {
         setVars({ names: e.body.params, body })
@@ -208,7 +213,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     const show = (force = false) => { if (force || performance.now() - last > 120) { last = performance.now(); setResults([...keep, ...items.map((x) => ({ ...x }))]) } }
     try {
       await stream('POST', `/sessions/${sid}/exec/stream`, req, (ev, d) => {
-        if (ev === 'columns') { items[d.i] = { stmt: d.stmt, label: d.label || undefined, columns: d.columns ?? [], cells: [], affected: 0, hasRows: true, durationMs: 0, truncated: false, editable: false }; if (d.i === 0) setActive(keep.length); show(true) }
+        if (ev === 'columns') { items[d.i] = { stmt: d.stmt, label: d.label || undefined, columns: d.columns ?? [], cells: [], affected: 0, hasRows: true, durationMs: 0, truncated: false, editable: false }; if (d.i === 0) { setActive(keep.length); setSel(null) } show(true) }
         else if (ev === 'rows') { items[d.i].cells.push(...d.cells); show() }
         else if (ev === 'done') {
           const it = items[d.i] ?? { stmt: d.stmt, columns: [], cells: [], affected: 0, hasRows: false, durationMs: 0, truncated: false, editable: false }
@@ -451,25 +456,22 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       const next = await moreOf(cur, cur.pageSize ?? cur.cells.length)
       // the rows tell the result this answer belongs to: a new run or a closed result meanwhile must not get them
       if (next) setResults((all) => all.map((x) => (x.cells === cur.cells ? { ...next, pinned: x.pinned } : x)))
-    } catch (e) { notify(e instanceof ApiError && e.status === 409 ? 'This statement needs confirmation, so it cannot be re-run to load more' : e instanceof Error ? e.message : String(e)) } finally { loadingMore.current = false }
+    } catch (e) { txLost(e); notify(e instanceof ApiError && e.status === 409 ? 'This statement needs confirmation, so it cannot be re-run to load more' : e instanceof Error ? e.message : String(e)) } finally { loadingMore.current = false }
   }
   const copyRows = (f: CopyFormat) => {
     if (!cur?.hasRows) return
-    // the selected rows, else every row, as shown: in the order of the sort, with staged values
-    const rows = (picked.length ? picked : sortedRows).map((r) => cur.columns.map((_, c) => cellVal(r, c)))
+    const rows = (picked.length ? picked : gridRows.filter((r) => r.state !== 'new')).map(shownRow) // the selected rows, else all of them, in the order on screen
     copyText(formatRows(f, cur.columns, rows, meta.config.csv, info.caps.Dialect, cur.table?.name)).then(() => notify(`Copied ${rows.length} row${rows.length === 1 ? '' : 's'}`), (e) => notify(String(e)))
   }
-  // the selected row's cells: a fetched row, or an added one with its staged values (one not typed yet is NULL)
-  const selCells = (): (string | null)[] | undefined => {
-    if (!cur || !sel) return
-    if (sel[0] === 'r') return cur.cells[Number(sel.slice(1))]
-    const n = sel[0] === 'n' ? P.inserts.find((x) => 'n' + x.id === sel) : undefined
-    return n && cur.columns.map((c) => show(n.vals[c.name], null))
-  }
+  const shownRow = (r: GridRow) => cur!.columns.map((c, i) => show(edited[r.key]?.[c.name], r.state === 'new' ? null : r.cells[i])) // with the staged values (an added row's cell not typed yet is NULL)
   const copyCell = () => {
-    const row = cur?.hasRows ? selCells() : undefined
+    const row = cur?.hasRows ? gridRows.find((r) => r.key === sel) : undefined, range = cursor.range
     if (!row) return notify('Select a row first')
-    copyText(clipCell(row[colRef.current] ?? null)).then(() => notify('Copied the cell'), (e) => notify(String(e)))
+    if (range) { // the rectangle, tab separated, as in the table tab
+      const text = gridRows.slice(range.r0, range.r1 + 1).map((r) => shownRow(r).slice(range.c0, range.c1 + 1).map(clipCell).join('\t')).join('\n')
+      return copyText(text).then(() => notify(`Copied ${(range.r1 - range.r0 + 1) * (range.c1 - range.c0 + 1)} cells`), (e) => notify(String(e)))
+    }
+    copyText(clipCell(shownRow(row)[colRef.current] ?? null)).then(() => notify('Copied the cell'), (e) => notify(String(e)))
   }
 
   // copy_cells_as / copy_column and the header menu for result grids
@@ -613,18 +615,16 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   const ids = useMemo(() => columnIds((cur?.columns ?? []).map((c) => c.name)), [cur?.columns])
   const curCols = useMemo(() => (cur?.columns ?? []).map((c, i) => ({ ...c, id: ids[i], pk: cur!.table ? cur!.table.pk.includes(c.name) : c.pk })), [cur?.columns, cur?.table]) // eslint-disable-line react-hooks/exhaustive-deps
   const edited = useMemo(() => editedMap(P), [pends, rid]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setRsort([]) }, [active])
-  // header menu sort: the loaded rows are sorted here (NULL first, numbers by value); keys stay 'r<original index>', so pending changes keep their rows
+  useEffect(() => { setRsort([]); setSel(null) }, [active]) // a sort and a selected row belong to one result
+  // header menu sort: the loaded rows are sorted here (NULL first, numbers by value, whatever the column is declared as); keys stay 'r<original index>', so pending changes keep their rows
   const sortedRows = useMemo((): GridRow[] => {
     if (!cur) return []
     const rows = (cur.cells ?? []).map((cells, i): GridRow => ({ key: 'r' + i, cells, state: P.deletes.has('r' + i) ? 'deleted' : 'clean' }))
     if (!rsort.length) return rows
     const idx = rsort.map((x) => ({ i: ids.indexOf(x.Column), desc: x.Desc })).filter((x) => x.i >= 0)
-    const num = idx.map((x) => isNumeric(cur.columns[x.i].type))
     return rows.sort((a, b) => {
       for (let k = 0; k < idx.length; k++) {
-        const x = a.cells[idx[k].i], y = b.cells[idx[k].i]
-        const d = x === y ? 0 : x === null ? -1 : y === null ? 1 : num[k] && !isNaN(Number(x)) && !isNaN(Number(y)) ? Number(x) - Number(y) : x.localeCompare(y, undefined, { numeric: true })
+        const d = compareValues(a.cells[idx[k].i], b.cells[idx[k].i])
         if (d) return idx[k].desc ? -d : d
       }
       return 0
@@ -660,23 +660,38 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   const redo = () => step(undone.current, hist.current, 'Nothing to redo')
   const discard = () => dropPend(rid)
   const makePlan = async (): Promise<Plan | null> => {
+    sent.current = P
     try { return await api<Plan>('POST', `/sessions/${sid}/plan`, planBody(rid, curCols, cur!.cells, P)) } catch (e) { notify(e instanceof Error ? e.message : String(e)); return null }
   }
   // after a commit the statement runs again for the fresh rows (and a fresh resultId); the other result tabs stay
-  const refresh = async (idx: number, item: ExecItem) => {
+  const refresh = async (idx: number, item: ExecItem, added: number) => {
+    const want = Math.max(item.cells.length + added, 1) // the new rows on top of what was loaded
     try {
-      const r = await api<{ results: ExecItem[] }>('POST', `/sessions/${sid}/exec`, { text: item.stmt, limit: Math.max(item.cells.length, 1), vars: {}, tab: pinId, pin: pinned ? pinId : undefined })
+      const r = await api<{ results: ExecItem[] }>('POST', `/sessions/${sid}/exec`, { text: item.stmt, limit: want, vars: {}, tab: pinId, pin: pinned ? pinId : undefined })
       if (!r.results[0] || r.results[0].error) return notify(r.results[0]?.error ?? 'Could not reload the result')
       let next: ExecItem = { ...normItem(r.results[0]), pageSize: item.pageSize }
-      while (next.truncated && next.cells.length < item.cells.length) { // the server caps one run at the row limit: load the rest of a grown result
-        const n = await moreOf(next, item.cells.length - next.cells.length)
+      while (next.truncated && next.cells.length < want) { // the server caps one run at the row limit: load the rest of a grown result
+        const n = await moreOf(next, want - next.cells.length)
         if (!n || n.cells.length <= next.cells.length) break
         next = n
       }
+      const late = pendsNow.current[item.resultId ?? '']
+      if (pendCount(late)) { // edited while the changes were on their way: the edits move to the same rows of the new result
+        const { p, lost } = onNewRows(late, item.columns, item.cells, next.cells)
+        dropPend(item.resultId ?? '')
+        if (next.resultId) setPends((m) => ({ ...m, [next.resultId!]: p }))
+        if (lost) notify('Changes to rows that moved or are gone were dropped')
+      }
       setResults((all) => all.map((x, i) => (i === idx ? { ...next, pinned: x.pinned } : x)))
-    } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
+    } catch (e) { txLost(e); notify(e instanceof Error ? e.message : String(e)) }
   }
-  const applied = () => { const was = active, item = cur!; setPlan(null); discard(); setSel(null); notify('Changes sent'); refresh(was, item) }
+  const applied = () => {
+    const was = active, item = cur!, { p, late } = leftOver(sent.current, pendsNow.current[rid] ?? emptyPend())
+    setPlan(null); dropPend(rid); setSel(null)
+    if (pendCount(p)) setPends((m) => ({ ...m, [rid]: p })) // changed since: still to send
+    notify(late ? 'Changes sent. A new row was changed while it was being sent: that change is not in it' : pendCount(p) ? 'Changes sent, except what you changed since' : 'Changes sent')
+    refresh(was, item, sent.current.inserts.length)
+  }
   const preview = async () => { if (!canEdit || !pendCount(P)) return notify('No pending changes'); const p = await makePlan(); if (p) setPlan(p) }
   const commit = async () => {
     if (!canEdit || !pendCount(P)) return notify('No pending changes')

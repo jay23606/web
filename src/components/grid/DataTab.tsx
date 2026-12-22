@@ -17,7 +17,7 @@ import { ExportDialog } from '../tools/ExportDialog'
 import { ImportDialog } from '../tools/ImportDialog'
 import { PageDialog } from './PageDialog'
 import { SetValueDialog } from './SetValueDialog'
-import { dupVals, rowsText, selectedRows, toggleMarks } from '../../utils/pending'
+import { dupVals, emptyPend, leftOver, pendCount, rowsText, selectedRows, takeStep, toggleMarks, type Pend, type Step } from '../../utils/pending'
 import { SortDialog } from './SortDialog'
 import { TabMenu } from '../shell/TabMenu'
 import { Tree } from './Tree'
@@ -37,7 +37,6 @@ import { JsonView } from './JsonView'
 type Edits = Record<string, Record<string, Val>>
 type Insert = { id: number; vals: Record<string, Val> }
 type View = 'data' | 'structure' | 'json' | 'tree' | 'ddl'
-type Pend = { edits: Edits; deletes: Set<string>; inserts: Insert[] }
 
 export function DataTab({ sid, info, meta, obj, notify, active, initFilters, initView, onFollow, onDirty, onFilters, onSql, onRenamed }: { onSql?: (sql: string) => void; onRenamed?: (name: string) => void; sid: string; info: SessionInfo; meta: Meta; obj: ObjRef; notify: (m: string) => void; active?: boolean; initFilters?: FilterSet; initView?: View; onFollow?: (ref: ObjRef, f: FilterSet) => void; onDirty?: (dirty: boolean) => void; onFilters?: (f: FilterSet) => void }) {
   const base = `/sessions/${sid}`
@@ -86,13 +85,20 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const sortChosen = useRef(false) // [table] default_sort fills `sort` on open; only a sort the user picked is saved
   const setSortChosen = (v: Sort[]) => { sortChosen.current = true; setSort(v) }
   const [expFilters, setExpFilters] = useState<FilterSet | null>(null) // "Export filtered rows": the bar's filters, all rows
+  const openExport = (f: FilterSet | null = null) => { setExpFilters(f); setDlg('export') } // null: the page as it is on screen
   const structCtl: StructureCtl = useRef(null)
   const [structDirty, setStructDirty] = useState(false)
   // leaving the structure view drops the editor's draft, so unsent structure changes are asked about first
   const setView = async (v: View) => { if (v !== view && view === 'structure' && structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; setViewNow(v) }
   useEffect(() => { onFilters?.(filters) }, [filters]) // eslint-disable-line react-hooks/exhaustive-deps
-  const noPkTold = useRef(false)
-  const redo = useRef<Pend[]>([])
+  const keyTold = useRef(false), noPkTold = useRef(false)
+  // undo and redo step through the states of the pending changes; now is the state on screen, one object per state
+  const hist = useRef<Step[]>([]), undone = useRef<Step[]>([])
+  const now = useMemo((): Pend => ({ edits, deletes, inserts }), [edits, deletes, inserts])
+  const nowRef = useRef(now); nowRef.current = now
+  const sent = useRef<Pend>(now) // the changes the last plan was made from
+  const setPend = (p: Pend) => { setEdits(p.edits); setDeletes(p.deletes); setInserts(p.inserts) }
+  const record = () => { undone.current = []; if (hist.current.at(-1)?.p !== now) hist.current.push({ id: 't', p: now }) } // before a change; one that touches several rows is one step
   const colRef = useRef(0)
   const cc = () => Math.max(0, Math.min(colRef.current, (rowsQ.data?.columns.length ?? 1) - 1)) // the cursor column, clamped: hiding it leaves colRef past the end
   const nextId = useRef(1)
@@ -158,12 +164,14 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     enabled: ready && cols.isSuccess && (!probe || baseEst.isFetched), gcTime: 0,
   })
 
-  const res = rowsQ.data
+  // a change is addressed by the whole primary key: while part of it is hidden the rows are read only (the server refuses the plan)
+  const keyHidden = (cols.data ?? []).filter((c) => c.PK && hidden.includes(c.Name)).map((c) => c.Name).join(', ')
+  const res = useMemo(() => (rowsQ.data?.editable && keyHidden ? { ...rowsQ.data, editable: false } : rowsQ.data), [rowsQ.data, keyHidden])
   const stale = rowsQ.isPlaceholderData // the previous page stays on screen while reloading, but its server snapshot may be gone
   const pending = Object.keys(edits).length + deletes.size + inserts.length
   useEffect(() => { onDirty?.(pending > 0 || structDirty) }, [pending, structDirty]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
-  const clearPending = () => { setEdits({}); setDeletes(new Set()); setInserts([]); setSelected(null) }
+  const clearPending = () => { hist.current = []; undone.current = []; setPend(emptyPend()); setSelected(null) }
   const guard = async () => pending === 0 || (await confirm('Discard pending changes?', undefined, 'Discard'))
   // the columns are read again too: the structure draft starts from them, so unsent structure changes are asked about
   const reload = async () => { if (structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; if (await guard()) { clearPending(); setNonce((n) => n + 1); cols.refetch() } }
@@ -187,7 +195,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }, [res])
   const rowIdx = (k: string) => keyed.byKey.get(k) ?? -1
   const openCell = (t: CellTarget) => { // a table without a primary key opens read only: say why, once
-    if (res && !res.editable && obj.Kind === 'table' && !res.columns.some((c) => c.pk) && !noPkTold.current) { noPkTold.current = true; notify(res.message || 'This table has no primary key, so rows cannot be edited here.') } // message: the server could not read the column details
+    if (rowsQ.data?.editable && keyHidden) { if (!keyTold.current) { keyTold.current = true; notify(`The primary key column ${keyHidden} is hidden. Show it to edit the rows.`) } }
+    else if (res && !res.editable && obj.Kind === 'table' && !res.columns.some((c) => c.pk) && !noPkTold.current) { noPkTold.current = true; notify(res.message || 'This table has no primary key, so rows cannot be edited here.') } // message: the server could not read the column details
     setCell(t)
   }
   // a reload that changed the data under the pending changes: keep what still points at a row with the same key, drop the rest
@@ -200,6 +209,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     const gone = [...Object.keys(edits), ...deletes].filter((k) => !keyed.hasKey || !keyed.byKey.has(k)).length
     if (!keyed.hasKey) { setEdits({}); setDeletes(new Set()) }
     else { setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k]) => keyed.byKey.has(k)))); setDeletes((d) => new Set([...d].filter((k) => keyed.byKey.has(k)))) }
+    if (gone) { hist.current = []; undone.current = [] }
     if (gone) notify('The table was reloaded: pending changes to rows that moved or are gone were dropped')
   }, [res, stale]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -246,9 +256,14 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }, [res, keyed, edits, deletes, inserts])
 
   const onEdit = (key: string, col: string, v: Val) => {
-    redo.current = []
+    record()
     if (key[0] === 'n') setInserts((l) => l.map((n) => ('n' + n.id === key ? { ...n, vals: { ...n.vals, [col]: v } } : n)))
     else setEdits((e) => ({ ...e, [key]: { ...e[key], [col]: v } }))
+  }
+  const step = (from: Step[], to: Step[], none: string) => {
+    const p = takeStep(from, to, 't', now); if (!p) return notify(none)
+    const here = (k: string) => keyed.byKey.has(k) // a reload may have taken rows of an earlier state away
+    setPend({ edits: Object.fromEntries(Object.entries(p.edits).filter(([k]) => here(k))), deletes: new Set([...p.deletes].filter(here)), inserts: p.inserts })
   }
   const onSort = (col: string, additive: boolean) => change<Sort[]>(setSortChosen)((() => {
     const cur = sort.find((s) => s.Column === col)
@@ -257,18 +272,18 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     return cur.Desc ? rest : [...rest, { Column: col, Desc: true }]
   })())
 
-  const addRow = () => { redo.current = []; const id = nextId.current++; setInserts((l) => [...l, { id, vals: {} }]); setSelected('n' + id); setFocusCell({ row: 'n' + id, col: Math.max(0, res?.columns.findIndex((c) => !c.pk) ?? 0), n: ++focusN.current }) } // the grid scrolls to the new row
+  const addRow = () => { record(); const id = nextId.current++; setInserts((l) => [...l, { id, vals: {} }]); setSelected('n' + id); setFocusCell({ row: 'n' + id, col: Math.max(0, res?.columns.findIndex((c) => !c.pk) ?? 0), n: ++focusN.current }) } // the grid scrolls to the new row
   // the row actions cover the shift-selected rows, else the cursor row
   const picked = selectedRows(rows, cursor.range, selected), keepRows = picked.length > 0 && picked.every((r) => r.state === 'deleted')
   const duplicate = () => {
     if (!picked.length || !res) return
-    redo.current = []
+    record()
     const add = picked.map((r) => ({ id: nextId.current++, vals: dupVals(res.columns, r.cells, editedAll[r.key], show) }))
     setInserts((l) => [...l, ...add]); setSelected('n' + add[0].id)
   }
   const del = () => {
     if (!picked.length) return
-    redo.current = []
+    record()
     const keys = picked.map((r) => r.key)
     setInserts((l) => l.filter((n) => !keys.includes('n' + n.id)))
     setDeletes((d) => toggleMarks(d, keys.filter((k) => k[0] !== 'n')))
@@ -288,10 +303,21 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     inserts: inserts.map((n) => n.vals),
   })
   const makePlan = async (): Promise<Plan | null> => {
+    sent.current = now
     try { return await api<Plan>('POST', `${base}/plan`, body()) } catch (e) { notify(e instanceof Error ? e.message : String(e)); return null }
   }
   // only the grid's own commit sends the staged edits; a plan from a tool (bulk update, column edit, move column) leaves them staged
-  const applied = (own: boolean) => { setPlan(null); if (own) clearPending(); if (renamed.current) { onRenamed?.(renamed.current); return notify(`Renamed to ${renamed.current}`) } setNonce((n) => n + 1); cols.refetch(); notify(own ? 'Changes sent' : pending > 0 ? 'Change applied. Your staged changes were kept; review them, they were made against the earlier data' : 'Change applied') }
+  const applied = (own: boolean) => {
+    setPlan(null)
+    if (!own && renamed.current) { onRenamed?.(renamed.current); return notify(`Renamed to ${renamed.current}`) }
+    setNonce((n) => n + 1); cols.refetch()
+    if (own) {
+      const { p, late } = leftOver(sent.current, nowRef.current)
+      clearPending(); setPend(p) // what was changed while the rest was on its way is still to send
+      return notify(late ? 'Changes sent. A new row was changed while it was being sent: that change is not in it' : pendCount(p) ? 'Changes sent, except what you changed since' : 'Changes sent')
+    }
+    notify(pending > 0 ? 'Change applied. Your staged changes were kept; review them, they were made against the earlier data' : 'Change applied')
+  }
   const previewSql = async () => { const p = await makePlan(); if (p) ownPlan(p) }
   const busy = useRef(false) // a second click while the first is still planning or sending would duplicate inserts
   const commit = async () => {
@@ -398,7 +424,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   async function pasteRows() {
     if (!res?.editable) return notify('This table is not editable')
     const lines = await clipRows(); if (!lines.length) return
-    redo.current = []
+    record()
     const made = lines.map((cells) => { const id = nextId.current++; return { id, vals: Object.fromEntries(cells.slice(0, res.columns.length).map((v, i) => [res.columns[i].name, asVal(v)])) } })
     setInserts((l) => [...l, ...made]); setSelected('n' + made[made.length - 1].id)
     notify(`Pasted ${made.length} row${made.length === 1 ? '' : 's'}`)
@@ -467,8 +493,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const keyActions: Record<string, () => void> = {
     reload_tab: reload, filters: () => setShowBar(!showBar), columns: () => colsMenu.current?.toggle(),
     add_row: () => (view === 'structure' ? structCtl.current?.add() : addRow()), duplicate_rows: duplicate, delete_rows: () => (view === 'structure' ? structCtl.current?.del() : del()), commit, preview: previewSql, discard: clearPending,
-    undo: () => { const m = marks[marks.length - 1]; if (m) { redo.current.push({ edits, deletes, inserts }); m.revert() } },
-    redo: () => { const s = redo.current.pop(); if (!s) return notify('Nothing to redo'); setEdits(s.edits); setDeletes(s.deletes); setInserts(s.inserts) },
+    undo: () => step(hist.current, undone.current, 'Nothing to undo'), redo: () => step(undone.current, hist.current, 'Nothing to redo'),
     set_value: () => { if (view === 'structure') return structCtl.current?.toggle(); if (!res?.editable || !selRow || selRow.state === 'deleted') return notify(res?.editable ? 'Select a row first' : 'This result is not editable'); setDlg('setvalue') },
     paste_rows: pasteRows, paste_cells: pasteCells, quick_filter: quickFilter, follow_fk: followFk,
     page_settings: () => setDlg('page'), sort_columns: () => setDlg('sort'),
@@ -482,7 +507,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     first_row: () => rows[0] && setSelected(rows[0].key), last_row: () => rows.length && setSelected(rows[rows.length - 1].key),
     count_exact: () => setExact(true), show_data: () => setView('data'), show_structure: () => setView('structure'),
     show_json: () => info.caps.Document && setView('json'),
-    bulk_update: () => { if (!res?.editable) return notify('This table is not editable'); if (!hasActive) return notify('Add a filter first: a bulk update needs one'); setDlg('bulk') },
+    bulk_update: () => { if (!rowsQ.data?.editable) return notify('This table is not editable'); if (!hasActive) return notify('Add a filter first: a bulk update needs one'); setDlg('bulk') },
     toggle_row_detail: () => {
       if (view !== 'structure') return setDetail(!detail)
       const c = cols.data?.find((x) => x.Name === structCol)
@@ -490,7 +515,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       if (obj.Kind !== 'table') return notify('Only a table can be altered')
       setColForm(c)
     },
-    export: () => setDlg('export'), import: () => (obj.Kind === 'table' ? setDlg('import') : notify('Only tables can be imported into')),
+    export: () => openExport(), import: () => (obj.Kind === 'table' ? setDlg('import') : notify('Only tables can be imported into')),
     copy_rows: () => copyRows('Plain'), copy_rows_as: () => setDlg('copyas'), copy_cells: copyCell, copy_cells_as: () => (selRow ? setDlg('cellsas') : notify('Select a cell first')), copy_column: () => copyColumn(),
     column_menu: () => { if (view === 'data' && res) headerAt(cc()) },
     quick_look: () => { if (selRow) setCell({ row: selRow.key, col: res!.columns[cc()]?.name ?? res!.columns[0].name, readOnly: true }) },
@@ -517,7 +542,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         {view === 'data' && <ColumnsMenu all={colNames} hidden={hidden} onChange={change<string[]>(setHidden)} ref={colsMenu} />}
         <Select className="bg-raised border-transparent" aria-label="View" value={view} onChange={(v) => setView(v as View)} options={[{ value: 'data', label: 'Data' }, { value: 'structure', label: 'Structure' }, { value: 'ddl', label: 'DDL' }, ...(info.caps.Document ? [{ value: 'json', label: 'JSON' }, { value: 'tree', label: 'Tree' }] : [])]} />
         {view === 'data' && <button onClick={openFind} title="Find in the loaded rows (/)">Find</button>}
-        <button onClick={() => { setExpFilters(null); setDlg('export') }} title="Export this table">Export</button>
+        <button onClick={() => openExport()} title="Export this table">Export</button>
         <button className="btn-icon" aria-label="More actions" aria-haspopup="menu" title="Import, bulk update, sorting, paging, copying" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 2 }) }}><Icon n="more" /></button>
         </div>
         <span className="flex-1 min-w-0" />
@@ -526,10 +551,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
           <button onClick={duplicate} disabled={!picked.length} title="Duplicate the selected rows">Duplicate{picked.length > 1 ? ` ${rowsText(picked.length)}` : ''}</button>
           <button onClick={del} disabled={!picked.length} className={keepRows ? '' : 'hover:text-del'} title={keepRows ? 'Keep the selected rows' : 'Mark the selected rows for deletion'}>{keepRows ? 'Keep' : 'Delete'} {rowsText(picked.length)}</button>
         </div>}
-        {view === 'data' && res && !res.editable && <span className="chip" title="This result has no usable primary key, or the connection is read only">read only</span>}
+        {view === 'data' && res && !res.editable && <span className="chip" title={rowsQ.data?.editable && keyHidden ? `The primary key column ${keyHidden} is hidden. Show it to edit the rows.` : 'This result has no usable primary key, or the connection is read only'}>read only</span>}
       </div>
       {more && <TabMenu x={more.x} y={more.y} onClose={() => setMore(null)} items={([
-        view === 'data' && res?.editable ? ['Bulk update…', keyActions.bulk_update] : null,
+        view === 'data' && rowsQ.data?.editable ? ['Bulk update…', keyActions.bulk_update] : null,
         obj.Kind === 'table' ? ['Import…', () => setDlg('import')] : null,
         ['-', () => {}],
         ['Sort by several columns…', () => setDlg('sort')],
@@ -539,7 +564,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         ['Copy rows', () => copyRows('Plain')],
         ['Copy rows as…', () => setDlg('copyas')],
       ] as ([string, () => void] | null)[]).filter((x): x is [string, () => void] => !!x)} />}
-      {showBar && view === 'data' && <FilterBar menu={meta.menus?.filter_bar} key={JSON.stringify(filters)} sid={sid} obj={obj} value={filters} columns={meta.config.table.FilterColumnSort === 'name' ? [...colNames].sort((a, b) => a.localeCompare(b)) : colNames} operators={ops} onApply={change<FilterSet>(setFilters)} onExport={(f) => { setExpFilters(f); setDlg('export') }} active={active} defaults={{ column: cfg<string>(meta, 'table', 'filterDefaultColumn', ''), operator: cfg<string>(meta, 'table', 'filterDefaultOperator', '') }} pk={cols.data?.find((c) => c.PK)?.Name} />}
+      {showBar && view === 'data' && <FilterBar menu={meta.menus?.filter_bar} key={JSON.stringify(filters)} sid={sid} obj={obj} value={filters} columns={meta.config.table.FilterColumnSort === 'name' ? [...colNames].sort((a, b) => a.localeCompare(b)) : colNames} operators={ops} onApply={change<FilterSet>(setFilters)} onExport={openExport} active={active} defaults={{ column: cfg<string>(meta, 'table', 'filterDefaultColumn', ''), operator: cfg<string>(meta, 'table', 'filterDefaultOperator', '') }} pk={cols.data?.find((c) => c.PK)?.Name} />}
       {find && view === 'data' && res && <FindBar value={find} columns={colNames2} editable={!!res.editable && !stale} onChange={setFind} onStep={stepFind} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
       {(rowsQ.isFetching || cols.isLoading) && <div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] after:absolute after:inset-0 after:w-[40%] after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Loading rows" />}
       {!res && !rowsQ.error && <div className="p-2.5 text-[12.5px] text-ink-2">Loading rows…</div>}
@@ -575,7 +600,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         <div className="relative border-t border-rule-2 bg-panel flex flex-col max-h-[clamp(96px,var(--tray-h,182px),70%)] font-mono motion-safe:animate-rise" role="region" aria-label="Staged changes">
           {trayOpen && <Splitter pane="tray" edge="top" label="Resize staged changes" />}
           <div className="flex flex-wrap items-center gap-2 px-2.5 py-2">
-            <strong className="flex-none font-medium text-[13px]"><b className="inline-block min-w-[22px] px-1.5 mr-1.5 rounded-[2px] bg-edit text-on-accent text-center font-semibold">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
+            <strong className="flex-none font-medium text-[13px]"><b className="inline-block min-w-[22px] px-1.5 mr-1.5 rounded-[2px] bg-edit text-on-edit text-center font-semibold">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
             <span className="flex-1 min-w-0 text-ink-2 truncate max-[760px]:hidden">Nothing is sent until you choose Send changes.</span>
             <div className="tool-group">
             <button onClick={() => setTrayOpen(!trayOpen)} aria-expanded={trayOpen}>{trayOpen ? 'Hide list' : 'Show list'}</button>
@@ -593,7 +618,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
                     {m.kind === 'delete' && <del className="text-del decoration-1">remove {m.where}</del>}
                     {m.kind === 'update' && <><span className="text-ink-2">{m.col} on {m.where}:  </span><del className="text-del decoration-1">{clip(m.from ?? 'NULL', 80)}</del> <ins className="text-edit no-underline">{clip(m.to ?? 'NULL', 80)}</ins></>}
                   </span>
-                  <button className="btn-ghost" onClick={m.revert} aria-label={`Undo change to ${m.where}${m.col ? `, column ${m.col}` : ''}`}>Undo</button>
+                  <button className="btn-ghost" onClick={() => { record(); m.revert() }} aria-label={`Undo change to ${m.where}${m.col ? `, column ${m.col}` : ''}`}>Undo</button>
                 </div>
               ))}
             </div>

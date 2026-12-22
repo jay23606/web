@@ -23,8 +23,7 @@ const chrome = EditorView.theme({
   '.cm-line': { padding: '0 8px' },
   '.cm-gutters': { backgroundColor: 'var(--canvas)', color: 'var(--ink-3)', borderRight: '1px solid var(--rule)' },
   '.cm-lineNumbers .cm-gutterElement': { padding: '0 10px 0 12px', minWidth: '3.2em' },
-  '.cm-activeLine': { backgroundColor: 'var(--panel)' },
-  '.cm-activeLineGutter': { backgroundColor: 'var(--panel)', color: 'var(--ink-2)' },
+  '.cm-activeLineGutter': { color: 'var(--ink-2)' }, // the active line's ground is in styles.css
   '.cm-matchingBracket, &.cm-focused .cm-matchingBracket': { backgroundColor: 'color-mix(in srgb, var(--accent) 22%, transparent)', outline: '1px solid color-mix(in srgb, var(--accent) 50%, transparent)' },
   '.cm-nonmatchingBracket, &.cm-focused .cm-nonmatchingBracket': { backgroundColor: 'color-mix(in srgb, var(--del) 25%, transparent)' },
   '.cm-selectionMatch': { backgroundColor: 'color-mix(in srgb, var(--accent) 16%, transparent)' },
