@@ -235,6 +235,25 @@ test.describe('editing', () => {
     await expect(grid.getByRole('gridcell', { name: 'Ann', exact: true })).toBeVisible()
   })
 
+  test('rows are read only while the primary key column is hidden, and the page says why', async ({ page }) => {
+    await connect(page, 'masked')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' }), columns = page.getByRole('button', { name: /^Columns/ })
+    await expect(page.getByRole('button', { name: 'Add row' })).toBeVisible()
+    await columns.click()
+    await page.getByRole('checkbox', { name: 'id', exact: true }).uncheck()
+    await page.keyboard.press('Escape')
+    await expect(page.getByText('read only', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add row' })).toHaveCount(0)
+    await grid.getByRole('gridcell', { name: 'Ann', exact: true }).dblclick()
+    await expect(page.getByRole('status')).toContainText('primary key column id is hidden')
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await columns.click()
+    await page.getByRole('checkbox', { name: 'id', exact: true }).check() // the choice is remembered per table: put it back
+    await expect(page.getByRole('button', { name: 'Add row' })).toBeVisible()
+  })
+
   test('a committed change is undone from the history, with a warning when the row changed since', async ({ page }) => {
     await connect(page, 'masked')
     await runSQL(page, "insert or replace into customers (id, name, city) values (50, 'Undo', 'Before')")
