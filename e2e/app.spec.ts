@@ -144,6 +144,30 @@ test.describe('SQL editor', () => {
     const res = page.getByRole('grid', { name: 'Query result' })
     await expect(res.getByRole('columnheader')).toHaveCount(2)
     await expect(res.getByRole('row')).toHaveCount(0)
+    await expect(res.getByText('The query returned no rows.')).toBeVisible()
+  })
+
+  test('the message and the chart replace each other', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, 'select name, id from customers')
+    const message = page.getByRole('button', { name: 'Message', exact: true }), chart = page.getByRole('button', { name: 'Chart', exact: true })
+    await message.click()
+    await expect(message).toHaveAttribute('aria-pressed', 'true')
+    await chart.click()
+    await expect(page.getByRole('img', { name: 'Bar chart' })).toBeVisible()
+    await expect(message).toHaveAttribute('aria-pressed', 'false')
+    await message.click()
+    await expect(chart).toHaveAttribute('aria-pressed', 'false')
+    await message.click()
+    await expect(page.getByRole('grid', { name: 'Query result' })).toBeVisible()
+  })
+
+  test('a run scrolls to the tab of the statement that failed', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 700 })
+    await connect(page, 'shop')
+    await runSQL(page, `${[1, 2, 3, 4, 5, 6].map((n) => `select ${n} as a_long_enough_column_name`).join('; ')}; select nope from customers`)
+    await expect(page.getByRole('tablist', { name: 'Results' }).getByRole('tab', { selected: true })).toBeInViewport({ ratio: 0.9 })
+    await expect(page.getByRole('tab', { selected: true }).last()).toContainText('select nope')
   })
 
   test('a read-only connection refuses statements that change data', async ({ page }) => {

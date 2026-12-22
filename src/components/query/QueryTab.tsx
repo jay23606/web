@@ -86,11 +86,17 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   const [text, setTextState] = useState(initial)
   const setText = (t: string) => { setTextState(t); onText?.(t) }
   const [showRes, setShowRes] = useState(true)
-  const [msgView, setMsgView] = useState(false)
+  // the message and the chart take the place of the rows, one at a time
+  const [resView, setResView] = useState<'rows' | 'message' | 'chart'>('rows')
+  const msgView = resView === 'message', chart = resView === 'chart'
+  const setMsgView = (on: boolean) => setResView((v) => (on ? 'message' : v === 'message' ? 'rows' : v))
+  const setChart = (on: boolean) => setResView((v) => (on ? 'chart' : v === 'chart' ? 'rows' : v))
   const uid = useId() // ties each result tab to the result panel for screen readers
   const [results, setResults] = useState<ExecItem[]>([])
   const [active, setActive] = useState(0)
   useEffect(() => { setMsgView(false); setChart(false); setJson(false) }, [active]) // the view toggles belong to one result: another tab starts on its rows
+  // a run opens on the statement that failed, and next/previous result move by key: the strip scrolls to the active tab
+  useEffect(() => { document.getElementById(`${uid}-tab-${active}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [active, results.length, uid])
   const [error, setError] = useState('')
   const [running, setRunning] = useState(false)
   const [limit, setLimit] = useState(0)
@@ -108,7 +114,6 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   const root = useRef<HTMLDivElement>(null)
   const savedAs = useRef(savedName ?? '') // the saved query this tab writes to: [editor] auto_save_queries saves on every change
   const lastSaved = useRef(initial)
-  const [chart, setChart] = useState(false)
   const [syntax, setSyntaxState] = useState(() => { try { return localStorage.getItem('manydb-mongo-syntax') === 'command' ? 'command' : 'shell' } catch { return 'shell' } }) // Mongo: shell JavaScript or a command document
   const setSyntax = (v: string) => { setSyntaxState(v); try { localStorage.setItem('manydb-mongo-syntax', v) } catch { /* private mode */ } }
   const [slow, setSlow] = useState(false) // the query ran past [general] query_timeout_secs: keep waiting or cancel
@@ -704,6 +709,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
               : <Grid colRef={colRef} ctx="results" columns={curCols} rows={gridRows} edited={edited} editable={canEdit} selected={sel} onSelect={setSel} onOpen={setCell} focusCell={focusCell}
                   sort={rsort} onSort={onSortCol} onHeaderMenu={(col, x, y) => setHmenu({ col, x, y })} onCellMenu={(x, y) => setCmenu({ x, y })} zebra={!!cfg(meta, 'table', 'alternatingRows', false)} spatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
                   onCursor={(col, r) => setCursor((c) => (c.col === col && JSON.stringify(c.range) === JSON.stringify(r) ? c : { col, range: r }))} onAddRow={canEdit ? addRow : undefined}
+                  empty={<p className="sticky left-0 m-0 py-14 px-8 max-w-[46ch] text-ink-2 text-[15px] leading-normal font-sans">The query returned no rows.</p>}
                   onFind={(d) => (d === 0 || !find ? setFind((f) => f ?? newFind()) : stepRes(d))} />}
             {cell && (() => {
               const r = gridRows.find((x) => x.key === cell.row), ci = cur.columns.findIndex((c) => c.name === cell.col)
