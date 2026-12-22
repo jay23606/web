@@ -460,8 +460,9 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
         <label htmlFor={uid + 'opts'}>Options</label><input id={uid + 'opts'} aria-label="Options" placeholder={eng.options ?? 'key=value ;; key=value (driver extras)'} value={optText} onChange={(e) => { setOptText(e.target.value); set('Options', optsOf(e.target.value)) }} />
         <label htmlFor={uid + 'boot'}>Bootstrap SQL</label><input id={uid + 'boot'} aria-label="Bootstrap SQL" placeholder="statements run on every new connection, separated by ;;" value={bootText} onChange={(e) => { setBootText(e.target.value); set('Bootstrap', parts(e.target.value)) }} />
       </div>
-      {error && <p className="my-[1em] text-del" role="alert">{error}</p>}
-      <div className={ACTIONS}>
+      <div className={`${ACTIONS} flex-wrap`}>
+        {/* in the row that stays in view: the form is longer than the window, and an error under its last field was never seen */}
+        {error && <p className="basis-full m-0 text-del [overflow-wrap:anywhere]" role="alert">{error}</p>}
         {test ? <span className={`flex-1 min-w-0 text-left ${test.startsWith('Connected') || test.startsWith('Testing') ? 'text-ink-2' : 'text-del'}`}>{test}</span> : why && <span className="flex-1 min-w-0 text-left text-ink-2">{why}</span>}
         <button onClick={async () => {
           setTest('Testing…')

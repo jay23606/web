@@ -56,6 +56,19 @@ test.describe('connections page', () => {
     await expect(page.getByLabel('Host', { exact: true })).toBeVisible()
   })
 
+  test('an error of Save is in view, wherever the form is scrolled to', async ({ page }) => {
+    await page.goto('/')
+    await page.getByTitle('New MySQL connection').click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Bootstrap SQL').fill('SET NAMES utf8mb4') // the server takes this one from the config file only
+    await dialog.getByLabel('Name', { exact: true }).fill('refused')
+    const save = (await dialog.getByRole('button', { name: 'Save', exact: true }).boundingBox())!
+    await page.mouse.click(save.x + save.width / 2, save.y + save.height / 2) // a locator's click() scrolls the form to its end first, a hand does not
+    const alert = dialog.getByRole('alert')
+    await expect(alert).toContainText('can only be edited in connections.toml')
+    await expect(alert).toBeInViewport({ ratio: 1 })
+  })
+
   test('a pasted URL becomes a connection form with its path filled in', async ({ page }) => {
     await page.goto('/')
     await page.getByPlaceholder('Paste a connection URL').fill('sqlite:///no/such/folder/x.db')
