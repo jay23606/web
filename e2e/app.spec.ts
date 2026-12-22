@@ -598,6 +598,23 @@ test.describe('editing', () => {
     await expect(grid.getByRole('gridcell', { name: 'Carried', exact: true })).toBeVisible()
   })
 
+  test('import: a file for another table is not loaded, and becomes a new table when asked', async ({ page }) => {
+    await connect(page, 'shop')
+    await item(page, 'customers').click()
+    await page.getByRole('button', { name: 'More actions', exact: true }).click()
+    await page.getByRole('menuitem', { name: /^Import/ }).click()
+    const dlg = page.getByRole('dialog', { name: 'Import into customers' }), go = dlg.getByRole('button', { name: 'Import', exact: true })
+    await dlg.getByLabel('File', { exact: true }).setInputFiles({ name: 'parts.csv', mimeType: 'text/csv', buffer: Buffer.from('part,weight\nbolt,3\n') })
+    await expect(dlg.getByText('Skipped, customers has no column of that name: part, weight.')).toBeVisible()
+    await expect(go).toBeDisabled()
+    await dlg.getByLabel('Create the table').check()
+    await dlg.getByLabel('New table').fill('parts_in')
+    await go.click()
+    await expect(dlg.getByText('Done. 1 row in 1 batch.')).toBeVisible()
+    await dlg.getByRole('button', { name: 'Close' }).last().click()
+    await expect(item(page, 'parts_in')).toBeVisible()
+  })
+
   test('rows are read only while the primary key column is hidden, and the page says why', async ({ page }) => {
     await connect(page, 'masked')
     await item(page, 'customers').click()

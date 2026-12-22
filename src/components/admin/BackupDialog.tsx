@@ -1,6 +1,6 @@
 // Backup and restore dialog, with the dump/restore tool paths of the connection.
 import { useEffect, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api, download, etags, qs, saveBlob, watchJob, type Connection, type Gate, type Job, type SessionInfo } from '../../utils/api'
 import { Dialog, GateFields, confirm } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
@@ -13,6 +13,7 @@ import { visible } from '../../utils/visible'
 type Review = { display: string; tool: { Name: string; Path?: string; Found: boolean }; gate?: Gate; levelLabel: string; job?: string; exists?: boolean; create?: { Text: string }[] }
 
 export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: string; info: SessionInfo; restore: boolean; onClose: () => void; notify: (m: string) => void }) {
+  const qc = useQueryClient()
   const [file, setFile] = useState('')
   const [gzip, setGzip] = useState(false)
   const [format, setFormat] = useState('plain')
@@ -69,6 +70,7 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
     watchJob(sid, id, (d) => setJob({ id, data: d }), ac.signal).then((d) => {
       const m = d.error ? `${restore ? 'Restore' : 'Backup'} failed: ${d.error}` : `${restore ? 'Restore' : 'Backup'} finished`
       notify(m); desktopNotify(m)
+      if (restore) for (const k of ['objects', 'schemas', 'cols']) qc.invalidateQueries({ queryKey: [k, sid] }) // also after an error: a part may be there
       api<Job>('GET', `/sessions/${sid}/jobs/${id}`).then((j) => j.file && setJob({ id, data: { ...d, file: j.file } })).catch(() => {}) // the finished job names its file
     }).catch((e) => { if (!ac.signal.aborted) setErr(msg(e)) })
     return () => ac.abort()
