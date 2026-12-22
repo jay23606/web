@@ -12,7 +12,7 @@ import { selectAll, toggleBlockComment, toggleComment } from '@codemirror/comman
 import { Vim, vim } from '@replit/codemirror-vim'
 import { api, ApiError, beacon, download, postQuery, qs, saveBlob, stream, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { contextOf } from '../../utils/keys'
-import { copyText, formatRows, type CopyFormat } from '../../utils/copy'
+import { clipCell, copyText, formatRows, type CopyFormat } from '../../utils/copy'
 import { ChartView } from './Chart'
 import { CopyAsDialog } from './CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
@@ -468,10 +468,10 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     const row = cur?.hasRows ? gridRows.find((r) => r.key === sel) : undefined, range = cursor.range
     if (!row) return notify('Select a row first')
     if (range) { // the rectangle, tab separated, as in the table tab
-      const text = gridRows.slice(range.r0, range.r1 + 1).map((r) => shownRow(r).slice(range.c0, range.c1 + 1).map((v) => v ?? 'NULL').join('\t')).join('\n')
+      const text = gridRows.slice(range.r0, range.r1 + 1).map((r) => shownRow(r).slice(range.c0, range.c1 + 1).map(clipCell).join('\t')).join('\n')
       return copyText(text).then(() => notify(`Copied ${(range.r1 - range.r0 + 1) * (range.c1 - range.c0 + 1)} cells`), (e) => notify(String(e)))
     }
-    copyText(shownRow(row)[colRef.current] ?? 'NULL').then(() => notify('Copied the cell'), (e) => notify(String(e)))
+    copyText(clipCell(shownRow(row)[colRef.current] ?? null)).then(() => notify('Copied the cell'), (e) => notify(String(e)))
   }
 
   // copy_cells_as / copy_column and the header menu for result grids
