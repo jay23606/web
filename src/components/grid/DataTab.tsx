@@ -17,6 +17,7 @@ import { ExportDialog } from '../tools/ExportDialog'
 import { ImportDialog } from '../tools/ImportDialog'
 import { PageDialog } from './PageDialog'
 import { SetValueDialog } from './SetValueDialog'
+import { dupVals, rowsText, selectedRows, toggleMarks } from '../../utils/pending'
 import { SortDialog } from './SortDialog'
 import { TabMenu } from '../shell/TabMenu'
 import { Tree } from './Tree'
@@ -255,23 +256,21 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   })())
 
   const addRow = () => { redo.current = []; const id = nextId.current++; setInserts((l) => [...l, { id, vals: {} }]); setSelected('n' + id); setFocusCell({ row: 'n' + id, col: Math.max(0, res?.columns.findIndex((c) => !c.pk) ?? 0), n: ++focusN.current }) } // the grid scrolls to the new row
+  // the row actions cover the shift-selected rows, else the cursor row
+  const picked = selectedRows(rows, cursor.range, selected), keepRows = picked.length > 0 && picked.every((r) => r.state === 'deleted')
   const duplicate = () => {
-    if (!selected || !res) return
-    const src = rows.find((r) => r.key === selected); if (!src) return
-    const pk = new Set(res.columns.filter((c) => c.pk).map((c) => c.name))
-    const vals: Record<string, Val> = {}
-    res.columns.forEach((c, i) => {
-      if (pk.has(c.name)) return
-      const v = show(editedAll[src.key]?.[c.name], src.cells[i])
-      vals[c.name] = v === null ? { $: 'null' } : v
-    })
-    const id = nextId.current++; setInserts((l) => [...l, { id, vals }]); setSelected('n' + id)
+    if (!picked.length || !res) return
+    redo.current = []
+    const add = picked.map((r) => ({ id: nextId.current++, vals: dupVals(res.columns, r.cells, editedAll[r.key], show) }))
+    setInserts((l) => [...l, ...add]); setSelected('n' + add[0].id)
   }
   const del = () => {
-    if (!selected) return
+    if (!picked.length) return
     redo.current = []
-    if (selected[0] === 'n') { setInserts((l) => l.filter((n) => 'n' + n.id !== selected)); setSelected(null); return }
-    setDeletes((d) => { const x = new Set(d); x.has(selected) ? x.delete(selected) : x.add(selected); return x })
+    const keys = picked.map((r) => r.key)
+    setInserts((l) => l.filter((n) => !keys.includes('n' + n.id)))
+    setDeletes((d) => toggleMarks(d, keys.filter((k) => k[0] !== 'n')))
+    if (selected?.[0] === 'n') setSelected(null)
   }
 
   // the PK values the user saw, so the server rejects a stale snapshot instead of touching another row
@@ -321,7 +320,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }
   const range = cursor.range
   // the rows the selection covers (the shift-selected rectangle, else the cursor row): Row detail edits and Set Value apply to all of them
-  const selRows = range ? rows.slice(range.r0, range.r1 + 1).filter((r) => r.state !== 'deleted') : selRow && selRow.state !== 'deleted' ? [selRow] : []
+  const selRows = picked.filter((r) => r.state !== 'deleted')
   const copyCell = () => {
     if (!res || !selRow) return notify('Select a row first')
     if (range) { // the rectangle, tab separated like Copy rows
@@ -520,8 +519,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         <span className="flex-1 min-w-0" />
         {view === 'data' && res?.editable && !stale && <>
           <button onClick={addRow} title="Add a row (saved on Send changes)">Add row</button>
-          <button onClick={duplicate} disabled={!selected} title="Duplicate the selected row">Duplicate</button>
-          <button onClick={del} disabled={!selected} className={selected && deletes.has(selected) ? '' : 'hover:text-del'} title={selected && deletes.has(selected) ? 'Keep the selected row' : 'Mark the selected row for deletion'}>{selected && deletes.has(selected) ? 'Keep row' : 'Delete row'}</button>
+          <button onClick={duplicate} disabled={!picked.length} title="Duplicate the selected rows">Duplicate{picked.length > 1 ? ` ${rowsText(picked.length)}` : ''}</button>
+          <button onClick={del} disabled={!picked.length} className={keepRows ? '' : 'hover:text-del'} title={keepRows ? 'Keep the selected rows' : 'Mark the selected rows for deletion'}>{keepRows ? 'Keep' : 'Delete'} {rowsText(picked.length)}</button>
         </>}
         {view === 'data' && res && !res.editable && <span className="chip" title="This result has no usable primary key, or the connection is read only">read only</span>}
       </div>
@@ -620,7 +619,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {dlg === 'import' && <ImportDialog sid={sid} table={obj} notify={notify} onClose={() => setDlg('')} onDone={() => setNonce((n) => n + 1)} />}
       {hmenu && <ItemMenu x={hmenu.x} y={hmenu.y} label={`Column ${hmenu.col}`} onClose={() => setHmenu(null)} items={menuItems(listOf(meta.menus, 'header'), {}).filter((it) => it.action !== 'show_all_columns' || hidden.length > 0)} onPick={(it) => colAct(it.action, hmenu.col)} />}
       {cmenu && <ItemMenu x={cmenu.x} y={cmenu.y} label="Cell menu" onClose={() => setCmenu(null)} items={menuItems(listOf(meta.menus, 'grid'), { editable: !!res?.editable && !stale })} onPick={(it) => { const f = keyActions[it.action]; if (f) f(); else notify(`${it.label}: not available here`) }} />}
-      {dlg === 'setvalue' && selRow && res && <SetValueDialog sid={sid} schema={obj.Schema} col={res.columns[cc()].name} dialect={info.caps.Dialect} onClose={() => setDlg('')} onPick={(v) => { setDlg(''); onEdit(selRow.key, res.columns[cc()].name, v) }} />}
+      {dlg === 'setvalue' && selRow && res && <SetValueDialog sid={sid} schema={obj.Schema} col={res.columns[cc()].name} dialect={info.caps.Dialect} onClose={() => setDlg('')} onPick={(v) => { const c = res.columns[cc()].name; setDlg(''); selRows.forEach((r) => onEdit(r.key, c, v)) }} />}
       {dlg === 'bulk' && res && <BulkUpdateDialog sid={sid} obj={obj} filters={filters} columns={colNames} onPlan={toolPlan} onClose={() => setDlg('')} />}
       {dlg === 'sort' && <SortDialog columns={colNames} sort={sort} onClose={() => setDlg('')} onApply={(v) => { setDlg(''); change<Sort[]>(setSortChosen)(v) }} />}
       {dlg === 'page' && <PageDialog limit={limit} offset={offset} onClose={() => setDlg('')} onApply={async (l, o) => { setDlg(''); if (await guard()) { clearPending(); setLimit(l); setOffset(o) } }} />}
