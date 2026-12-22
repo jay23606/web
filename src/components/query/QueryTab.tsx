@@ -35,6 +35,7 @@ import { ExplainDialog } from './ExplainDialog'
 import { completionKeys, completionSource, type Env } from './Completion'
 import { cmTheme } from './cmtheme'
 import { normItem, stmtAt } from '../../utils/results'
+import { visible } from '../../utils/visible'
 
 // parameter values are remembered per session, so running a statement again pre-fills the dialog
 const savedVars: Record<string, Record<string, string>> = {}
@@ -852,7 +853,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       )}
       {gate && (
         <Dialog title="Run these statements?" onClose={() => setGate(null)}>
-          <pre>{gate.statements.join('\n')}</pre>
+          <pre>{visible(gate.statements.join('\n'))}</pre>
           <GateFields gate={gate.gate} label={gate.label} password={password} setPassword={setPassword} />
           {gate.error && <div className="text-del" style={{ marginTop: 8 }}>{gate.error}</div>}
           <div className="flex justify-end gap-2 mt-[18px]">

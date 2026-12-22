@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, api, type Gate, type Plan } from '../../utils/api'
 import { openInWindow } from '../../utils/binary'
 import { askSecret, confirm, enterAnswers, isDanger, setPromptHost, typedOk, type PromptReq } from '../../utils/prompts'
+import { visible } from '../../utils/visible'
 import { layersOpen, useReturnFocus } from './Layer'
 import { Icon } from './Icon'
 
@@ -87,8 +88,8 @@ export function Prompts() {
   const ok = () => { if (req.kind === 'prompt' && !typedOk(val, req.match)) return; done(req.kind === 'prompt' ? val : true) }
   const danger = req.kind === 'confirm' && isDanger(req.ok) // red dialog: Cancel has the focus, so a reflexive Enter cancels
   return (
-    <Dialog title={req.title} onClose={cancel}>
-      {req.text && <pre className="m-0 mb-2 max-h-[40vh] overflow-auto whitespace-pre-wrap wrap-anywhere text-[12px]">{req.text}</pre>}
+    <Dialog title={visible(req.title)} onClose={cancel}>
+      {req.text && <pre className="m-0 mb-2 max-h-[40vh] overflow-auto whitespace-pre-wrap wrap-anywhere text-[12px]">{visible(req.text)}</pre>}
       {req.kind === 'prompt' && <input autoFocus aria-label={req.title} className="w-full" type={req.secret ? 'password' : 'text'} autoComplete="off" value={val} onChange={(e) => setVal(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (enterAnswers('prompt', val, req.match)) ok() } }} />}
       <div className="flex justify-end gap-2 mt-[18px]">
         <button autoFocus={danger} onClick={cancel}>{req.no ?? 'Cancel'}</button>
@@ -129,7 +130,7 @@ export function PlanDialog({ sid, plan, onClose, onApplied }: { sid: string; pla
   return (
     <Dialog title={`Send ${plan.statements.length} statement${plan.statements.length === 1 ? '' : 's'}?`} onClose={onClose}>
       {!!plan.warnings?.length && <ul className="m-0 mb-2.5 pl-4 text-ink-2" aria-label="Warnings">{plan.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
-      <pre>{plan.statements.map((s) => s.display).join('\n')}</pre>
+      <pre>{visible(plan.statements.map((s) => s.display).join('\n'))}</pre>
       {!plan.transactions && <div className="text-ink-2">This database applies statements one at a time. If one fails, the ones before it stay applied.</div>}
       <GateFields gate={plan.gate} label={plan.levelLabel} password={password} setPassword={setPassword} />
       {err && <div className="text-del mt-2" role="alert">{err}</div>}
