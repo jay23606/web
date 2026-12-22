@@ -6,12 +6,13 @@
    them, so both keep about 4.5:1 against the canvas and the panel in either theme (ink-3 leans blue, ink-2 neutral).
    Tailwind entry point. Components carry utility classes; this file only holds the palette (the
    terminal UI's Tokyo-Night colours), element defaults, and the few shared utilities below.
-   The connection's own colour is the only accent: the workspace sets --accent inline. */
+   The connection's own colour is the only accent: the workspace sets --accent inline. Text in that colour uses --accent-ink:
+   a picked colour can be any, so the workspace mixes it with --ink (--accent-share of it) until it can be read. */
 :root, [data-theme='dark'] {
   --canvas: #16161e; --panel: #1a1b26; --raised: #24283b; --rule: #2a2f45; --rule-2: #3b4261;
   --ink: #c0caf5; --ink-2: #8c94a8; --ink-3: #7d86ac;
   --edit: #e0af68; --del: #f7768e; --new: #9ece6a;
-  --accent: #7aa2f7; --on-accent: #1a1b26; --on-edit: #16161e;
+  --accent: #7aa2f7; --accent-ink: var(--accent); --accent-share: 50%; --on-accent: #1a1b26; --on-edit: #16161e;
   --syn-keyword: #bb9af7; --syn-string: #9ece6a; --syn-number: #ff9e64; --syn-comment: #7d86ac; --syn-fn: #7dcfff; --syn-type: #2ac3de;
   --backdrop: rgba(0, 0, 0, .6); --shadow: 0 20px 60px rgba(0, 0, 0, .55);
   color-scheme: dark;
@@ -20,9 +21,9 @@
   :root:not([data-theme='dark']) {
     --canvas: #eceff8; --panel: #f6f7fc; --raised: #dfe3f0; --rule: #cfd4e6; --rule-2: #b8bdd1;
     --ink: #2c3250; --ink-2: #5a5f76; --ink-3: #646981;
-    --edit: #a8680a; --del: #c4264a; --new: #3a7d0a;
-    --accent: #2e5cb8; --on-accent: #ffffff; --on-edit: #ffffff;
-    --syn-keyword: #7847bd; --syn-string: #3a7d0a; --syn-number: #b15c00; --syn-comment: #646981; --syn-fn: #006a83; --syn-type: #0f7b8c;
+    --edit: #855106; --del: #b01e42; --new: #2f6b08;
+    --accent: #2e5cb8; --accent-ink: var(--accent); --accent-share: 35%; --on-accent: #ffffff; --on-edit: #ffffff;
+    --syn-keyword: #7847bd; --syn-string: #2f6b08; --syn-number: #964e00; --syn-comment: #646981; --syn-fn: #006a83; --syn-type: #0f7b8c;
     --backdrop: rgba(30, 34, 50, .4); --shadow: 0 20px 60px rgba(30, 34, 50, .25);
     color-scheme: light;
   }
@@ -30,9 +31,9 @@
 [data-theme='light'] {
   --canvas: #eceff8; --panel: #f6f7fc; --raised: #dfe3f0; --rule: #cfd4e6; --rule-2: #b8bdd1;
   --ink: #2c3250; --ink-2: #5a5f76; --ink-3: #646981;
-  --edit: #a8680a; --del: #c4264a; --new: #3a7d0a;
-  --accent: #2e5cb8; --on-accent: #ffffff; --on-edit: #ffffff;
-  --syn-keyword: #7847bd; --syn-string: #3a7d0a; --syn-number: #b15c00; --syn-comment: #646981; --syn-fn: #006a83; --syn-type: #0f7b8c;
+  --edit: #855106; --del: #b01e42; --new: #2f6b08;
+  --accent: #2e5cb8; --accent-ink: var(--accent); --accent-share: 35%; --on-accent: #ffffff; --on-edit: #ffffff;
+  --syn-keyword: #7847bd; --syn-string: #2f6b08; --syn-number: #964e00; --syn-comment: #646981; --syn-fn: #006a83; --syn-type: #0f7b8c;
   --backdrop: rgba(30, 34, 50, .4); --shadow: 0 20px 60px rgba(30, 34, 50, .25);
   color-scheme: light;
 }
@@ -44,7 +45,7 @@
   --color-rule: var(--rule); --color-rule-2: var(--rule-2);
   --color-ink: var(--ink); --color-ink-2: var(--ink-2); --color-ink-3: var(--ink-3);
   --color-edit: var(--edit); --color-del: var(--del); --color-new: var(--new);
-  --color-accent: var(--accent); --color-on-accent: var(--on-accent); --color-on-edit: var(--on-edit);
+  --color-accent: var(--accent); --color-accent-ink: var(--accent-ink); --color-on-accent: var(--on-accent); --color-on-edit: var(--on-edit);
   --color-syn-keyword: var(--syn-keyword); --color-syn-string: var(--syn-string); --color-syn-number: var(--syn-number); --color-syn-comment: var(--syn-comment); --color-syn-fn: var(--syn-fn);
   --color-backdrop: var(--backdrop); --color-transparent: transparent; --color-current: currentColor;
   --font-sans: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', system-ui, sans-serif;

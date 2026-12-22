@@ -14,7 +14,7 @@ function highlight(sql: string): ReactNode[] {
   let last = 0
   for (const m of sql.matchAll(KW)) {
     out.push(sql.slice(last, m.index))
-    out.push(<span key={m.index} className={m[1] ? 'text-accent font-semibold' : m[2] ? 'text-new' : m[3] ? 'text-ink-3 italic' : 'text-edit'}>{m[0]}</span>)
+    out.push(<span key={m.index} className={m[1] ? 'text-accent-ink font-semibold' : m[2] ? 'text-new' : m[3] ? 'text-ink-3 italic' : 'text-edit'}>{m[0]}</span>)
     last = m.index! + m[0].length
   }
   out.push(sql.slice(last))

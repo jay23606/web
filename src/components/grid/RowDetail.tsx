@@ -52,7 +52,7 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
           return (
             <div key={c.name} ref={hit ? hitRef : undefined} className={`px-3 py-2 border-b border-rule ${editable && !open ? 'cursor-pointer hover:bg-panel' : ''} ${ed !== undefined ? 'shadow-[inset_3px_0_0_var(--edit)]' : ''} ${hit ? 'bg-raised' : ''}`}
               onClick={() => !open && begin(c.name, val)} title={editable && !open ? 'Click to edit' : undefined}>
-              <div className="text-[12px] text-ink-2 mb-[3px] flex items-baseline gap-1">{c.pk && <span className="text-accent">◆</span>}<span>{c.name}</span><span className="text-ink-3 text-[11px] flex-1 min-w-0">{c.type}</span>
+              <div className="text-[12px] text-ink-2 mb-[3px] flex items-baseline gap-1">{c.pk && <span className="text-accent-ink">◆</span>}<span>{c.name}</span><span className="text-ink-3 text-[11px] flex-1 min-w-0">{c.type}</span>
                 {editable && <button className="btn-ghost px-1" aria-label={`Open ${c.name} in the editor`} title="Open in the editor" onClick={(e) => { e.stopPropagation(); setEditing(null); onOpen(c.name) }}>⤢</button>}</div>
               {open ? (
                 <div onClick={(e) => e.stopPropagation()}>

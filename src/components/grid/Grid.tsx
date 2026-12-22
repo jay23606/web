@@ -224,8 +224,8 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
           return (
             <div key={h.id} data-h={h.index} role="columnheader" aria-sort={i < 0 ? undefined : sort![i].Desc ? 'descending' : 'ascending'} aria-haspopup={onHeaderMenu ? 'menu' : undefined} className={`${CELL} relative flex border-b-0 font-sans font-medium text-[12px] text-ink-2 cursor-pointer select-none hover:text-ink hover:bg-raised ${numeric[h.index] ? 'justify-end' : ''} ${i >= 0 ? 'text-ink' : ''}`} style={{ width: colW[h.index] }} title={`${colTips?.[h.column.id] ?? `${h.column.id} (${columns[h.index]?.type})`}${onSort ? '\nClick to sort, shift-click to add a column' : ''}`}
               onClick={(e) => onSort?.(h.column.id, e.shiftKey)} onContextMenu={(e) => { if (onHeaderMenu) { e.preventDefault(); onHeaderMenu(h.column.id, e.clientX, e.clientY) } }}>
-              {columns[h.index]?.pk ? <span className="flex-none text-accent mr-1" title="primary key" aria-label="primary key">◆</span> : null}<span className="truncate">{flexRender(h.column.columnDef.header, h.getContext())}</span>
-              {i >= 0 && <span className="flex-none text-accent ml-1 text-[10px]" aria-label={sort![i].Desc ? 'descending' : 'ascending'}>{sort![i].Desc ? '▼' : '▲'}{sort!.length > 1 ? i + 1 : ''}</span>}
+              {columns[h.index]?.pk ? <span className="flex-none text-accent-ink mr-1" title="primary key" aria-label="primary key">◆</span> : null}<span className="truncate">{flexRender(h.column.columnDef.header, h.getContext())}</span>
+              {i >= 0 && <span className="flex-none text-accent-ink ml-1 text-[10px]" aria-label={sort![i].Desc ? 'descending' : 'ascending'}>{sort![i].Desc ? '▼' : '▲'}{sort!.length > 1 ? i + 1 : ''}</span>}
               {onResize && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${h.column.id}`} aria-valuenow={colW[h.index]} aria-valuemin={MIN_W} aria-valuemax={MAX_W} tabIndex={0}
                 onKeyDown={(e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); e.stopPropagation(); onResize(h.column.id, Math.max(MIN_W, Math.min(MAX_W, colW[h.index] + (e.key === 'ArrowRight' ? 16 : -16)))) }}
                 className="absolute right-0 top-0 h-full w-[6px] cursor-col-resize hover:bg-accent/40" onMouseDown={(e) => startResize(e, h.column.id, colW[h.index])} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => { e.stopPropagation(); onResize(h.column.id, null) }} />}
@@ -243,14 +243,14 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
             <div key={row.key} data-rk={row.key} className="group flex absolute left-0"
               style={{ top: v.start, height: ROW_H, width }} role="row" aria-selected={sel}>
               <div className={`${CELL} ${LN} ${del ? 'line-through decoration-1' : ''} ${sel ? SEL_BG : 'bg-panel'} ${
-                isNew ? 'text-new font-bold shadow-[inset_3px_0_0_var(--new)]' : `${sel ? 'text-accent' : del ? 'text-del' : 'text-ink-3 group-hover:text-ink-2'} ${sel ? 'font-semibold shadow-[inset_3px_0_0_var(--accent)]' : ''}`}`} style={{ width: lnW }} role="rowheader" aria-label={row.state === 'new' ? 'New row, select' : `Row ${v.index + 1}, select`} onClick={() => onSelect?.(row.key)}>{row.state === 'new' ? '+' : v.index + 1}</div>
+                isNew ? 'text-new font-bold shadow-[inset_3px_0_0_var(--new)]' : `${sel ? 'text-accent-ink' : del ? 'text-del' : 'text-ink-3 group-hover:text-ink-2'} ${sel ? 'font-semibold shadow-[inset_3px_0_0_var(--accent)]' : ''}`}`} style={{ width: lnW }} role="rowheader" aria-label={row.state === 'new' ? 'New row, select' : `Row ${v.index + 1}, select`} onClick={() => onSelect?.(row.key)}>{row.state === 'new' ? '+' : v.index + 1}</div>
               {columns.map((c, i) => {
                 const ed = edited?.[row.key]?.[c.name]
                 const val = show(ed, row.cells[i])
                 const kind = specialOf(ed, val, isNew)
                 const wkt = spatial && val ? cellWkt(val) : null
                 return (
-                  <div key={idOf(c)} data-c={i} role="gridcell" aria-selected={sel && col === i} className={`${CELL} ${numeric[i] ? 'text-right' : ''} ${del ? `text-del line-through decoration-1 ${DEL_BG}` : kind ? 'text-ink-3 italic' : ''} ${
+                  <div key={idOf(c)} data-c={i} role="gridcell" aria-selected={sel && col === i} className={`${CELL} ${numeric[i] ? 'text-right' : ''} ${del ? `text-del line-through decoration-1 ${DEL_BG}` : kind ? `italic ${ed !== undefined ? 'text-ink' : sel || inRange(v.index, i) ? 'text-ink-2' : 'text-ink-3'}` : ''} ${
                       ed !== undefined ? MOD_BG : sel || inRange(v.index, i) ? SEL_BG : isNew ? NEW_BG : band || 'group-hover:bg-panel'} ${
                       sel && col === i ? CUR : ed !== undefined ? 'shadow-[inset_0_-2px_0_var(--edit)]' : ''}`} style={{ width: colW[i] }}
                     title={clip(ed !== undefined ? `was: ${row.cells[i] ?? 'NULL'}` : (wkt ?? val ?? 'NULL'), 2000)}
