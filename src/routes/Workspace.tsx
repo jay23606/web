@@ -41,7 +41,7 @@ import { Logo } from '../components/shell/Logo'
 import { Select } from '../components/shell/Select'
 import { Layer, MENU, at as place, menuKeys } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
-import { queryLink, tableLink } from '../utils/links'
+import { queryLink, reloaded, tableLink } from '../utils/links'
 import { Machine, canon, contextOf, display, inTextField, keysLocked, moveFocus } from '../utils/keys'
 import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessions, remember, saveTabs } from '../utils/workspaces'
 import { Icon } from '../components/shell/Icon'
@@ -200,7 +200,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const deepDone = useRef(false)
   useEffect(() => { // the route named a table or a saved query: open it once the workspace is up
     if (!target || deepDone.current || !info.data || !meta.data) return
-    deepDone.current = true; deepRun.current()
+    deepDone.current = true
+    if (!(reloaded() && loadTabs(sid)?.tabs.length)) deepRun.current() // after a reload the link's tab is among the restored ones
   }, [info.data, meta.data]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!info.data || !meta.data || saveReady.current) return
@@ -272,7 +273,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     window.addEventListener('pointerdown', onDown, true)
     return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onDown, true) }
   }, [km])
-  if (info.error) { ended.current = true; forget(sid); return <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto px-7 pt-10 pb-20 max-[760px]:px-4 max-[760px]:pt-7 max-[760px]:pb-12"><header className="flex items-baseline gap-4"><h1 className={START_H1}>This session has ended</h1></header><p className="mt-2.5 max-w-[56ch] text-[15px] text-ink-2">{/no such session/i.test(info.error.message) ? 'It was closed, or the server restarted.' : `${info.error.message.replace(/^./, (c) => c.toUpperCase()).replace(/\.$/, '')}.`} Connect again from the connections list.</p><p className="my-[1em]"><button className="btn-primary" onClick={() => nav({ to: '/' })}>Back to connections</button></p></div></div> }
+  // an ended login is asked for over this page (main.tsx), and one failed request does not end a workspace that is up
+  const gone = info.error && !(info.error instanceof ApiError && info.error.status === 401 && info.error.body.login) && (!info.data || (info.error instanceof ApiError && info.error.status === 404))
+  if (info.error && gone) { ended.current = true; forget(sid); return <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto px-7 pt-10 pb-20 max-[760px]:px-4 max-[760px]:pt-7 max-[760px]:pb-12"><header className="flex items-baseline gap-4"><h1 className={START_H1}>This session has ended</h1></header><p className="mt-2.5 max-w-[56ch] text-[15px] text-ink-2">{/no such session/i.test(info.error.message) ? 'It was closed, or the server restarted.' : `${info.error.message.replace(/^./, (c) => c.toUpperCase()).replace(/\.$/, '')}.`} Connect again from the connections list.</p><p className="my-[1em]"><button className="btn-primary" onClick={() => nav({ to: '/' })}>Back to connections</button></p></div></div> }
   if (!info.data || !meta.data) return <div className="flex flex-col h-full" role="status"><div className={PROGRESS} aria-label="Connecting" /><div className={EMPTY}>Connecting…</div></div>
   const i = info.data
   saveNow.current = () => {
