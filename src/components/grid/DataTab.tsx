@@ -632,7 +632,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
           <button disabled={offset === 0} onClick={() => change<number>(setOffset)(Math.max(0, offset - page))} aria-label="Previous page" title="Previous page">‹ Prev</button>
           <span className="tabular-nums">{res && !res.cells.length ? <span className="text-ink">No rows</span> : <span className="text-ink">{from.toLocaleString()}–{to.toLocaleString()}</span>}{total && !(res && !res.cells.length) ? <> of <span className="text-ink" title={total.exact ? 'Exact count' : 'Estimated from the table statistics'}>{total.exact ? '' : '≈'}{total.n.toLocaleString()}</span></> : ''}</span>
           <button disabled={!hasNext} onClick={() => change<number>(setOffset)(offset + page)} aria-label="Next page" title="Next page">Next ›</button>
-          {total && !total.exact && <button className="btn-ghost" onClick={() => setExact(true)} title="Run a COUNT(*) instead of the estimate">Count exactly</button>}
+          {(total ? !total.exact : countQ.isError && !exact) && <button className="btn-ghost" onClick={() => setExact(true)} title="Run a COUNT(*) instead of the estimate">Count exactly</button>}
           {total && page > 0 && total.n > page && <span className="text-ink-3">page {Math.floor(offset / page) + 1}{total.exact ? ` of ${Math.max(1, Math.ceil(total.n / page)).toLocaleString()}` : ''}</span>}
           {limit > page && <span className="text-ink-3" title="Set by [general] row_limit in the config">capped at {page.toLocaleString()} per page by row_limit</span>}
           <span className="flex-1 min-w-0" />

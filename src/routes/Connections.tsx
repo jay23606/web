@@ -272,7 +272,7 @@ export function Connections() {
 
 // What a connection's fields mean on engines where they are not a host, a login and a database. Only the words
 // change: the fields are the same ones the config file has. `note` says how the engine is reached or signed in to.
-type EngineForm = { host?: [string, string]; database?: [string, string]; password?: [string, string]; key?: [string, string]; options?: string; note?: string; noUser?: boolean; noPort?: boolean }
+type EngineForm = { host?: [string, string]; database?: [string, string]; password?: [string, string]; key?: [string, string]; options?: string; note?: string; noUser?: boolean; noPort?: boolean; noDatabase?: boolean }
 const ENGINE: Record<string, EngineForm> = {
   sqlite: { database: ['File path', '~/data/app.db'] },
   duckdb: { database: ['File path', '~/data/analytics.duckdb'], note: 'DuckDB files are opened with the duckdb command-line tool, which has to be installed (brew install duckdb).' },
@@ -289,7 +289,7 @@ const ENGINE: Record<string, EngineForm> = {
     note: "With no token, BigQuery signs in with options.credentials, then GOOGLE_APPLICATION_CREDENTIALS, then gcloud's application-default login. Every statement is a billed query job.",
   },
   libsql: {
-    password: ['Auth token', 'empty when the server asks for none'], noUser: true,
+    password: ['Auth token', 'empty when the server asks for none'], database: ['Database', 'a name to show; the server has one database'], noUser: true,
     note: 'A server on another machine is reached over https, because the token travels with every request. Set the SSL mode to disable for plain http.',
   },
   turso: {
@@ -301,16 +301,16 @@ const ENGINE: Record<string, EngineForm> = {
     note: 'D1 is reached over the Cloudflare API with an API token that has D1 Read, or D1 Edit to change data.',
   },
   athena: {
-    host: ['Endpoint', "empty for the region's own"], database: ['Database', 'default'], password: ['Secret access key', 'empty to use the AWS environment or profile; secret:session-token for temporary keys'],
-    options: 'region=eu-west-1 ;; workgroup=primary ;; output_location=s3://my-bucket/athena/ ;; catalog=AwsDataCatalog', noPort: true,
-    note: 'User is the access key ID. The workgroup needs an output location, or give one here. Athena bills every query by the data it reads, and browsing a table is a query.',
+    host: ['Endpoint', "empty for the region's own"], database: ['Database', 'default'], password: ['Secret access key', 'empty: the AWS environment or profile'],
+    options: 'region=eu-west-1 ;; output_location=s3://my-bucket/', noPort: true,
+    note: 'User is the access key ID. For temporary keys, write the secret as secret:session-token. The options are region, workgroup, output_location and catalog; without an output_location the workgroup needs one. Athena bills every query by the data it reads, and browsing a table is a query.',
   },
   elasticsearch: {
-    password: ['Password or API key', 'without a user this is an API key'],
+    password: ['Password or API key', 'without a user this is an API key'], noDatabase: true,
     note: 'Elasticsearch and OpenSearch. With a user this is a login; without one the password is sent as an API key.',
   },
   influxdb: {
-    database: ['Database', 'telegraf'], password: ['Password or token', 'without a user this is a token'], options: 'version=3 (InfluxDB 3, queried with SQL; found out by itself when left out)',
+    database: ['Database', 'telegraf'], password: ['Password or token', 'without a user this is a token'], options: 'version=3 (empty: the server says)',
     note: 'InfluxDB 1.x and 2.x are queried with InfluxQL, InfluxDB 3 with SQL.',
   },
 }
@@ -419,7 +419,7 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
             {presets.find((p) => c.PasswordCmd && c.PasswordCmd === p.command.split('<name>').join(c.Name || 'name'))?.note && <div className="text-ink-3 text-[11.5px] mt-0.5">{presets.find((p) => c.PasswordCmd === p.command.split('<name>').join(c.Name || 'name'))!.note.split('<name>').join(c.Name || 'name')}</div>}
           </div>
           {eng.key && field(eng.key[0], 'SSLKey', 'text', eng.key[1])}
-          {field(eng.database?.[0] ?? 'Database', 'Database', 'text', eng.database?.[1])}
+          {!eng.noDatabase && field(eng.database?.[0] ?? 'Database', 'Database', 'text', eng.database?.[1])}
           <label>SSL mode</label>
           <Select className="w-full" aria-label="SSL mode" value={c.SSLMode ?? ''} onChange={(v) => set('SSLMode', v)} options={[{ value: '', label: 'default' }, ...meta.sslModes]} />
           {showSSL && <>{field('CA cert', 'SSLCA')}{field('Client cert', 'SSLCert')}{!eng.key && field('Client key', 'SSLKey')}</>}
