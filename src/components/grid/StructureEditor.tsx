@@ -23,7 +23,10 @@ type Props = {
   onSql?: (sql: string) => void // opens a script in a query tab
 }
 
-const IN = 'w-full min-w-[13ch] bg-canvas px-1 py-0.5 text-[12px] font-mono'
+// a field is as wide as its text and at least as wide as its column; the limit follows the window, so the row's Delete stays in view
+const FIELD = '[field-sizing:content] min-w-[max(13ch,100%)] bg-canvas px-1 py-0.5 text-[12px] font-mono'
+const IN = `${FIELD} max-w-[clamp(13ch,45vw-310px,48ch)]`
+const IN_FK = `${FIELD} max-w-[clamp(13ch,45vw-370px,48ch)]` // two more drop-downs in the row
 const DEFAULTS = ['NULL', "''", '0', 'true', 'false', 'CURRENT_TIMESTAMP', 'now()', 'gen_random_uuid()', 'uuid()']
 type Sec = 'columns' | 'indexes' | 'fks'
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -128,7 +131,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
   const sorted = (l: string[]) => [...new Set(l)]
 
   return (
-    <div className="px-4 py-3 overflow-auto flex-1 min-h-0 [&_h4]:mt-4 [&_h4]:mb-1.5 [&_h4:first-child]:mt-0 [&_h4]:text-[13px] [&_h4]:text-ink-2 [&_table]:border-collapse [&_table]:mb-2.5 [&_table]:text-[12px] [&_table]:font-mono [&_:is(th,td)]:text-left [&_:is(th,td)]:py-1 [&_:is(th,td)]:pr-[10px] [&_:is(th,td)]:pl-0 [&_:is(th,td)]:border-b [&_td]:border-rule [&_th]:border-rule-2 [&_th]:font-sans [&_th]:font-medium [&_th]:text-ink-2" data-ctx="structure" onContextMenu={(e) => { if (items.length && (e.target as Element).closest('tr')) { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } }}>
+    <div className="px-4 py-3 overflow-auto flex-1 min-h-0 [&_h4]:mt-4 [&_h4]:mb-1.5 [&_h4:first-child]:mt-0 [&_h4]:text-[13px] [&_h4]:text-ink-2 [&_table]:border-collapse [&_table]:mb-2.5 [&_table]:text-[12px] [&_table]:font-mono [&_:is(th,td)]:text-left [&_:is(th,td)]:py-1 [&_:is(th,td)]:pr-[10px] [&_:is(th,td)]:pl-0 [&_:is(th,td)]:border-b [&_td]:border-rule [&_th]:border-rule-2 [&_th]:font-sans [&_th]:font-medium [&_th]:text-ink-2 [&_input[type=checkbox]]:block" data-ctx="structure" onContextMenu={(e) => { if (items.length && (e.target as Element).closest('tr')) { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } }}>
       <datalist id={`types-${sid}`}>{sorted(types).map((t) => <option key={t} value={t} />)}</datalist>
       <datalist id={`defaults-${sid}`}>{DEFAULTS.map((t) => <option key={t} value={t} />)}</datalist>
       <datalist id={`tables-${sid}`}>{tables.map((t) => <option key={t} value={t} />)}</datalist>
@@ -141,7 +144,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
       {err && <div className="text-del whitespace-pre-wrap mb-2" role="alert">{err}</div>}
       <h4>Overview</h4>
       <table><tbody>
-        <tr><td>Name</td><td><input className={IN} aria-label="Table name" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} /></td></tr>
+        <tr><td>Name</td><td><input className={IN} aria-label="Table name" value={d.name} title={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} /></td></tr>
         {!creating && <tr><td>Kind</td><td>{obj.Kind}</td></tr>}
         {!creating && total && <tr><td>Rows</td><td>{total.exact ? '' : '~'}{total.n.toLocaleString()}</td></tr>}
       </tbody></table>
@@ -155,12 +158,12 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
             {reorder && <td className="whitespace-nowrap">
               <button className="btn-ghost px-1" disabled={i === 0} aria-label={`Move ${c.name} up`} onClick={() => move(i, i - 1)}>▲</button>
               <button className="btn-ghost px-1" disabled={i === d.cols.length - 1} aria-label={`Move ${c.name} down`} onClick={() => move(i, i + 1)}>▼</button></td>}
-            <td><input className={IN} aria-label={`Column ${i + 1} name`} value={c.name} disabled={c.gone} onChange={(e) => setCol(i, { name: e.target.value })} /></td>
-            <td><input className={IN} aria-label={`Column ${i + 1} type`} list={`types-${sid}`} value={c.type} disabled={c.gone} onChange={(e) => setCol(i, { type: e.target.value })} /></td>
+            <td><input className={IN} aria-label={`Column ${i + 1} name`} value={c.name} title={c.name} disabled={c.gone} onChange={(e) => setCol(i, { name: e.target.value })} /></td>
+            <td><input className={IN} aria-label={`Column ${i + 1} type`} list={`types-${sid}`} value={c.type} title={c.type} disabled={c.gone} onChange={(e) => setCol(i, { type: e.target.value })} /></td>
             <td><input type="checkbox" aria-label={`Column ${i + 1} allows NULL`} checked={c.nullable} disabled={c.gone} onChange={(e) => setCol(i, { nullable: e.target.checked })} /></td>
-            <td><input className={IN} aria-label={`Column ${i + 1} default`} list={`defaults-${sid}`} placeholder="none" value={c.def} disabled={c.gone} onChange={(e) => setCol(i, { def: e.target.value })} /></td>
+            <td><input className={IN} aria-label={`Column ${i + 1} default`} list={`defaults-${sid}`} placeholder="none" value={c.def} title={c.def} disabled={c.gone} onChange={(e) => setCol(i, { def: e.target.value })} /></td>
             <td><input type="checkbox" aria-label={`Column ${i + 1} is part of the primary key`} checked={c.pk} disabled={c.gone} onChange={(e) => setCol(i, { pk: e.target.checked })} /></td>
-            <td><input className={IN} aria-label={`Column ${i + 1} extra`} value={c.extra} disabled={c.gone} onChange={(e) => setCol(i, { extra: e.target.value })} /></td>
+            <td><input className={IN} aria-label={`Column ${i + 1} extra`} value={c.extra} title={c.extra} disabled={c.gone} onChange={(e) => setCol(i, { extra: e.target.value })} /></td>
             <td><Del g={c.gone} what={`column ${c.name}`} onClick={() => setD({ ...d, cols: drop(d.cols, i) })} /></td>
           </tr>))}
       </tbody></table></div>
@@ -170,11 +173,11 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
         {d.idx.length === 0 ? <p className="m-0 mb-2 text-ink-2 text-[12.5px]">This table has no indexes.</p> : <div className="overflow-x-auto"><table><thead><tr><th>Name</th><th>Columns</th><th>Unique</th><th>Algorithm</th><th>Condition</th><th aria-label="Actions" /></tr></thead><tbody>
           {d.idx.map((x, i) => (
             <tr key={i} className={struck(x.gone)} onFocusCapture={focus('indexes', i)}>
-              <td><input className={IN} aria-label={`Index ${i + 1} name`} value={x.name} disabled={x.gone} onChange={(e) => setIdx(i, { name: e.target.value })} /></td>
-              <td><input className={IN} aria-label={`Index ${i + 1} columns`} placeholder="a, b" value={x.cols} disabled={x.gone} onChange={(e) => setIdx(i, { cols: e.target.value })} /></td>
+              <td><input className={IN} aria-label={`Index ${i + 1} name`} value={x.name} title={x.name} disabled={x.gone} onChange={(e) => setIdx(i, { name: e.target.value })} /></td>
+              <td><input className={IN} aria-label={`Index ${i + 1} columns`} placeholder="a, b" value={x.cols} title={x.cols} disabled={x.gone} onChange={(e) => setIdx(i, { cols: e.target.value })} /></td>
               <td><input type="checkbox" aria-label={`Index ${i + 1} is unique`} checked={x.unique} disabled={x.gone} onChange={(e) => setIdx(i, { unique: e.target.checked })} /></td>
-              <td><input className={IN} aria-label={`Index ${i + 1} algorithm`} placeholder="btree" value={x.algorithm} disabled={x.gone} onChange={(e) => setIdx(i, { algorithm: e.target.value })} /></td>
-              <td><input className={IN} aria-label={`Index ${i + 1} condition`} placeholder="WHERE …" value={x.condition} disabled={x.gone} onChange={(e) => setIdx(i, { condition: e.target.value })} /></td>
+              <td><input className={IN} aria-label={`Index ${i + 1} algorithm`} placeholder="btree" value={x.algorithm} title={x.algorithm} disabled={x.gone} onChange={(e) => setIdx(i, { algorithm: e.target.value })} /></td>
+              <td><input className={IN} aria-label={`Index ${i + 1} condition`} placeholder="WHERE …" value={x.condition} title={x.condition} disabled={x.gone} onChange={(e) => setIdx(i, { condition: e.target.value })} /></td>
               <td><Del g={x.gone} what={`index ${x.name}`} onClick={() => setD({ ...d, idx: drop(d.idx, i) })} /></td>
             </tr>))}
         </tbody></table></div>}
@@ -185,10 +188,10 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
         {d.fks.length === 0 ? <p className="m-0 mb-2 text-ink-2 text-[12.5px]">This table has no foreign keys.</p> : <div className="overflow-x-auto"><table><thead><tr><th>Name</th><th>Columns</th><th>References</th><th>Ref. columns</th><th>On update</th><th>On delete</th><th aria-label="Actions" /></tr></thead><tbody>
           {d.fks.map((x, i) => (
             <tr key={i} className={struck(x.gone)} onFocusCapture={focus('fks', i)}>
-              <td><input className={IN} aria-label={`Foreign key ${i + 1} name`} value={x.name} disabled={x.gone} onChange={(e) => setFk(i, { name: e.target.value })} /></td>
-              <td><input className={IN} aria-label={`Foreign key ${i + 1} columns`} placeholder="a, b" value={x.cols} disabled={x.gone} onChange={(e) => setFk(i, { cols: e.target.value })} /></td>
-              <td><input className={IN} aria-label={`Foreign key ${i + 1} referenced table`} list={`tables-${sid}`} value={x.refTable} disabled={x.gone} onChange={(e) => setFk(i, { refTable: e.target.value })} /></td>
-              <td><input className={IN} aria-label={`Foreign key ${i + 1} referenced columns`} placeholder="id" value={x.refCols} disabled={x.gone} onChange={(e) => setFk(i, { refCols: e.target.value })} /></td>
+              <td><input className={IN_FK} aria-label={`Foreign key ${i + 1} name`} value={x.name} title={x.name} disabled={x.gone} onChange={(e) => setFk(i, { name: e.target.value })} /></td>
+              <td><input className={IN_FK} aria-label={`Foreign key ${i + 1} columns`} placeholder="a, b" value={x.cols} title={x.cols} disabled={x.gone} onChange={(e) => setFk(i, { cols: e.target.value })} /></td>
+              <td><input className={IN_FK} aria-label={`Foreign key ${i + 1} referenced table`} list={`tables-${sid}`} value={x.refTable} title={x.refTable} disabled={x.gone} onChange={(e) => setFk(i, { refTable: e.target.value })} /></td>
+              <td><input className={IN_FK} aria-label={`Foreign key ${i + 1} referenced columns`} placeholder="id" value={x.refCols} title={x.refCols} disabled={x.gone} onChange={(e) => setFk(i, { refCols: e.target.value })} /></td>
               <td><Select className="bg-canvas" aria-label={`Foreign key ${i + 1} on update`} value={x.onUpdate || 'NO ACTION'} onChange={(v) => setFk(i, { onUpdate: v })} options={FK_ACTIONS} /></td>
               <td><Select className="bg-canvas" aria-label={`Foreign key ${i + 1} on delete`} value={x.onDelete || 'NO ACTION'} onChange={(v) => setFk(i, { onDelete: v })} options={FK_ACTIONS} /></td>
               <td><Del g={x.gone} what={`foreign key ${x.name || x.refTable}`} onClick={() => setD({ ...d, fks: drop(d.fks, i) })} /></td>
