@@ -68,6 +68,8 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   try { return await send<T>(method, path, body, signal, headers) } finally { if (own) inflight.delete(own); ran(path) }
 }
 
+// signedOut announces that the password login has ended (12 hours, or another sign-in): main.tsx asks for the password over the page
+function signedOut(path: string, status: number, body: any) { if (status === 401 && body?.login && path !== '/login' && path !== '/meta') window.dispatchEvent(new Event('manydb:signin')) }
 // told announces that a session is on another database or schema than this page shows (Workspace.tsx answers)
 function told(path: string, body: any) { const m = movedTo(path, body); if (m) window.dispatchEvent(new CustomEvent('manydb:moved', { detail: m })) }
 
@@ -84,6 +86,7 @@ async function send<T>(method: string, path: string, body?: unknown, signal?: Ab
   if (text) { try { data = JSON.parse(text) } catch (e) { if (res.ok) throw e } }
   if (res.status === 423) window.dispatchEvent(new Event('manydb:lock')) // the server is locked (another tab, or a restart): show the lock (Lock.tsx LOCK_EVENT)
   told(path, data)
+  signedOut(path, res.status, data)
   if (!res.ok) throw new ApiError(res.status, data.error ?? res.statusText, data)
   return data as T
 }
@@ -98,7 +101,7 @@ export async function stream(method: string, path: string, body: unknown, onEven
     if (!res.ok) {
       const text = await res.text(); let data: any = {}
       try { data = JSON.parse(text) } catch { /* not JSON */ }
-      told(path, data)
+      told(path, data); signedOut(path, res.status, data)
       throw new ApiError(res.status, data.error ?? res.statusText, data)
     }
     const rd = res.body!.getReader(), dec = new TextDecoder()
@@ -124,7 +127,7 @@ export async function download(path: string, body?: unknown): Promise<{ blob: Bl
   const res = await fetch('/api' + path, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json', ...placeHeaders(path) }, body: body === undefined ? undefined : JSON.stringify(body) })
   if (!res.ok) {
     let msg = res.statusText
-    try { msg = (await res.json()).error ?? msg } catch { /* not JSON */ }
+    try { const b = await res.json(); msg = b.error ?? msg; signedOut(path, res.status, b) } catch { /* not JSON */ }
     throw new ApiError(res.status, msg, {})
   }
   const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(res.headers.get('Content-Disposition') ?? '')

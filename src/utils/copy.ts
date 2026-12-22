@@ -5,11 +5,19 @@ export const COPY_FORMATS = ['Plain', 'JSON', 'HTML', 'Markdown Table', 'CSV', '
 export type CopyFormat = (typeof COPY_FORMATS)[number]
 type Cells = (string | null)[][]
 
+// clipCell is a cell's text on the clipboard: a value that a spreadsheet would run as a formula gets a ' in front, a number
+// stays a number. The same rule as clipCell in the terminal (export.Neutralize). A value that has the ' already gets one
+// more, so that unclipCell, for the app's own paste, always gives back the value that was copied.
+const FORMULA = /^'*[=+\-@\t\r]/
+const isNumber = (s: string) => /^[+-]?((\d+\.?\d*|\.\d+)(e[+-]?\d+)?|inf(inity)?)$/i.test(s.trim())
+export const clipCell = (v: string | null) => (v === null ? 'NULL' : FORMULA.test(v) && !isNumber(v) ? "'" + v : v)
+export const unclipCell = (s: string) => (s[0] === "'" && FORMULA.test(s) ? s.slice(1) : s)
+
 // the same rule as export.CSVField: quote_mode "always" quotes every non-empty field, otherwise only fields that need it
 const csvLine = (cells: (string | null)[], c: Meta['config']['csv']) => {
   const q = c.Quote || '"', d = c.Delimiter || ','
   return cells.map((v) => {
-    const t = v ?? ''
+    const t = v === null ? '' : clipCell(v)
     return (c.QuoteMode === 'always' && t !== '') || t.includes(d) || t.includes(q) || /[\r\n]/.test(t) ? q + t.split(q).join(q + q) + q : t
   }).join(d)
 }
@@ -20,7 +28,7 @@ export function formatRows(fmt: CopyFormat, cols: ResultCol[], rows: Cells, csv:
   const names = cols.map((c) => c.name)
   const nl = csv.LineBreak || '\n'
   switch (fmt) {
-    case 'Plain': return rows.map((r) => r.map((v) => v ?? 'NULL').join('\t')).join('\n')
+    case 'Plain': return rows.map((r) => r.map(clipCell).join('\t')).join('\n')
     // written by hand: an object would move integer-like column names ("2024") to the front
     case 'JSON': return rows.length ? `[\n${rows.map((r) => `  {\n${names.map((n, i) => `    ${JSON.stringify(n)}: ${JSON.stringify(r[i] ?? null)}`).join(',\n')}\n  }`).join(',\n')}\n]` : '[]'
     case 'HTML': return `<table>\n<tr>${names.map((n) => `<th>${esc(n)}</th>`).join('')}</tr>\n${rows.map((r) => `<tr>${r.map((v) => `<td>${v === null ? '' : esc(v)}</td>`).join('')}</tr>`).join('\n')}\n</table>`

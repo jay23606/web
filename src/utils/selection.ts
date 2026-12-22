@@ -1,6 +1,6 @@
 // Copy the selected cell rectangle in any of the seven "Copy as" formats, and a whole column.
 // @ts-ignore: node --test (web/test) needs the .ts extension that tsc refuses
-import { formatRows, type CopyFormat } from './copy.ts'
+import { clipCell, formatRows, type CopyFormat } from './copy.ts'
 import type { Meta, ResultCol } from './api'
 
 export type Rect = { r0: number; r1: number; c0: number; c1: number }
@@ -19,7 +19,7 @@ export function cellsAs(fmt: CopyFormat, rect: Rect, cols: ResultCol[], cell: (r
 // one value per line; NULL shows as NULL, like Copy cells
 export function columnText(n: number, c: number, cell: (r: number, c: number) => string | null): string {
   const out: string[] = []
-  for (let r = 0; r < n; r++) out.push(cell(r, c) ?? 'NULL')
+  for (let r = 0; r < n; r++) out.push(clipCell(cell(r, c)))
   return out.join('\n')
 }
 
