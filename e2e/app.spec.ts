@@ -546,6 +546,34 @@ test.describe('editing', () => {
     await expect(grid.getByRole('gridcell', { name: 'Late', exact: true })).toBeVisible()
   })
 
+  test('a database that stops answering: the messages say what to do, and what was typed stays', async ({ page }) => {
+    await connect(page, 'shop')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' }), staged = page.getByRole('region', { name: 'Staged changes' })
+    await grid.getByRole('gridcell', { name: 'Oslo', exact: true }).first().dblclick()
+    await page.getByRole('textbox', { name: 'Value of city' }).fill('Typed before')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const down = { error: 'failed to connect: dial tcp 127.0.0.1:1: connect: connection refused', partial: false }
+    await page.route('**/apply', (r) => r.fulfill({ status: 400, json: down }))
+    await page.route('**/object/columns**', (r) => r.fulfill({ status: 500, json: down }))
+    await staged.getByRole('button', { name: 'Send changes' }).click()
+    await expect(page.getByText('Nothing was saved. Your changes are still here.')).toBeVisible()
+    await expect(staged).toContainText('Typed before')
+
+    await item(page, 'orders').click() // its columns cannot be read, so its rows are never asked for
+    await expect(page.getByText('The database does not answer. Check that it is running, then try again.')).toBeVisible()
+    await expect(page.getByText('Loading rows…')).toHaveCount(0)
+    await page.unroute('**/object/columns**')
+    await page.unroute('**/apply')
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(grid.locator('visible=true').getByRole('gridcell').first()).toBeVisible()
+
+    const more = page.getByRole('button', { name: 'More actions' }).locator('visible=true')
+    await more.click()
+    await page.keyboard.press('Escape')
+    await expect(more).toBeFocused() // a menu gives the focus back
+  })
+
   test('rows are read only while the primary key column is hidden, and the page says why', async ({ page }) => {
     await connect(page, 'masked')
     await item(page, 'customers').click()
@@ -915,11 +943,14 @@ test.describe('tools added with the new engines', () => {
       await fetch('/api/boards', { method: 'POST', headers, body: JSON.stringify({ Name: 'Customers', Query: 'SELECT city, count(*) AS n FROM customers GROUP BY city', Kind: 'bar', X: 'city', Y: 'n' }) })
     })
     await anything(page, 'Metrics')
-    await page.getByRole('button', { name: 'Publish…' }).click()
+    await page.getByRole('button', { name: 'More for this board' }).click()
+    await page.getByRole('menuitem', { name: 'Publish…' }).click()
     await page.getByRole('dialog', { name: 'Publish board Customers' }).getByRole('button', { name: 'Publish', exact: true }).click()
     await page.getByRole('button', { name: 'Board', exact: true }).click()
     await page.getByRole('menuitemradio', { name: 'team/Customers' }).click()
-    await expect(page.getByRole('button', { name: 'Rename…' })).toBeDisabled() // a shared board is read-only
+    await page.getByRole('button', { name: 'More for this board' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Rename…' })).toBeDisabled() // a shared board is read-only
+    await page.keyboard.press('Escape')
     const label = page.getByText('Oslo', { exact: true })
     await expect(label).toBeVisible() // and runs
     await expect.poll(() => label.evaluate((e) => { const svg = e.closest('svg')!; return svg.getBoundingClientRect().width / svg.viewBox.baseVal.width })).toBeCloseTo(1) // the labels are not scaled down with the panel

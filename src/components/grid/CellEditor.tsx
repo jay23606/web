@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { type Val, saveBlob } from '../../utils/api'
 import { Dialog, ask } from '../shell/Dialogs'
 import { Tree } from './Tree'
@@ -7,6 +7,9 @@ import { base64Of, openInWindow, sniff } from '../../utils/binary'
 import { reformat } from '../../utils/jsonText'
 import { keepBreaks } from '../../utils/lineBreaks'
 import { draw, geomOf, wkt } from '../../utils/wkb'
+import { manyLines } from '../../utils/failure'
+
+const LongText = lazy(() => import('./LongText'))
 
 export type CellTarget = { row: string; col: string; readOnly?: boolean }
 
@@ -28,9 +31,10 @@ const bytesOf = (hex: string) => { const h = hex.replace(/\s+/g, ''); return /^(
 export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, decodeSpatial = true }: { col: string; value: string | null; readOnly?: boolean; onDone: (v: Val | undefined, move?: 1 | -1) => void; imagePreview?: boolean; decodeSpatial?: boolean }) {
   const [imgBad, setImgBad] = useState(false) // the bytes look like an image (magic number) but the browser cannot decode them
   const [forceBin, setForceBin] = useState(false) // a binary file was loaded into a cell that held text
-  const origBin = isBin(value), bin = origBin || forceBin
-  const orig = value === null ? new Uint8Array() : origBin ? bytesOf(value!.slice(2))! : new TextEncoder().encode(value)
-  const start = value === null ? '' : origBin ? '' : pretty(value)
+  const origBin = useMemo(() => isBin(value), [value]), bin = origBin || forceBin
+  const orig = useMemo(() => (value === null ? new Uint8Array() : origBin ? bytesOf(value.slice(2))! : new TextEncoder().encode(value)), [value]) // eslint-disable-line react-hooks/exhaustive-deps
+  const origHex = useMemo(() => hexOf(orig), [orig]) // once: a 1 MB value would cost it again on every key
+  const start = useMemo(() => (value === null || origBin ? '' : pretty(value)), [value, origBin])
   const [text, setText] = useState(start)
   const [base, setBase] = useState(start) // what the text box started from (the value, a loaded file, edited hex): it knows the line breaks
   const typed = keepBreaks(base, text)
@@ -48,16 +52,16 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
   }, [media]) // eslint-disable-line react-hooks/exhaustive-deps
   const openPdf = () => { const u = URL.createObjectURL(new Blob([orig as BlobPart], { type: 'application/pdf' })); window.open(u, '_blank'); setTimeout(() => URL.revokeObjectURL(u), 60_000) }
   const isJson = !bin && jsonLike // the toolbar is decided on open too: its buttons must not come and go under the pointer while JSON is typed
-  const [hex, setHex] = useState(hexOf(orig))
-  const hexBytes = bytesOf(hex)
+  const [hex, setHex] = useState(origHex)
+  const hexBytes = useMemo(() => bytesOf(hex), [hex])
   const badHex = mode !== 'hex' ? '' : !hexBytes ? 'Hex needs pairs of 0-9 a-f.' : !bin && utf8(hexBytes) === null ? 'These bytes are not UTF-8 text, and this cell holds text.' : ''
-  const hexDirty = hex !== hexOf(orig) || forceBin
+  const hexDirty = hex !== origHex || forceBin
   const decoded = (b: Uint8Array) => new TextDecoder().decode(b) // invalid sequences become U+FFFD
   const minify = (t: string) => reformat(t, 0) ?? t
   // a text cell has one value behind both views: what was typed in one is there in the other
   const view = (to: typeof mode) => {
     if (badHex) return
-    if (!bin && to === 'hex' && mode !== 'hex') setHex(typed === start ? hexOf(orig) : hexOf(new TextEncoder().encode(typed)))
+    if (!bin && to === 'hex' && mode !== 'hex') setHex(typed === start ? origHex : hexOf(new TextEncoder().encode(typed)))
     if (!bin && mode === 'hex' && to !== 'hex') { const t = hexDirty ? utf8(hexBytes!)! : start; if (t !== typed) { setText(t); setBase(t) } }
     setMode(to)
   }
@@ -73,6 +77,12 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
   const shown = mode === 'hex' ? hex : mode === 'base64' ? base64Of(hexBytes ?? orig) : mode === 'wkt' ? (geo ? wkt(geo) : '') : preview ? decoded(hexBytes ?? orig) : text
   const coloured = mode === 'text' && jsonLike && shown.length < 200000 // JSON is drawn in colour behind the text box, which keeps the typing
   const readOnlyView = !!readOnly || mode === 'base64' || mode === 'wkt' || (mode === 'text' && preview)
+  const long = useMemo(() => mode === 'text' && manyLines(preview ? shown : base), [mode, preview, preview ? shown : base]) // decided by what was opened, so the box does not change while it is typed in
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !readOnly && !badHex) { e.preventDefault(); save() }
+    // shortcut: Tab always moves to the neighbouring cell, so a literal tab is typed by pasting it
+    else if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !readOnlyView && !badHex) { e.preventDefault(); save(e.shiftKey ? -1 : 1) }
+  }
   const toHex = (b: Uint8Array) => hexOf(b)
   const load = async (f?: File) => { // "Load from file": text replaces the text, anything else becomes bytes
     if (!f) return
@@ -117,15 +127,12 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
                 {drawing.lines.map((d, i) => <path key={'l' + i} d={d} fill="none" stroke="var(--accent)" strokeWidth={2} vectorEffect="non-scaling-stroke" />)}
                 {drawing.points.map(([x, y], i) => <circle key={'c' + i} cx={x} cy={y} r={drawing.r} fill="var(--accent)" />)}
               </svg></div>
+            : long ? <div className="bg-canvas min-h-[50vh]" onKeyDownCapture={keys}><Suspense fallback={null}><LongText label={`Value of ${col}`} value={shown} readOnly={readOnlyView} onChange={setText} /></Suspense></div>
             : <div className="relative bg-canvas">
               {coloured && <div ref={layer} aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none font-mono text-[12.5px] leading-[1.45] px-3 pt-2.5 pb-[26px] border border-transparent whitespace-pre" dangerouslySetInnerHTML={{ __html: colour(shown, null) + '\n' }} />}
               <textarea className={`font-mono w-full min-h-[40vh] max-h-[60vh] resize-y text-[12.5px] leading-[1.45] px-3 py-2.5 bg-canvas${coloured ? ' relative !bg-transparent text-transparent caret-ink whitespace-pre overflow-auto' : ''}`} aria-label={`Value of ${col}`} value={shown} readOnly={readOnlyView} autoFocus spellCheck={false} wrap={coloured ? 'off' : undefined} onScroll={(e) => { const l = layer.current; if (l) { l.scrollTop = e.currentTarget.scrollTop; l.scrollLeft = e.currentTarget.scrollLeft } }}
               onChange={(e) => (mode === 'hex' ? setHex(e.target.value) : setText(e.target.value))}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !readOnly && !badHex) { e.preventDefault(); save() }
-                // shortcut: Tab always moves to the neighbouring cell, so a literal tab is typed by pasting it
-                else if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !readOnlyView && !badHex) { e.preventDefault(); save(e.shiftKey ? -1 : 1) }
-              }} />
+              onKeyDown={keys} />
             </div>}
       {badHex && <div role="alert" className="text-del">{badHex}</div>}
       <div className="mt-[18px] flex flex-col gap-2">

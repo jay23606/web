@@ -30,6 +30,7 @@ import { cellsAs, columnText, rectOf, rectSize } from '../../utils/selection'
 import { cannot } from '../shell/Logo'
 import { columnDef, columnTip, listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
+import { downHint, saveFailed } from '../../utils/failure'
 import { ItemMenu } from './ItemMenu'
 import { Icon } from '../shell/Icon'
 import { Splitter } from '../shell/Splitter'
@@ -169,9 +170,12 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     enabled: ready && cols.isSuccess && (!probe || baseEst.isFetched), gcTime: 0,
   })
 
+  const loadErr = rowsQ.error ?? (rowsQ.data ? null : cols.error) // without the columns the rows are never asked for
+
   // a change is addressed by the whole primary key: while part of it is hidden the rows are read only (the server refuses the plan)
   const keyHidden = (cols.data ?? []).filter((c) => c.PK && hidden.includes(c.Name)).map((c) => c.Name).join(', ')
   const res = useMemo(() => (rowsQ.data?.editable && keyHidden ? { ...rowsQ.data, editable: false } : rowsQ.data), [rowsQ.data, keyHidden])
+  const readOnlyWhy = rowsQ.data?.editable && keyHidden ? `The primary key column ${keyHidden} is hidden. Show it (Columns) to edit the rows.` : 'These rows cannot be edited: the table has no usable primary key, or the connection is read only.'
   const stale = rowsQ.isPlaceholderData // the previous page stays on screen while reloading, but its server snapshot may be gone
   const pending = Object.keys(edits).length + deletes.size + inserts.length
   useEffect(() => { onDirty?.(pending > 0 || structDirty) }, [pending, structDirty]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -200,7 +204,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }, [res])
   const rowIdx = (k: string) => keyed.byKey.get(k) ?? -1
   const openCell = (t: CellTarget) => { // a table without a primary key opens read only: say why, once
-    if (rowsQ.data?.editable && keyHidden) { if (!keyTold.current) { keyTold.current = true; notify(`The primary key column ${keyHidden} is hidden. Show it to edit the rows.`) } }
+    if (rowsQ.data?.editable && keyHidden) { if (!keyTold.current) { keyTold.current = true; notify(readOnlyWhy) } }
     else if (res && !res.editable && obj.Kind === 'table' && !res.columns.some((c) => c.pk) && !noPkTold.current) { noPkTold.current = true; notify(res.message || 'This table has no primary key, so rows cannot be edited here.') } // message: the server could not read the column details
     setCell(t)
   }
@@ -333,7 +337,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const send = async () => {
     const p = await makePlan(); if (!p) return
     if (p.gate.confirm || p.gate.password) { ownPlan(p); return }
-    try { await api('POST', `${base}/apply`, { planId: p.planId, confirmed: true }); applied(true) } catch (e) { notify(e instanceof ApiError ? e.message : String(e)) }
+    try { await api('POST', `${base}/apply`, { planId: p.planId, confirmed: true }); applied(true) } catch (e) { notify(e instanceof ApiError ? saveFailed(e.message, e.body?.partial) : String(e)) }
   }
 
   const total = countQ.data
@@ -423,7 +427,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }
   const asVal = (v: string | null): Val => (v === null ? { $: 'null' } : v)
   async function pasteRows() {
-    if (!res?.editable) return notify('This table is not editable')
+    if (!res?.editable) return notify(readOnlyWhy)
     const lines = await clipRows(); if (!lines.length) return
     record()
     const made = lines.map((cells) => { const id = nextId.current++; return { id, vals: Object.fromEntries(cells.slice(0, res.columns.length).map((v, i) => [res.columns[i].name, asVal(v)])) } })
@@ -431,7 +435,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     notify(`Pasted ${made.length} row${made.length === 1 ? '' : 's'}`)
   }
   async function pasteCells() {
-    if (!res?.editable || !selRow) return notify(res?.editable ? 'Select a cell first' : 'This table is not editable')
+    if (!res?.editable || !selRow) return notify(res?.editable ? 'Select a cell first' : readOnlyWhy)
     const lines = await clipRows(); if (!lines.length) return
     const at = range ? range.r0 : rows.findIndex((r) => r.key === selRow.key), c0 = range ? range.c0 : cc()
     lines.forEach((cells, dy) => { const r = rows[at + dy]; if (r && r.state !== 'deleted') cells.forEach((v, dx) => { const c = res.columns[c0 + dx]; if (c) onEdit(r.key, c.name, asVal(v)) }) })
@@ -491,7 +495,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     for (const c of res.columns) { const sc = match(q, c.name); if (sc >= 0 && (!contains || sc < 1000) && sc < score) { name = c.name; score = sc } }
     return name
   })()
-  const canChange = (f: () => void) => (res?.editable ? f() : notify('This table is not editable'))
+  const canChange = (f: () => void) => (res?.editable ? f() : notify(readOnlyWhy))
   const keyActions: Record<string, () => void> = {
     reload_tab: reload, filters: () => setShowBar(!showBar), columns: () => colsMenu.current?.toggle(),
     add_row: () => (view === 'structure' ? structCtl.current?.add() : canChange(addRow)), duplicate_rows: () => canChange(duplicate), delete_rows: () => (view === 'structure' ? structCtl.current?.del() : canChange(del)), commit, preview: previewSql, discard: clearPending,
@@ -509,7 +513,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     first_row: () => rows[0] && setSelected(rows[0].key), last_row: () => rows.length && setSelected(rows[rows.length - 1].key),
     count_exact: () => setExact(true), show_data: () => setView('data'), show_structure: () => setView('structure'),
     show_json: () => info.caps.Document && setView('json'),
-    bulk_update: () => { if (info.caps.NoEdit || info.caps.NoBulkUpdate) return notify(cannot(info.driver, 'update rows in bulk')); if (!rowsQ.data?.editable) return notify('This table is not editable'); if (!hasActive) return notify('Add a filter first: a bulk update needs one'); setDlg('bulk') },
+    bulk_update: () => { if (info.caps.NoEdit || info.caps.NoBulkUpdate) return notify(cannot(info.driver, 'update rows in bulk')); if (!rowsQ.data?.editable) return notify(readOnlyWhy); if (!hasActive) return notify('Add a filter first: a bulk update needs one'); setDlg('bulk') },
     toggle_row_detail: () => {
       if (view !== 'structure') return setDetail(!detail)
       const c = cols.data?.find((x) => x.Name === structCol)
@@ -553,7 +557,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
           <button onClick={duplicate} disabled={!picked.length} title="Duplicate the selected rows">Duplicate{picked.length > 1 ? ` ${rowsText(picked.length)}` : ''}</button>
           <button onClick={del} disabled={!picked.length} className={keepRows ? '' : 'hover:text-del'} title={keepRows ? 'Keep the selected rows' : 'Mark the selected rows for deletion'}>{keepRows ? 'Keep' : 'Delete'} {rowsText(picked.length)}</button>
         </div>}
-        {view === 'data' && res && !res.editable && <span className="chip" title={rowsQ.data?.editable && keyHidden ? `The primary key column ${keyHidden} is hidden. Show it to edit the rows.` : 'This result has no usable primary key, or the connection is read only'}>read only</span>}
+        {view === 'data' && res && !res.editable && <span className="chip" title={readOnlyWhy}>read only</span>}
       </div>
       {more && <TabMenu x={more.x} y={more.y} onClose={() => setMore(null)} items={([
         view === 'data' && rowsQ.data?.editable && !info.caps.NoBulkUpdate ? ['Bulk update…', keyActions.bulk_update] : null,
@@ -569,8 +573,12 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {showBar && view === 'data' && <FilterBar menu={meta.menus?.filter_bar} sid={sid} obj={obj} value={filters} columns={meta.config.table.FilterColumnSort === 'name' ? [...colNames].sort((a, b) => a.localeCompare(b)) : colNames} operators={ops} onApply={change<FilterSet>(setFilters)} onExport={openExport} active={active} defaults={{ column: cfg<string>(meta, 'table', 'filterDefaultColumn', ''), operator: cfg<string>(meta, 'table', 'filterDefaultOperator', '') }} pk={cols.data?.find((c) => c.PK)?.Name} />}
       {find && view === 'data' && res && <FindBar value={find} columns={colNames2} editable={!!res.editable && !stale} onChange={setFind} onStep={stepFind} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
       {(rowsQ.isFetching || cols.isLoading) && <div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] after:absolute after:inset-0 after:w-[40%] after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Loading rows" />}
-      {!res && !rowsQ.error && <div className="p-2.5 text-[12.5px] text-ink-2">Loading rows…</div>}
-      {rowsQ.error && <div className="p-2.5 text-[12.5px] text-del">{rowsQ.error.message}</div>}
+      {!res && !loadErr && <div className="p-2.5 text-[12.5px] text-ink-2">Loading rows…</div>}
+      {loadErr && <div className="p-2.5 text-[12.5px]" role="alert">
+        {downHint(loadErr.message) && <p className="m-0 mb-1.5 text-ink">{downHint(loadErr.message)}</p>}
+        <div className="text-del whitespace-pre-wrap wrap-anywhere">{loadErr.message}</div>
+        <button className="mt-2" onClick={reload}>Try again</button>
+      </div>}
       {view === 'data' && res && (
         <div className="flex-1 min-h-0 flex">
           <Grid colRef={colRef} columns={res.columns} rows={rows} sort={sort} onSort={onSort} edited={editedAll} editable={res.editable && !stale} onOpen={openCell} pretty={!!meta.config.table.AutoPrettyJSON}
@@ -672,7 +680,7 @@ function ColumnsMenu({ all, hidden, onChange, ref }: { all: string[]; hidden: st
   const shown = q ? all.filter((c) => c.toLowerCase().includes(q.toLowerCase())) : all
   return (
     <>
-      <button ref={btn} className={hidden.length ? 'border-accent/60' : ''} aria-haspopup="dialog" aria-expanded={!!open} title="Choose the columns to show" onClick={toggle}>Columns{hidden.length ? <span className="text-ink-2"> {all.length - hidden.length}/{all.length}</span> : ''}</button>
+      <button ref={btn} className={hidden.length ? 'border-accent/60' : ''} aria-haspopup="dialog" aria-expanded={!!open} title="Choose the columns to show" onClick={toggle}>Columns{hidden.length && all.length ? <span className="text-ink-2"> {all.length - hidden.length}/{all.length}</span> : ''}</button>
       {open && <Layer onClose={() => setOpen(null)}>
       <div className={`${MENU} w-64 p-2 flex flex-col gap-1`} style={open} role="dialog" aria-label="Columns to show" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(null); btn.current?.focus() } }}>
         {all.length > 8 ? <input autoFocus className="w-full bg-canvas" placeholder="Find a column" aria-label="Find a column" value={q} onChange={(e) => setQ(e.target.value)} /> : null}

@@ -17,7 +17,7 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 export function useJobs(sid: string, open: boolean) {
   const last = useRef<Map<string, boolean>>(new Map())
   const q = useQuery({
-    queryKey: ['jobs', sid], queryFn: () => api<{ jobs: JobRow[] | null }>('GET', `/sessions/${sid}/jobs`), gcTime: 0,
+    queryKey: ['jobs', sid], queryFn: () => api<{ jobs: JobRow[] | null; lost?: string }>('GET', `/sessions/${sid}/jobs`), gcTime: 0,
     refetchInterval: (query) => (query.state.error instanceof ApiError && query.state.error.status === 401 ? false : open || query.state.data?.jobs?.some((j) => !j.done) ? 1000 : 4000), // no token: stop asking
   })
   const jobs = q.data?.jobs ?? []
@@ -27,7 +27,7 @@ export function useJobs(sid: string, open: boolean) {
       last.current.set(j.id, j.done)
     }
   }, [q.data]) // eslint-disable-line react-hooks/exhaustive-deps
-  return { jobs, running: jobs.filter((j) => !j.done).length, refetch: q.refetch }
+  return { lost: q.data?.lost ?? '', jobs, running: jobs.filter((j) => !j.done).length, refetch: q.refetch }
 }
 
 export function JobsDrawer({ sid, jobs, items, notify, onClose, refetch }: { sid: string; jobs: JobRow[]; items?: MenuItem[]; notify: (m: string) => void; onClose: () => void; refetch: () => void }) {

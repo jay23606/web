@@ -2,7 +2,7 @@
 // (Copy & paste, View, Export & import, Organize), so a right-click does not fill the screen. The labels and their
 // order stay the ones in internal/menus, which the terminal UI shares; only the web groups them.
 import { useEffect, useRef, useState } from 'react'
-import { Layer, MENU, atPoint } from './Layer'
+import { Layer, MENU, atPoint, useReturnFocus } from './Layer'
 import { Icon } from './Icon'
 
 type Item = [string, () => void, string?]
@@ -46,10 +46,7 @@ export function TabMenu({ x, y, items, onClose, label = 'Menu' }: { x: number; y
   const entries = fold(items)
   const [sub, setSub] = useState<{ i: number; left: number; top: number } | null>(null)
   const root = useRef<HTMLDivElement>(null)
-  useEffect(() => { // the focus goes back to where it was when the menu closes
-    const was = document.activeElement as HTMLElement | null
-    return () => { if (was && document.contains(was)) was.focus() }
-  }, [])
+  useReturnFocus()
   const hover = useRef<number | undefined>(undefined) // a short delay, so a pointer crossing a group on its way elsewhere opens nothing
   useEffect(() => () => clearTimeout(hover.current), [])
   const run = (fn: () => void) => { onClose(); fn() }

@@ -14,6 +14,7 @@ import { ImportDialog } from '../tools/ImportDialog'
 import { Plot } from '../query/Chart'
 import { msg } from '../shell/ui'
 import { Icon } from '../shell/Icon'
+import { TabMenu } from '../shell/TabMenu'
 
 type Layout = { order: number[]; span: Record<number, number>; h: Record<number, number> }
 const layoutKey = (board: string) => 'manydb-board:' + board
@@ -28,6 +29,7 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
   const list = useQuery({ queryKey: ['boards'], queryFn: () => api<BoardInfo[]>('GET', '/boards'), gcTime: 0 })
   const [name, setName] = useState('')
   const [publish, setPublish] = useState(false)
+  const [more, setMore] = useState<{ x: number; y: number } | null>(null) // the ⋯ menu
   const [runSid, setRunSid] = useState(sid) // a board can run on another open connection
   const [vals, setVals] = useState<Record<string, string>>({})
   const [panels, setPanels] = useState<PanelOut[]>([])
@@ -165,15 +167,17 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
                 ? <Select className="bg-raised border-transparent" aria-label={a.Title} value={vals[a.var] ?? ''} onChange={(x) => { valsRef.current = { ...vals, [a.var!]: x }; setVals(valsRef.current); runRef.current() }} options={a.options?.length ? a.options : opts[a.Title] ?? []} />
                 : <input className="w-28" aria-label={a.Title} value={vals[a.var] ?? ''} onChange={(e) => setVals({ ...vals, [a.var!]: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && run()} />}</label> : null)}
         <span className="flex-1 min-w-0" />
-        <button onClick={() => setForm('new')}>New board…</button>
+        {!board && <button onClick={() => setForm('new')}>New board…</button>}
         <button onClick={() => setForm('panel')} disabled={!board || board.shared} title={board?.shared ? SHARED : undefined}>Add panel…</button>
-        <button onClick={rename} disabled={!board || board.shared} title={board?.shared ? SHARED : undefined}>Rename…</button>
-        <button onClick={dup} disabled={!board}>Duplicate</button>
-        <button onClick={() => setPublish(true)} disabled={!board || board.shared} title={board?.shared ? 'This board is in a shared folder already' : 'Put a copy into a shared folder'}>Publish…</button>
-        <button className="btn-danger" onClick={del} disabled={!board || board.shared} title={board?.shared ? SHARED : undefined}>Delete…</button>
+        {board && <button className="btn-icon" aria-label="More for this board" title="New board; rename, duplicate, publish or delete this one" aria-haspopup="menu" aria-expanded={!!more} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 2 }) }}><Icon n="more" /></button>}
         {layout.order.length + Object.keys(layout.span).length + Object.keys(layout.h).length > 0 && <button className="btn-ghost" onClick={() => setLayout({ order: [], span: {}, h: {} })} title="Forget the arrangement of the panels">Reset layout</button>}
         {board && board.refreshSecs > 0 && <span className="text-ink-2 text-[12px]">every {board.refreshSecs}s</span>}
       </div>
+      {more && board && <TabMenu x={more.x} y={more.y} label="Board" onClose={() => setMore(null)} items={[
+        ['New board…', () => setForm('new')],
+        ['Rename…', rename, board.shared ? SHARED : undefined], ['Duplicate', dup],
+        ['Publish…', () => setPublish(true), board.shared ? 'This board is in a shared folder already' : undefined], ['Delete…', del, board.shared ? SHARED : undefined],
+      ]} />}
       {list.isLoading && <div className="p-2.5 text-[12.5px] text-ink-2">Loading…</div>}
       {list.error && <div className="p-2.5 text-[12.5px] text-del">{list.error.message}</div>}
       {list.data && !board && <div className="px-8 py-14 max-w-[56ch] text-ink-2 text-[15px] leading-normal">{list.data.length ? 'None of the boards can be read.' : 'No boards yet. Choose New board…, chart a query result and choose Add to Metrics Board, or put a .toml file in the boards folder of the data directory.'}</div>}

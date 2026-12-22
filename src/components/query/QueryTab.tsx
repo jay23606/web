@@ -27,6 +27,7 @@ import { cellsAs, columnText, columnIds, rectOf, rectSize } from '../../utils/se
 import { cannot } from '../shell/Logo'
 import { listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
+import { downHint, saveFailed } from '../../utils/failure'
 import { foldedIndexes, loadHashes, saveHashes, stmtHash } from '../../utils/folds'
 import { ItemMenu } from '../grid/ItemMenu'
 import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfind'
@@ -212,6 +213,15 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       } else setError(e instanceof Error ? e.message : String(e))
     } finally { setRunning(false) }
   }
+  // Run and Cancel are disabled in turn, which drops the focus from the one that was pressed: when the run is over the editor takes it
+  const ran = useRef(false)
+  useEffect(() => {
+    if (running) { ran.current = true; return }
+    if (!ran.current) return
+    ran.current = false
+    const on = document.activeElement as HTMLButtonElement | null, v = view.current // a disabled button keeps the focus until the next frame
+    if ((!on || on === document.body || on.disabled) && v?.dom.checkVisibility()) v.focus()
+  }, [running])
   // POST .../exec/stream: columns, then rows in batches, then done per statement. A cancel keeps the rows that arrived.
   const runStream = async (req: Record<string, unknown>, signal: AbortSignal, keep: ExecItem[]) => {
     const items: ExecItem[] = []
@@ -718,7 +728,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     try {
       const p = await makePlan(); if (!p) return
       if (p.gate.confirm || p.gate.password) return setPlan(p)
-      try { await api('POST', `/sessions/${sid}/apply`, { planId: p.planId, confirmed: true }); applied() } catch (e) { txLost(e); notify(e instanceof Error ? e.message : String(e)) }
+      try { await api('POST', `/sessions/${sid}/apply`, { planId: p.planId, confirmed: true }); applied() } catch (e) { txLost(e); notify(e instanceof ApiError ? saveFailed(e.message, e.body?.partial) : String(e)) }
     } finally { busy.current = false }
   }
   // find / replace over the result's rows; replace edits through the pending changes, so it is offered only when the result is editable
@@ -757,7 +767,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     notify(n ? `Replaced in ${n} cell${n === 1 ? '' : 's'}${sk}` : skipped ? `Nothing replaced${sk}` : `"${find.text}" is not in the loaded rows`)
   }
   // RESULTS: the body under the result tabs (rows, JSON, message, error). The editable results grid mounts here in place of the read-only Grid.
-  const resultsView = () => cur && (msgView && !cur.error ? <MessageView sid={sid} item={cur} notify={notify} /> : cur.error ? <div className="flex-1 min-h-0 overflow-auto"><pre className="m-0 px-4 py-3 text-[12px] max-w-[100ch] whitespace-pre-wrap text-del">{cur.error}</pre></div>
+  const resultsView = () => cur && (msgView && !cur.error ? <MessageView sid={sid} item={cur} notify={notify} /> : cur.error ? <div className="flex-1 min-h-0 overflow-auto" role="alert">{downHint(cur.error) && <p className="m-0 px-4 pt-3">{downHint(cur.error)}</p>}<pre className="m-0 px-4 py-3 text-[12px] max-w-[100ch] whitespace-pre-wrap text-del">{cur.error}</pre></div>
         : cur.hasRows ? (
           json && cur.docs ? <JsonView docs={cur.docs} /> : <>
             {find && <FindBar value={find} columns={ids} editable={canEdit} onChange={setFind} onStep={stepRes} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
@@ -861,7 +871,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
           <button className={pendCount(P) ? 'btn-primary py-px' : 'btn-ghost'} onClick={commit} disabled={!pendCount(P)}>Send changes{pendCount(P) ? ` (${pendCount(P)} pending)` : ''}</button>
         </div>
       </div>}
-      {error && <div className="px-3 py-2.5 text-[12.5px] text-del border-b border-rule bg-[color-mix(in_srgb,var(--del)_8%,transparent)]" role="alert">{error}</div>}
+      {error && <div className="px-3 py-2.5 text-[12.5px] text-del border-b border-rule bg-[color-mix(in_srgb,var(--del)_8%,transparent)]" role="alert">{downHint(error) && <p className="m-0 mb-1 text-ink">{downHint(error)}</p>}{error}</div>}
       {!results.length && !running && !error && <div className="px-8 py-10 max-w-[52ch] text-ink-2 text-[14px] leading-normal font-sans">
         <p className="m-0">Type a statement and run it. The results show here, one tab per statement.</p>
         <p className="mt-3 mb-0 flex flex-wrap gap-x-4 gap-y-1.5 text-[12.5px] font-mono"><span><kbd>{MOD}</kbd> <kbd>Enter</kbd> run at the cursor</span><span><kbd>{MOD}</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> run all</span><span><kbd>Tab</kbd> complete</span></p>

@@ -6,6 +6,7 @@ import { askSecret, enterAnswers, isDanger, setPromptHost, typedOk, type PromptR
 import { visible } from '../../utils/visible'
 import { layersOpen, useReturnFocus } from './Layer'
 import { Icon } from './Icon'
+import { saveFailed } from '../../utils/failure'
 
 export { ask, askMatch, askSecret, confirm } from '../../utils/prompts'
 
@@ -120,7 +121,7 @@ export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: s
       await api('POST', `/sessions/${sid}/apply`, { planId: plan.planId, confirmed: true, password })
       onApplied()
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : String(e))
+      setErr(e instanceof ApiError ? saveFailed(e.message, e.body?.partial) : String(e))
       setBusy(false); onFailed?.(e)
     }
   }

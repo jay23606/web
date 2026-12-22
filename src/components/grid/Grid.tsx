@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { markOrder } from '../../utils/visible'
 import { clip, type ResultCol, type Sort, type Val } from '../../utils/api'
 import type { CellTarget } from './CellEditor'
 import { cellWkt } from '../../utils/wkb'
@@ -96,7 +97,7 @@ const jsonHtml = new Map<string, string | null>()
 const cellText = (s: string) => {
   let h = jsonHtml.get(s)
   if (h === undefined) { if (jsonHtml.size > 2000) jsonHtml.clear(); h = isJsonDoc(s) ? colour(s, null) : null; jsonHtml.set(s, h) }
-  return h === null ? s : <span dangerouslySetInnerHTML={{ __html: h }} />
+  return h === null ? markOrder(s) : <span dangerouslySetInnerHTML={{ __html: h }} />
 }
 
 export const show = (v: Val | undefined, server: string | null): string | null => {
@@ -263,7 +264,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
                     onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }}
                     onContextMenu={(e) => { if (!onCellMenu) return; e.preventDefault(); if (!inRange(v.index, i)) { setAnchor(null); onSelect?.(row.key); setCol(i) } onCellMenu(e.clientX, e.clientY) }}
                     onDoubleClick={(e) => { e.stopPropagation(); open(row, i) }}>
-                    {kind === 'null' ? 'NULL' : kind === 'default' ? 'DEFAULT' : kind === 'empty' ? "''" : wkt ?? cellText(pretty ? prettyCell(val!) : val!)}
+                    {kind === 'null' ? 'NULL' : kind === 'default' ? 'DEFAULT' : kind === 'empty' ? "''" : wkt ?? (val!.length > 2000 ? markOrder(clip(val!, 2000)) : cellText(pretty ? prettyCell(val!) : val!))}
                   </div>
                 )
               })}

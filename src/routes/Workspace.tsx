@@ -256,6 +256,12 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   // A toast is one short line; a server error can run to pages, so the rest waits behind "Details" and the toast stays until dismissed.
   const notify = useCallback((m: string) => { setToast(m); setDetails(''); if (m.length <= 140 && !m.includes('\n')) setTimeout(() => setToast((t) => (t === m ? '' : t)), 3500) }, [])
   useEffect(() => { const a = schedAlerts.data?.alerts ?? []; if (a.length) notify(a.map((x) => x.message).join('\n')) }, [schedAlerts.data, notify])
+  const wasLost = useRef(false) // the server pings the database every 30 seconds ([general] keep_alive); like the terminal, say when it stops and starts answering
+  useEffect(() => {
+    if (!!jobs.lost === wasLost.current) return
+    wasLost.current = !!jobs.lost
+    notify(jobs.lost ? `${info.data?.name} stopped answering. Check that the database is running. What you have not sent is still here.\n${jobs.lost}` : `${info.data?.name} answers again`)
+  }, [jobs.lost, notify, info.data?.name])
   const km = meta.data?.keymap
   useEffect(() => {
     if (!km) return
@@ -551,10 +557,17 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (open === sid) return
     try { const r = await openSession(name); nav({ to: '/s/$sessionId', params: { sessionId: r.id } }) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
-  // cancelling on PostgreSQL / MySQL also opens the process list when the server still runs something
+  // cancelling on PostgreSQL / MySQL also opens the process list when the server still runs something. The server needs a moment to end
+  // the query that was cancelled, and like in the terminal keys pressed since then were meant for the editor, so the list stays away.
   const afterCancel = async () => {
     if ((i.caps.Dialect !== 'postgres' && i.caps.Dialect !== 'mysql') || !i.caps.ProcessList) return
-    try { if ((await api<{ processes: unknown[] | null }>('GET', `/sessions/${sid}/processes`)).processes?.length) setTool((t) => t || 'procs') } catch { /* nobody asked for the list */ }
+    let typed = false
+    const key = () => { typed = true }
+    window.addEventListener('keydown', key)
+    try {
+      await new Promise((r) => setTimeout(r, 1000))
+      if ((await api<{ processes: unknown[] | null }>('GET', `/sessions/${sid}/processes`)).processes?.length && !typed) setTool((t) => t || 'procs')
+    } catch { /* nobody asked for the list */ } finally { window.removeEventListener('keydown', key) }
   }
   const cancelQueries = () => { const n = cancelInflight(); if (n) afterCancel(); return notify(n ? `Cancelled ${n} running quer${n === 1 ? 'y' : 'ies'}` : 'No queries are running') }
   const bindings = meta.data.keymap.bindings
@@ -784,7 +797,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {consoleOn && !zen && <ConsolePane conn={i.name} items={meta.data.menus?.console} notify={notify} onClose={() => setConsoleOn(false)} />}
       {!zen && (
         <div className="flex items-center gap-3 h-6 flex-none px-3 border-t border-rule bg-panel font-mono text-[11.5px] text-ink-2" role="contentinfo" aria-label="Status">
-          <button className="btn-ghost px-1.5 py-0 leading-5 text-inherit min-w-0 truncate" title="Reconnect: closes this connection and opens it again, keeping the tabs" onClick={() => act.current('reconnect')}><span className="text-new" aria-hidden>●</span> {i.name}</button>
+          <button className="btn-ghost px-1.5 py-0 leading-5 text-inherit min-w-0 truncate" title="Reconnect: closes this connection and opens it again, keeping the tabs" onClick={() => act.current('reconnect')}><span className={jobs.lost ? 'text-del' : 'text-new'} aria-hidden>●</span> {i.name}{jobs.lost && <span className="text-del"> · no answer</span>}</button>
           <button className="btn-ghost flex-none px-1.5 py-0 leading-5 text-inherit" onClick={() => setInfoDlg(true)} title="Connection details">details</button>
           <span className="truncate max-[760px]:hidden">{i.database}{i.schema && i.caps.Schemas ? `.${i.schema}` : ''}</span>
           <span className="flex-1" />
@@ -827,7 +840,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {toast && (
         // above the status bar and a tab's footer, so its row count, paging and Load more stay in reach
         <div className="fixed bottom-[68px] max-[760px]:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2.5 bg-[var(--notification-bg,var(--ink))] text-canvas py-1.5 pr-2 pl-4 rounded-[2px] z-[60] font-mono font-medium max-w-[min(720px,90vw)] shadow-pop motion-safe:animate-rise" role="status">
-          <span className="flex-1 min-w-0 truncate">{clip(toast.split('\n')[0], 140)}</span>
+          <span className="flex-1 min-w-0">{toast.split('\n').slice(0, 2).map((l, k) => <span key={k} className={k ? 'block truncate font-normal opacity-85' : toast.includes('\n') ? 'block' : 'block truncate'}>{clip(l.trim(), 140)}</span>)}</span>
           {(toast.length > 140 || toast.includes('\n')) && <button className={TOAST_GHOST} onClick={() => setDetails(toast)}>Details</button>}
           <button className={TOAST_GHOST} onClick={() => setToast('')} aria-label="Dismiss"><Icon n="x" /></button>
         </div>

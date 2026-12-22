@@ -1,0 +1,27 @@
+// What a failed request means for the person at the table, before the server's own words.
+const ANSWERLESS = /connection refused|econnrefused|actively refused|no route to host|network is unreachable|i\/o timeout|failed to connect/i
+const BROKE = /unexpected eof|connection reset|broken pipe|bad connection|conn closed|closed the connection|terminating connection|server closed|invalid connection|gone away/i
+const LOGIN = /password authentication failed|access denied for user|authentication failed|28p01/i
+
+// downHint is one sentence for an error of the connection itself, '' for any other error (a mistake in a filter, a missing right).
+export function downHint(detail: string): string {
+  if (LOGIN.test(detail)) return 'The database no longer accepts this login. Correct the user name or password of the connection, then reconnect.' // first: it can come with "failed to connect"
+  if (ANSWERLESS.test(detail) || BROKE.test(detail)) return 'The database does not answer. Check that it is running, then try again.'
+  return ''
+}
+
+// saveFailed says what became of the changes that were sent. partial is the server's answer: whether a part may have been applied.
+export function saveFailed(message: string, partial?: boolean): string {
+  if (partial === undefined) return message // never reached the database (a refused plan, a wrong safe mode password)
+  if (partial) return 'A part of the changes may have been saved. Reload and check before you send them again.\n' + message
+  if (BROKE.test(message)) return 'The connection broke while saving. Reload to see whether the changes arrived; they are still here.\n' + message
+  return 'Nothing was saved. Your changes are still here.\n' + message
+}
+
+// manyLines: Chromium needs seconds to focus a text box with tens of thousands of lines (18 s for 65,000), so such a text gets LongText.
+export const MANY_LINES = 4000
+export function manyLines(t: string | null): boolean {
+  let n = 0
+  for (let i = -1; t && (i = t.indexOf('\n', i + 1)) >= 0;) if (++n >= MANY_LINES) return true
+  return false
+}
