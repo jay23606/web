@@ -231,6 +231,24 @@ test.describe('editing', () => {
     await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell', { name: 'Cy', exact: true })).toBeVisible()
   })
 
+  test('the views of the cell editor share one value, and Save stages it from any of them', async ({ page }) => {
+    await connect(page, 'locked')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' })
+    await grid.getByRole('gridcell', { name: 'Cy', exact: true }).dblclick()
+    const edit = page.getByRole('dialog', { name: 'Edit name' }), value = edit.getByRole('textbox', { name: 'Value of name' })
+    await value.fill('Dee')
+    await edit.getByRole('button', { name: 'Hex', exact: true }).click()
+    await expect(value).toHaveValue('44 65 65')
+    await value.fill('44 6')
+    await expect(edit.getByRole('button', { name: 'Text', exact: true })).toBeDisabled() // half a byte has no text
+    await value.fill('44 6f')
+    await edit.getByRole('button', { name: 'Text', exact: true }).click()
+    await expect(value).toHaveValue('Do')
+    await edit.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(grid.getByRole('gridcell', { name: 'Do', exact: true })).toBeVisible()
+  })
+
   test('discarding staged changes restores the grid', async ({ page }) => {
     await connect(page, 'locked')
     await item(page, 'customers').click()
