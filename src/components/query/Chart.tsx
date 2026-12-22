@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, saveBlob } from '../../utils/api'
+import { axisLabels } from '../../utils/axis'
 import { ask } from '../shell/Dialogs'
 import { msg } from '../shell/ui'
 
@@ -52,7 +53,7 @@ export function Plot({ s }: { s: Series }) { return s.kind === 'pie' ? <Bars s={
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
 const cut = (l: string, n = 12) => (l.length > n ? l.slice(0, n - 1) + '…' : l)
-const W = 640, H = 260, PAD = 34
+const W = 640, H = 260, PAD = 34, CH = 6 // CH: the width of one character of a label
 // several y columns: the first keeps the accent, the others step around the hue wheel
 const hueOf = (i: number) => (i === 0 ? 'var(--accent)' : `hsl(${(i * 67 + 200) % 360} 55% 58%)`)
 const many = (s: Series) => (s.series && s.series.length > 1 ? s.series : [{ name: '', values: s.values }])
@@ -64,7 +65,7 @@ function Legend({ list }: { list: { name: string }[] }) {
 
 function Columns({ s }: { s: Series }) {
   const list = many(s), n = s.labels.length || s.values.length
-  const max = Math.max(...list.flatMap((x) => x.values), 0) || 1, gw = (W - PAD) / n, bw = Math.max((gw - 4) / list.length, 1)
+  const max = Math.max(...list.flatMap((x) => x.values), 0) || 1, gw = (W - PAD) / n, bw = Math.max((gw - 4) / list.length, 1), axis = axisLabels(s.labels, gw / CH)
   return (
     <div><Legend list={list} />
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full max-w-[760px]" role="img" aria-label="Bar chart">
@@ -74,9 +75,9 @@ function Columns({ s }: { s: Series }) {
             const v = ser.values[i] ?? 0, h = (Math.max(v, 0) / max) * (H - PAD - 14), x = PAD + i * gw + 2 + k * bw
             return <g key={k}><title>{`${label}${ser.name ? ' / ' + ser.name : ''}: ${fmt(v)}`}</title>
               <rect x={x} y={H - PAD - h} width={bw} height={h} fill={hueOf(k)} />
-              {list.length === 1 && <text x={x + bw / 2} y={H - PAD - h - 3} textAnchor="middle" fontSize="9" fill="var(--ink-2)">{fmt(v)}</text>}</g>
+              {list.length === 1 && fmt(v).length * CH <= gw && <text x={x + bw / 2} y={H - PAD - h - 3} textAnchor="middle" fontSize="9" fill="var(--ink-2)">{fmt(v)}</text>}</g>
           })}
-          <text x={PAD + i * gw + gw / 2} y={H - 14} textAnchor="middle" fontSize="9" fill="var(--ink-2)">{cut(label, Math.max(3, Math.floor(gw / 6)))}</text>
+          <text x={PAD + i * gw + gw / 2} y={H - 14} textAnchor="middle" fontSize="9" fill="var(--ink-2)">{axis[i]}</text>
         </g>
       ))}
       <line x1={PAD} x2={W} y1={H - PAD} y2={H - PAD} stroke="var(--rule-2)" />
@@ -87,7 +88,7 @@ function Columns({ s }: { s: Series }) {
 function Line({ s }: { s: Series }) {
   const list = many(s), all = list.flatMap((x) => x.values), n = s.labels.length || s.values.length
   const max = Math.max(...all, 0) || 1, min = Math.min(...all, 0), span = max - min || 1
-  const step = n > 1 ? (W - PAD - 10) / (n - 1) : 0
+  const step = n > 1 ? (W - PAD - 10) / (n - 1) : 0, axis = axisLabels(s.labels, (step || W) / CH)
   const pt = (v: number, i: number) => [PAD + i * step, H - PAD - ((v - min) / span) * (H - PAD - 14)]
   return (
     <div><Legend list={list} />
@@ -96,7 +97,7 @@ function Line({ s }: { s: Series }) {
       {list.map((ser, k) => <g key={k}>
         <polyline fill="none" stroke={hueOf(k)} strokeWidth="2" points={ser.values.map((v, i) => pt(v, i).join(',')).join(' ')} />
         {ser.values.map((v, i) => { const [x, y] = pt(v, i); return <g key={i}><title>{`${s.labels[i]}${ser.name ? ' / ' + ser.name : ''}: ${fmt(v)}`}</title><circle cx={x} cy={y} r="3" fill={hueOf(k)} /></g> })}</g>)}
-      {s.labels.map((l, i) => (n <= 12 || i % Math.ceil(n / 12) === 0) && <text key={i} x={pt(0, i)[0]} y={H - 14} textAnchor="middle" fontSize="9" fill="var(--ink-2)">{cut(l, 8)}</text>)}
+      {axis.map((l, i) => l && <text key={i} x={Math.min(pt(0, i)[0], W - (l.length * CH) / 2)} y={H - 14} textAnchor="middle" fontSize="9" fill="var(--ink-2)">{l}</text>)}
       <text x="2" y="12" fontSize="9" fill="var(--ink-2)">{fmt(max)}</text><text x="2" y={H - PAD} fontSize="9" fill="var(--ink-2)">{fmt(min)}</text>
     </svg></div>
   )
