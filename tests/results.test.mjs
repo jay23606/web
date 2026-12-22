@@ -1,7 +1,7 @@
 // Run: node --test tests/results.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { normItem, stmtAt } from '../src/utils/results.ts'
+import { compareValues, normItem, stmtAt } from '../src/utils/results.ts'
 
 test('W-P1-01: a failed statement gets empty cells and columns', () => {
   const x = normItem({ stmt: 'select x from nope', error: 'ERROR', cells: null, columns: null })
@@ -17,4 +17,14 @@ test('W-P2-18: the statement around the cursor, like db.StatementAt', () => {
   assert.deepEqual(stmtAt(r, 9), [0, 9])
   assert.deepEqual(stmtAt(r, 30), [10, 18])
   assert.equal(stmtAt([], 3), null)
+})
+
+test('#38: a result sorts numbers by value, negative, long and in a column without a type', () => {
+  const sorted = (l) => [...l].sort(compareValues)
+  assert.deepEqual(sorted(['10', '-3', null, '2', '-20', '0.5']), [null, '-20', '-3', '0.5', '2', '10'])
+  assert.deepEqual(sorted(['9007199254740993', '9007199254740992', '-9007199254740993', '-9007199254740992']), ['-9007199254740993', '-9007199254740992', '9007199254740992', '9007199254740993'])
+  assert.deepEqual(sorted(['0.10000000000000000002', '.1', '0.10000000000000000001']), ['.1', '0.10000000000000000001', '0.10000000000000000002'])
+  assert.deepEqual(sorted(['1e3', '999', '-1E2']), ['-1E2', '999', '1e3'])
+  assert.equal(compareValues('1.0', '1'), 0)
+  assert.deepEqual(sorted(['item 10', 'item 9', 'b']), ['b', 'item 9', 'item 10'])
 })
