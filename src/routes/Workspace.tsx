@@ -821,8 +821,8 @@ function PaletteHost({ sid, info, dbs, bindings, onTable, onSql, onDb, onAction,
     ...(objs.data ?? []).map((o) => ({ group: o.Kind, label: o.Name, detail: o.Schema, run: (nt?: boolean) => onTable(o, nt) })),
     ...(saved.data ?? []).map((q) => ({ group: 'query', label: q.Name, detail: q.Folder, run: () => onSql(q.SQL) })),
     ...dbs.filter((d) => d !== info.database).map((d) => ({ group: info.caps.DatabaseNoun || 'database', label: d, run: () => onDb(d) })),
-    // Help-menu equivalents. shortcut: the docs link is the project README; the SSH log needs --ssh-log on the server, which a page cannot switch on
-    { group: 'feature', label: 'Open docs', detail: 'README on GitHub', run: () => { window.open('https://github.com/outofmemory/manydb#readme', '_blank', 'noopener') } },
+    // Help-menu equivalents. The docs address is docsURL in the engine (internal/ui/open_anything.go). shortcut: the SSH log needs --ssh-log on the server, which a page cannot switch on
+    { group: 'feature', label: 'Open docs', detail: 'on GitHub', run: () => { window.open('https://github.com/manydb/docs/tree/main/content/docs', '_blank', 'noopener') } },
     { group: 'feature', label: 'Enable SSH log', detail: 'web only: needs --ssh-log', run: () => onNotify('The SSH log is switched on with --ssh-log when the server starts (web only: the page cannot enable it).') },
     ...FEATURES.map(([label, action]) => ({ group: 'feature', label, detail: action, run: () => onAction(action) })),
     ...bindings.filter((b) => supported(b.Action) && !seen.has(b.Action) && seen.add(b.Action)).map((b) => ({ group: 'action', label: b.Desc, detail: b.Action, run: () => onAction(b.Action) })),
