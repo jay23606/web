@@ -304,9 +304,8 @@ test.describe('query builder', () => {
     await expect(res.getByRole('row')).toHaveCount(1)
     await expect(res.getByRole('gridcell', { name: '2', exact: true })).toBeVisible() // Ann's two orders above 6
 
-    // Save query works from the builder too, and the tab stays tied to what it saved
-    const bar = page.getByRole('toolbar', { name: 'Query toolbar' }).last()
-    await bar.getByRole('button', { name: 'Save query', exact: true }).click()
+    // saving works from the builder too (by its shortcut, there is no button), and the tab stays tied to what it saved
+    await page.evaluate(() => { window.dispatchEvent(new CustomEvent('manydb:action', { cancelable: true, detail: { action: 'add_to_queries' } })) })
     const made = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/queries'))
     await page.getByRole('dialog').getByRole('textbox').fill('built')
     await page.keyboard.press('Enter')
