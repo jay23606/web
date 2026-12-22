@@ -132,7 +132,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
       <datalist id={`types-${sid}`}>{sorted(types).map((t) => <option key={t} value={t} />)}</datalist>
       <datalist id={`defaults-${sid}`}>{DEFAULTS.map((t) => <option key={t} value={t} />)}</datalist>
       <datalist id={`tables-${sid}`}>{tables.map((t) => <option key={t} value={t} />)}</datalist>
-      <div className="flex flex-wrap items-center gap-2 mb-3 sticky top-0 z-[2] bg-canvas py-1">
+      <div className="flex flex-wrap items-center gap-2 mb-3 sticky -top-3 z-[2] bg-canvas py-1">
         <button className="btn-primary" disabled={busy || (!changed)} onClick={preview}>{busy ? 'Planning…' : creating ? 'Preview CREATE' : 'Preview changes'}</button>
         {!creating && <button disabled={!changed} onClick={() => { setD(base); setErr('') }}>Discard</button>}
         <button onClick={() => setCopyAs(true)} title="Copy the column rows in CSV, JSON, Markdown and other formats">Copy as…</button>

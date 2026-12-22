@@ -578,7 +578,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         <div className="relative border-t border-rule-2 bg-panel flex flex-col max-h-[clamp(96px,var(--tray-h,182px),70%)] font-mono motion-safe:animate-rise" role="region" aria-label="Staged changes">
           {trayOpen && <Splitter pane="tray" edge="top" label="Resize staged changes" />}
           <div className="flex flex-wrap items-center gap-2 px-2.5 py-2">
-            <strong className="flex-none font-medium text-[13px]"><b className="inline-block min-w-[22px] px-1.5 mr-1.5 rounded-[2px] bg-edit text-on-accent text-center font-semibold">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
+            <strong className="flex-none font-medium text-[13px]"><b className="inline-block min-w-[22px] px-1.5 mr-1.5 rounded-[2px] bg-edit text-on-edit text-center font-semibold">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
             <span className="flex-1 min-w-0 text-ink-2 truncate max-[760px]:hidden">Nothing is sent until you choose Send changes.</span>
             <div className="tool-group">
             <button onClick={() => setTrayOpen(!trayOpen)} aria-expanded={trayOpen}>{trayOpen ? 'Hide list' : 'Show list'}</button>
