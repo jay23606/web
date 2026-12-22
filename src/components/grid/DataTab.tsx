@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { tableStateBody } from '../../utils/tablestate'
+import { liveSort, tableStateBody } from '../../utils/tablestate'
 import { api, ApiError, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { PlanDialog, confirm } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
@@ -146,6 +146,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     queryFn: ({ signal }) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort, columns: hidden.length ? visible : [], limit, offset }, signal),
     enabled: ready && cols.isSuccess, placeholderData: keepPreviousData, gcTime: 0,
   })
+  useEffect(() => { // only after a failed load: a document store may sort by a field that the sampled columns miss
+    const live = rowsQ.isError && cols.data ? liveSort(sort, cols.data) : null
+    if (live) setSortChosen(live)
+  }, [rowsQ.isError, cols.data, sort])
   useEffect(() => {
     const seen = rowsQ.data?.columns.map((c) => c.name).filter((n) => !schemaNames.includes(n) && !extra.includes(n)) ?? []
     if (seen.length && cols.isSuccess) setExtra((e) => [...e, ...seen])
