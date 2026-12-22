@@ -152,6 +152,7 @@ export const qs = (o: Record<string, string | number | undefined>) =>
 export type SSH = { Host: string; Port: number; User: string; Key: string; Password: string; ProxyJump?: string }
 export type Connection = {
   Name: string; Driver: string; Host: string; Port?: number; User?: string; Password?: string; PasswordCmd?: string
+  Keychain?: string // the OS keychain entry that holds the passwords; 'new' asks the server for one; '' = not used
   Database?: string; Tag?: string; Color?: string; SafeMode?: string; Group?: string; SSLMode?: string; Encoding?: string
   SSLCA?: string; SSLCert?: string; SSLKey?: string; SocksProxy?: string; IAMAuth?: boolean; Bootstrap?: string[] | null
   Options?: Record<string, string>; SSH?: SSH | null

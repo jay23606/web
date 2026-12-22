@@ -147,7 +147,7 @@ export function Connections() {
     try {
       const r = await api<{ url: string }>('POST', '/connections/format', { ...c, Password: withPassword ? c.Password : '' })
       try { await navigator.clipboard.writeText(r.url) } catch { return setMsg('Could not copy to the clipboard. Select the text and copy it yourself.') }
-      setMsg(`Copied ${c.Name} as URL${withPassword ? ' with its password' : ' without the password'}.`)
+      setMsg(`Copied ${c.Name} as URL${withPassword && c.Keychain && !c.Password ? ' without the password: it is in the keychain' : withPassword ? ' with its password' : ' without the password'}.`)
     } catch (e) { setMsg(`Could not copy: ${e instanceof Error ? e.message : e}`) }
   }
   const testConn = async (c: Connection) => {
@@ -376,8 +376,10 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
           {!eng.noPort && field('Port', 'Port', 'number', port ? `${port} (default)` : undefined)}
           {!eng.noUser && field('User', 'User')}
           <label htmlFor={uid + 'pw'}>{eng.password?.[0] ?? 'Password'}</label>
-          <div className="flex items-center gap-3"><input id={uid + 'pw'} className="flex-1 min-w-0" type="password" autoComplete="new-password" aria-label={eng.password?.[0] ?? 'Password'} placeholder={eng.password?.[1]} disabled={c.Password === 'ask'} value={c.Password === 'ask' ? '' : c.Password ?? ''} onChange={(e) => set('Password', e.target.value)} />
+          <div className="flex items-center gap-3"><input id={uid + 'pw'} className="flex-1 min-w-0" type="password" autoComplete="new-password" aria-label={eng.password?.[0] ?? 'Password'} placeholder={init.Keychain && c.Keychain ? 'in the keychain; type to replace it' : eng.password?.[1]} disabled={c.Password === 'ask'} value={c.Password === 'ask' ? '' : c.Password ?? ''} onChange={(e) => set('Password', e.target.value)} />
             <label className="flex items-center gap-1.5 whitespace-nowrap !text-left"><input type="checkbox" checked={c.Password === 'ask'} onChange={(e) => set('Password', e.target.checked ? 'ask' : '')} />Ask every time</label></div>
+          <label>Keychain</label>
+          <label className="flex items-center gap-2 !text-left"><input type="checkbox" checked={!!c.Keychain} onChange={(e) => set('Keychain', e.target.checked ? init.Keychain || 'new' : '')} />Save passwords in the system keychain of the computer running manydb</label>
           <label htmlFor={uid + 'pwcmd'}>Password command</label>
           <div className="min-w-0">
             <div className="flex gap-1.5">
