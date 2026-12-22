@@ -196,11 +196,12 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
               <div className="p-2.5 overflow-auto max-h-[80vh] min-h-[90px] resize-y text-[12px] font-mono" style={{ height: layout.h[i] ?? 260 }}
                 onMouseUp={(e) => { const h = Math.round(e.currentTarget.offsetHeight); if (Math.abs(h - (layout.h[i] ?? 0)) > 4 && e.currentTarget.dataset.resized === '1') setLayout({ ...layout, h: { ...layout.h, [i]: h } }) }}
                 onMouseDown={(e) => { const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.dataset.resized = e.clientY > r.bottom - 16 && e.clientX > r.right - 16 ? '1' : '0' }}>
-                {p.error ? <div className="text-del">{p.error}</div>
+                {p.error ? <div className="text-del whitespace-pre-wrap">{p.error}</div>
                   : p.kind === 'number' ? <div className="text-[40px] leading-none font-medium">{p.number}</div>
                   : p.kind === 'table' && p.result ? (
                     <table className="border-collapse w-full"><thead><tr>{p.result.columns.map((c) => <th key={c.name} className="text-left p-1 border-b border-rule-2 font-medium text-ink-2">{c.name}</th>)}</tr></thead>
-                      <tbody>{p.result.cells.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k} className="p-1 border-b border-rule">{c ?? <span className="text-ink-3">NULL</span>}</td>)}</tr>)}</tbody></table>)
+                      <tbody>{p.result.cells.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k} className="p-1 border-b border-rule">{c ?? <span className="text-ink-3">NULL</span>}</td>)}</tr>)}
+                        {!p.result.cells.length && <tr><td className="p-1 text-ink-2" colSpan={p.result.columns.length}>No rows.</td></tr>}</tbody></table>)
                   : p.values.length ? <Plot s={{ kind: p.kind, labels: p.labels, values: p.values, series: p.series }} /> : <span className="text-ink-2">No data.</span>}
               </div>
             </section>)

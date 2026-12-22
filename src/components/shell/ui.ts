@@ -6,3 +6,6 @@ export const ROW = 'flex items-center gap-2.5 my-2 text-[12.5px] max-[760px]:fle
 export const TH = 'text-left p-1 border-b border-rule-2 font-medium text-ink-2'
 export const TD = 'p-1 border-b border-rule align-top'
 export const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
+// a table on a phone: every row (CARD) is a block, its first and last cell on lines of their own, the others side by side
+export const CARDS = 'max-[760px]:block max-[760px]:[&_tbody]:block max-[760px]:[&_thead]:hidden'
+export const CARD = 'max-[760px]:block max-[760px]:border-b max-[760px]:border-rule max-[760px]:py-1 max-[760px]:[&>td]:inline-block max-[760px]:[&>td]:border-b-0 max-[760px]:[&>td:first-child]:block max-[760px]:[&>td:last-child]:block'

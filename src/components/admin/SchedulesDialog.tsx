@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../utils/api'
 import { Dialog } from '../shell/Dialogs'
-import { TH, TD, msg } from '../shell/ui'
+import { CARD, CARDS, TH, TD, msg } from '../shell/ui'
 
 export type ScheduleRun = { time: string; value: string; rows: number; alert: boolean; error: string; ms: number }
 export type Delivery = { target: string; time: string; test: boolean; error: string; tries: number }
@@ -54,19 +54,19 @@ export function SchedulesDialog({ connection, onClose }: { connection: string; o
       {err && <div className="text-del mb-2" role="alert">{err}</div>}
       {d?.configured && (
         <div className="overflow-auto max-h-[60vh] border border-rule">
-          <table className="text-[12px] font-mono border-collapse w-full">
+          <table className={`text-[12px] font-mono border-collapse w-full ${CARDS}`}>
             <thead><tr>{['Schedule', 'State', 'Last run', 'Result', ''].map((h, i) => <th key={i} className={TH}>{h}</th>)}</tr></thead>
             <tbody>{d.schedules.map((s) => {
               const st = stateOf(s)
               return (
-                <tr key={s.name} data-schedule={s.name} data-state={st}>
-                  <td className={`${TD} min-w-[26ch] max-w-[52ch]`}><b className="font-medium text-ink">{s.name}</b><div className="text-ink-3">on {s.connection} every {s.every}{s.alert && `, alert when ${s.alert}`}</div><div className="text-ink-2 whitespace-pre-wrap break-words">{s.query}</div>
+                <tr key={s.name} className={CARD} data-schedule={s.name} data-state={st}>
+                  <td className={`${TD} min-w-[26ch] max-w-[52ch] max-[760px]:max-w-none`}><b className="font-medium text-ink">{s.name}</b><div className="text-ink-3">on {s.connection} every {s.every}{s.alert && `, alert when ${s.alert}`}</div><div className="text-ink-2 whitespace-pre-wrap break-words">{s.query}</div>
                     {!!s.targets?.length && <div className="text-ink-3">alerts go to {s.targets.join(', ')}</div>}
                     {s.deliveries?.map((x) => <div key={x.target} data-delivery={x.target} title={when(x.time)} className={`break-words ${x.error ? 'text-del' : 'text-ink-2'}`}>{deliveryText(x)}</div>)}</td>
                   <td className={`${TD} whitespace-nowrap ${st === 'alert' || st === 'error' ? 'text-del' : ''}`}>{LABEL[st]}{st === 'alert' && s.since && <div className="text-ink-3">since {when(s.since)}</div>}</td>
                   <td className={`${TD} whitespace-nowrap`}>{when(s.last?.time)}</td>
-                  <td className={`${TD} min-w-[12ch] max-w-[30ch] break-words`}>{s.last?.error ? <span className="text-del">{s.last.error}</span> : s.last ? `${s.last.rows} row${s.last.rows === 1 ? '' : 's'}${s.last.value !== '' ? `, value ${s.last.value}` : ''}` : ''}</td>
-                  <td className={TD}><div className="flex flex-col items-start gap-1">
+                  <td className={`${TD} min-w-[12ch] max-w-[30ch] max-[760px]:max-w-none break-words`}>{s.last?.error ? <span className="text-del">{s.last.error}</span> : s.last ? `${s.last.rows} row${s.last.rows === 1 ? '' : 's'}${s.last.value !== '' ? `, value ${s.last.value}` : ''}` : ''}</td>
+                  <td className={TD}><div className="flex flex-col items-start gap-1 max-[760px]:flex-row">
                     <button className="whitespace-nowrap" disabled={!!busy || s.running} onClick={() => run(s.name)}>{busy === s.name ? 'Running…' : 'Run now'}</button>
                     {!!s.targets?.length && <button className="whitespace-nowrap" title="Send a test alert to where this schedule's alerts go" disabled={!!busy} onClick={() => test(s.name)}>{busy === s.name + ' test' ? 'Sending…' : 'Send test'}</button>}
                   </div></td>
