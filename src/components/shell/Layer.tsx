@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 // Layer is the one place a floating menu renders: a portal to <body>, so it sits above every dialog, drawer and
@@ -37,6 +37,25 @@ export function Layer({ onClose, children }: { onClose: () => void; children: Re
     </div>,
     document.body,
   )
+}
+
+// useReturnFocus puts the focus back where it was when the dialog or bar that uses it goes away. The element is read
+// on the first render: in an effect, a field with autoFocus has taken the focus already. A dialog that replaces another
+// one (Tab in the cell editor) goes back to where the first was opened from.
+type Return = { el: Element | null; up?: Return }
+const returns: Return[] = []
+export function useReturnFocus() {
+  const [me] = useState<Return>(() => ({ el: document.activeElement, up: returns[returns.length - 1] }))
+  useEffect(() => {
+    returns.push(me)
+    return () => {
+      returns.splice(returns.indexOf(me), 1)
+      if (document.activeElement && document.activeElement !== document.body) return // something else has the focus by now
+      let r: Return | undefined = me
+      while (r && !r.el?.isConnected) r = r.up
+      if (r?.el instanceof HTMLElement) r.el.focus()
+    }
+  }, [me])
 }
 
 // menuKeys: the arrow, Home and End keys of a menu panel move between its items (put it on the role=menu element).

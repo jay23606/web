@@ -1,6 +1,7 @@
 import { FIND_OPS, type FindOp, type FindOpts } from '../../utils/gridfind'
 import { Select } from '../shell/Select'
 import { Icon } from '../shell/Icon'
+import { useReturnFocus } from '../shell/Layer'
 
 export type FindState = FindOpts & { replace: string }
 export const newFind = (text = ''): FindState => ({ text, col: '', op: 'Contains', matchCase: false, replace: '' })
@@ -11,6 +12,7 @@ export function FindBar({ value, columns, editable, onChange, onStep, onReplace,
   value: FindState; columns: string[]; editable: boolean
   onChange: (v: FindState) => void; onStep: (dir: 1 | -1) => void; onReplace: () => void; onReplaceAll: () => void; onClose: () => void
 }) {
+  useReturnFocus()
   const set = (p: Partial<FindState>) => onChange({ ...value, ...p })
   return (
     <div className="flex flex-col gap-1.5 px-2.5 py-2 border-b border-rule bg-panel" data-ctx="find" role="search" aria-label="Find in the loaded rows"
