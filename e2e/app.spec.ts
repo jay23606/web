@@ -156,6 +156,20 @@ test.describe('SQL editor', () => {
     expect(await page.locator('.cm-content').last().evaluate((e) => getComputedStyle(e).fontFamily)).toContain('Martian Mono')
   })
 
+  // the server rolls back a transaction that is idle for ten minutes: the answers are made up here, the server's own are tested in the engine
+  test('a transaction the server rolled back is no longer shown as open', async ({ page }) => {
+    await connect(page, 'shop')
+    await page.route('**/exec', (r) => r.fulfill({ json: { results: [], pinned: true, inTx: true, autoPinned: true } }))
+    await runSQL(page, 'begin')
+    const chip = page.getByText('transaction open', { exact: true })
+    await expect(chip).toBeVisible()
+    await page.unroute('**/exec')
+    await page.route('**/exec', (r) => r.fulfill({ status: 400, json: { error: 'the transaction of this tab was rolled back after 10 idle minutes', transactionLost: true, pinned: false, inTx: false } }))
+    await page.getByRole('toolbar', { name: 'Query toolbar' }).last().getByRole('button', { name: 'Run all' }).click()
+    await expect(page.getByText('was rolled back after 10 idle minutes')).toBeVisible()
+    await expect(chip).toHaveCount(0)
+  })
+
   test('several statements give one result tab each, and an error stays with its statement', async ({ page }) => {
     await connect(page, 'shop')
     await runSQL(page, 'select 1 as one; select nope from customers; select 3 as three')
@@ -351,6 +365,41 @@ test.describe('editing', () => {
     if (await confirm.count()) await confirm.getByRole('button', { name: /discard/i }).click()
     await expect(staged).toHaveCount(0)
     await expect(grid.getByRole('gridcell', { name: 'Ann', exact: true })).toBeVisible()
+  })
+
+  test('undo steps back in order, and an edit made while the changes are sent stays pending', async ({ page }) => {
+    await connect(page, 'masked')
+    await runSQL(page, "insert or replace into customers (id, name, city) values (60, 'Slow', 'One'), (61, 'Next', 'Two')")
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' }), staged = page.getByRole('region', { name: 'Staged changes' })
+    const set = async (from: string, col: string, to: string) => {
+      await grid.getByRole('gridcell', { name: from, exact: true }).dblclick()
+      const edit = page.getByRole('dialog', { name: `Edit ${col}` })
+      await edit.getByRole('textbox', { name: `Value of ${col}` }).fill(to)
+      await edit.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(grid.getByRole('gridcell', { name: to, exact: true })).toBeVisible()
+    }
+    const act = (action: string) => page.evaluate((a) => { window.dispatchEvent(new CustomEvent('manydb:action', { cancelable: true, detail: { action: a } })) }, action)
+    await set('Two', 'city', 'Two b')
+    await set('One', 'city', 'One b')
+    await set('Two b', 'city', 'Two c')
+    await act('undo') // the last change, although another row's comes later in the list
+    await expect(grid.getByRole('gridcell', { name: 'Two b', exact: true })).toBeVisible()
+    await expect(grid.getByRole('gridcell', { name: 'One b', exact: true })).toBeVisible()
+
+    let go = () => {}
+    const held = new Promise<void>((r) => { go = r })
+    await page.route('**/apply', async (route) => { await held; await route.continue() })
+    await staged.getByRole('button', { name: 'Send changes' }).click()
+    await set('Slow', 'name', 'Late')
+    go()
+    await expect(page.getByText('Changes sent, except what you changed since')).toBeVisible()
+    await expect(staged).toContainText(/1\s*staged change/)
+    await staged.getByRole('button', { name: 'Send changes' }).click()
+    await expect(staged).toHaveCount(0)
+    await act('redo') // nothing that was sent comes back
+    await expect(page.getByText('Nothing to redo')).toBeVisible()
+    await expect(grid.getByRole('gridcell', { name: 'Late', exact: true })).toBeVisible()
   })
 
   test('rows are read only while the primary key column is hidden, and the page says why', async ({ page }) => {

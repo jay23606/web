@@ -2,6 +2,7 @@ import { handoffPut, handoffTake, linkWithToken } from './links'
 import { confirm } from './prompts'
 import { logoutSteps } from './logout'
 import { openSessions } from './workspaces'
+import { movedTo, placeHeaders, show } from './showing'
 
 // Types use the Go field names of the db/config structs (the API serializes them as-is).
 const KEY = 'manydb-token'
@@ -62,10 +63,13 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   try { return await send<T>(method, path, body, signal, headers) } finally { if (own) inflight.delete(own) }
 }
 
+// told announces that a session is on another database or schema than this page shows (Workspace.tsx answers)
+function told(path: string, body: any) { const m = movedTo(path, body); if (m) window.dispatchEvent(new CustomEvent('manydb:moved', { detail: m })) }
+
 async function send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> {
   const res = await fetch('/api' + path, {
     method, signal,
-    headers: { Authorization: 'Bearer ' + token(), ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...headers },
+    headers: { Authorization: 'Bearer ' + token(), ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...placeHeaders(path), ...headers },
     body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
   })
   const tag = res.headers.get('ETag')
@@ -74,6 +78,7 @@ async function send<T>(method: string, path: string, body?: unknown, signal?: Ab
   let data: any = {}
   if (text) { try { data = JSON.parse(text) } catch (e) { if (res.ok) throw e } }
   if (res.status === 423) window.dispatchEvent(new Event('manydb:lock')) // the server is locked (another tab, or a restart): show the lock (Lock.tsx LOCK_EVENT)
+  told(path, data)
   if (!res.ok) throw new ApiError(res.status, data.error ?? res.statusText, data)
   return data as T
 }
@@ -84,10 +89,11 @@ export async function stream(method: string, path: string, body: unknown, onEven
   let own: AbortController | undefined
   if (method === 'POST' && CANCELLABLE.test(path)) { own = new AbortController(); inflight.add(own); signal?.addEventListener('abort', () => own!.abort()); signal = own.signal }
   try {
-    const res = await fetch('/api' + path, { method, signal, headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+    const res = await fetch('/api' + path, { method, signal, headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json', ...placeHeaders(path) }, body: body === undefined ? undefined : JSON.stringify(body) })
     if (!res.ok) {
       const text = await res.text(); let data: any = {}
       try { data = JSON.parse(text) } catch { /* not JSON */ }
+      told(path, data)
       throw new ApiError(res.status, data.error ?? res.statusText, data)
     }
     const rd = res.body!.getReader(), dec = new TextDecoder()
@@ -99,7 +105,7 @@ export async function stream(method: string, path: string, body: unknown, onEven
       for (let at = buf.indexOf('\n\n'); at >= 0; at = buf.indexOf('\n\n')) {
         const block = buf.slice(0, at); buf = buf.slice(at + 2)
         const name = /^event: (.*)$/m.exec(block)?.[1] ?? 'message', data = /^data: (.*)$/m.exec(block)?.[1]
-        if (data !== undefined) onEvent(name, JSON.parse(data))
+        if (data !== undefined) { const d = JSON.parse(data); if (name === 'end') told(path, d); onEvent(name, d) }
       }
     }
   } finally { if (own) inflight.delete(own) }
@@ -110,7 +116,7 @@ function decodeName(n: string) { try { return decodeURIComponent(n) } catch { re
 
 // download posts a request (a GET when there is no body) whose answer is a file and returns it with the name the server chose.
 export async function download(path: string, body?: unknown): Promise<{ blob: Blob; name: string }> {
-  const res = await fetch('/api' + path, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  const res = await fetch('/api' + path, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json', ...placeHeaders(path) }, body: body === undefined ? undefined : JSON.stringify(body) })
   if (!res.ok) {
     let msg = res.statusText
     try { msg = (await res.json()).error ?? msg } catch { /* not JSON */ }
@@ -230,7 +236,7 @@ export type Special = { $: 'null' | 'default' | 'empty' } | { $expr: string; $ad
 export type Val = string | null | Special
 
 // switchSchema makes name the session's current schema (both UIs' sidebar switch) and answers the new session info
-export const switchSchema = (sid: string, name: string) => api<SessionInfo>('POST', `/sessions/${sid}/schema`, { name })
+export const switchSchema = (sid: string, name: string) => api<SessionInfo>('POST', `/sessions/${sid}/schema`, { name }).then((i) => { show(sid, i); return i })
 export const keyOf = (r: ObjRef) => (r.Schema ? r.Schema + '.' + r.Name : r.Name) // sidebar pins, like the TUI
 export const recentKey = (r: ObjRef) => r.Schema + '.' + r.Name // recents and table state, like the TUI
 export const sameRef = (a: ObjRef, b: ObjRef) => a.Schema === b.Schema && a.Name === b.Name && a.Kind === b.Kind

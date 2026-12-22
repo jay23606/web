@@ -2,6 +2,8 @@ import { colour, isJsonDoc } from './JsonView'
 import { useEffect, useRef, useState } from 'react'
 import type { ResultCol, Val } from '../../utils/api'
 import { prettyJson, show } from './Grid'
+import { reformat } from '../../utils/jsonText'
+import { keepBreaks } from '../../utils/lineBreaks'
 import { Icon } from '../shell/Icon'
 import { Splitter } from '../shell/Splitter'
 
@@ -20,8 +22,8 @@ type Props = {
   onClose: () => void
 }
 
-const minify = (t: string) => { try { return JSON.stringify(JSON.parse(t)) } catch { return t } }
-const isJson = (t: string) => /^\s*[{[]/.test(t) && (() => { try { JSON.parse(t); return true } catch { return false } })()
+const minify = (t: string) => reformat(t, 0) ?? t
+const isJson = (t: string) => /^\s*[{[]/.test(t) && reformat(t, 0) !== null
 
 // RowDetail is the side panel for the cursor row: every field, edited in place. With several rows selected (shift-click / shift-arrows)
 // an edit is applied to the field in every selected row, one pending change per row. Quick values are EMPTY / NULL / DEFAULT / NOW(); JSON gets PRETTY / MINIFY.
@@ -33,7 +35,7 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
   const under = useRef<HTMLPreElement>(null) // the coloured copy of a JSON value being edited
   useEffect(() => { hitRef.current?.scrollIntoView({ block: 'nearest' }) }, [follow, best])
   const begin = (name: string, val: string | null) => { if (!editable) return; setEditing(name); setDraft(val ?? '') }
-  const commit = (name: string, val: string | null) => { setEditing(null); if (draft !== (val ?? '')) onSet(name, draft) }
+  const commit = (name: string, val: string | null) => { setEditing(null); const v = keepBreaks(val ?? '', draft); if (v !== (val ?? '')) onSet(name, v) }
   const quick = (name: string, v: Val) => { setEditing(null); onSet(name, v) }
   return (
     <div className="relative w-[clamp(240px,var(--dr-w,340px),34vw)] flex-none border-l border-rule flex flex-col min-h-0 bg-canvas font-mono max-[760px]:fixed max-[760px]:inset-0 max-[760px]:z-30 max-[760px]:w-full" role="region" aria-label="Row details" data-ctx="detail" tabIndex={0}>
