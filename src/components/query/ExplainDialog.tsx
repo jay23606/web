@@ -1,13 +1,16 @@
-// Explain as a tree. Plans come from the /explain endpoint.
+// Explain as a tree, with the indexes the plan suggests. Both come from the /explain endpoint.
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../utils/api'
+import { copyText } from '../../utils/copy'
 import { Dialog } from '../shell/Dialogs'
 import { ACTIONS, msg } from '../shell/ui'
 
 type Node = { depth: number; label: string; cost?: string; rows?: string }
+type Suggestion = { table: string; columns: string[]; sql: string; reason: string }
+type Answer = { statement: string; nodes: Node[]; suggestions?: Suggestion[]; suggestError?: string; indexNote?: string; noSuggestion?: string } // no suggestions field: the engine has none
 
-export function ExplainDialog({ sid, body, onClose }: { sid: string; body: { Text: string; Current?: boolean; Offset?: number }; onClose: () => void }) {
-  const q = useQuery({ queryKey: ['explain', sid, body], queryFn: () => api<{ statement: string; nodes: Node[] }>('POST', `/sessions/${sid}/explain`, body), gcTime: 0, retry: false })
+export function ExplainDialog({ sid, body, onClose, onSql, notify }: { sid: string; body: { Text: string; Current?: boolean; Offset?: number }; onClose: () => void; onSql?: (text: string) => void; notify: (m: string) => void }) {
+  const q = useQuery({ queryKey: ['explain', sid, body], queryFn: () => api<Answer>('POST', `/sessions/${sid}/explain`, body), gcTime: 0, retry: false })
   return (
     <Dialog title="Explain" onClose={onClose}>
       {q.isLoading && <div className="text-ink-2">Planning…</div>}
@@ -24,8 +27,32 @@ export function ExplainDialog({ sid, body, onClose }: { sid: string; body: { Tex
           ))}
           {!q.data.nodes.length && <div className="text-ink-2">The plan is empty.</div>}
         </div>
+        {q.data.suggestions && <Suggestions a={q.data} onSql={onSql && ((t) => { onClose(); onSql(t) })} notify={notify} />}
       </>}
       <div className={ACTIONS}><button className="btn-primary" autoFocus onClick={onClose}>Close</button></div>
     </Dialog>
+  )
+}
+
+// Suggestions never run anything: the statement is copied, or opens as text in a new query tab.
+function Suggestions({ a, onSql, notify }: { a: Answer; onSql?: (text: string) => void; notify: (m: string) => void }) {
+  const list = a.suggestions ?? []
+  return (
+    <section aria-label="Index suggestions" className="mt-4 text-[12.5px]">
+      <h3 className="m-0 mb-1.5 text-[14px]">Index suggestions</h3>
+      {a.suggestError && <div className="text-del" role="alert">Could not be checked: {a.suggestError}</div>}
+      {!list.length && !a.suggestError && <div className="text-ink-2">None: {a.noSuggestion}</div>}
+      {list.map((s) => (
+        <div key={s.sql} className="mb-3">
+          <div className="mb-1.5">{s.reason}</div>
+          <pre>{s.sql}</pre>
+          <div className="flex gap-2 mt-1.5">
+            <button onClick={() => copyText(s.sql).then(() => notify('Copied the CREATE INDEX'), (e) => notify(String(e)))}>Copy</button>
+            {onSql && <button onClick={() => onSql(`-- ${s.reason}\n${s.sql}\n`)} title="Opens the statement in a new query tab; nothing is run">Open in editor</button>}
+          </div>
+        </div>
+      ))}
+      {list.length > 0 && <div className="text-ink-2">{a.indexNote}</div>}
+    </section>
   )
 }
