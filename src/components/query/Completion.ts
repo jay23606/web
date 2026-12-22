@@ -33,22 +33,51 @@ export function rank(word: string, all: Cand[], limit = 50): Cand[] {
   return hits.sort((a, b) => b.s - a.s).slice(0, limit).map((h) => h.c) // Array.sort is stable
 }
 
-// Every table named after FROM / JOIN, with its alias: `alias.` narrows to that table. The value keeps the schema
-// (`shop.customers`), so `c.` on `shop.customers c` offers shop's columns, not the current schema's customers.
-const ALIAS = /\b(?:from|join)\s+((?:"[^"]+"|\w+)(?:\.(?:"[^"]+"|\w+))?)(?:\s+(?:as\s+)?(\w+))?/gi
-const NOT_ALIAS = new Set(['where', 'on', 'using', 'join', 'inner', 'left', 'right', 'full', 'outer', 'cross', 'natural', 'group', 'order', 'limit', 'offset', 'having', 'union', 'except', 'intersect', 'window', 'returning', 'set', 'values', 'select', 'lateral'])
-export function aliasesIn(sql: string): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const m of sql.matchAll(ALIAS)) {
-    const full = m[1].replace(/"/g, '').toLowerCase(), t = full.split('.').pop()!
-    out[t] = full
-    if (m[2] && !NOT_ALIAS.has(m[2].toLowerCase())) out[m[2].toLowerCase()] = full
+// The tables a statement names after FROM, JOIN, UPDATE, INTO and TABLE, with every table of a comma-separated FROM or
+// UPDATE list (`from a x, b y`). The key keeps the schema as written (`shop.customers`), so `c.` on `shop.customers c`
+// offers shop's columns, not the current schema's customers. Same rules as tableRefs in internal/ui/completion.go.
+const REF_KW = /\b(from|join|update|into|table)\s+/gi
+const REF_ITEM = /\s*(?:only\s+)?((?:"[^"]+"|\w+)(?:\.(?:"[^"]+"|\w+))?)(?:\s+(?:as\s+)?(\w+))?/iy
+const NOT_ALIAS = new Set(['where', 'on', 'using', 'join', 'inner', 'left', 'right', 'full', 'outer', 'cross', 'natural', 'group', 'order', 'limit', 'offset', 'having', 'union', 'except', 'intersect', 'window', 'returning', 'set', 'values', 'select', 'lateral', 'for', 'default'])
+// the words that end a FROM list; JOIN, ON and USING do not (`from a join b on a.id = b.id, c`)
+const ENDS_LIST = new Set(['where', 'group', 'order', 'having', 'limit', 'offset', 'window', 'union', 'except', 'intersect', 'set', 'select', 'values', 'returning', 'for', 'fetch', 'from'])
+// what nextListItem steps over in one go: quoted text, comments, words, then any single character
+const LIST_TOKEN = /'[^']*'|"[^"]*"|`[^`]*`|--[^\n]*|\/\*[\s\S]*?\*\/|\w+|[\s\S]/y
+function nextListItem(sql: string, from: number): number { // the index after the list's next comma, -1 when the list ends first
+  let depth = 0
+  for (LIST_TOKEN.lastIndex = from; ;) {
+    const t = LIST_TOKEN.exec(sql)?.[0]
+    if (t === undefined || t === ';') return -1
+    if (t === '(') depth++
+    else if (t === ')') { if (--depth < 0) return -1 } else if (depth === 0 && t === ',') return LIST_TOKEN.lastIndex
+    else if (depth === 0 && ENDS_LIST.has(t.toLowerCase())) return -1
+  }
+}
+export function tableRefs(sql: string): { key: string; alias: string }[] {
+  const out: { key: string; alias: string }[] = []
+  for (const kw of sql.matchAll(REF_KW)) {
+    const list = /^(from|update)$/i.test(kw[1])
+    for (let pos = kw.index + kw[0].length; pos >= 0;) {
+      REF_ITEM.lastIndex = pos
+      const m = REF_ITEM.exec(sql)
+      if (m) {
+        const a = m[2]?.toLowerCase(), alias = a && !NOT_ALIAS.has(a) ? a : ''
+        out.push({ key: m[1].replace(/"/g, '').toLowerCase(), alias })
+        pos = REF_ITEM.lastIndex - (m[2] && !alias ? m[2].length : 0) // a word that is no alias may end the list
+      }
+      if (!list) break
+      pos = nextListItem(sql, pos)
+    }
   }
   return out
 }
-// the tables an unqualified column may come from (refRe in the terminal UI), schema-qualified as written
-const REFS = /\b(?:from|join|update|into|table)\s+((?:"[^"]+"|\w+)(?:\.(?:"[^"]+"|\w+))?)/gi
-export const tablesRead = (sql: string) => [...new Set([...sql.matchAll(REFS)].map((m) => m[1].replace(/"/g, '').toLowerCase()))]
+export function aliasesIn(sql: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const { key, alias } of tableRefs(sql)) { out[key.split('.').pop()!] = key; if (alias) out[alias] = key }
+  return out
+}
+// the tables an unqualified column may come from, schema-qualified as written
+export const tablesRead = (sql: string) => [...new Set(tableRefs(sql).map((r) => r.key))]
 // splitRef turns `shop.customers` into ['shop', 'customers'] and `customers` into ['', 'customers']
 export const splitRef = (ref: string): [string, string] => { const i = ref.lastIndexOf('.'); return [i < 0 ? '' : ref.slice(0, i), ref.slice(i + 1)] }
 
