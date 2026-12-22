@@ -9,10 +9,10 @@ import { Icon } from '../shell/Icon'
 
 type SetRow = { col: string; val: string; isNull: boolean }
 
-export function BulkUpdateDialog({ sid, obj, filters, columns, onPlan, onClose }: { sid: string; obj: ObjRef; filters: FilterSet; columns: string[]; onPlan: (p: Plan) => void; onClose: () => void }) {
+export function BulkUpdateDialog({ sid, obj, filters, columns, first, onPlan, onClose }: { first?: string; sid: string; obj: ObjRef; filters: FilterSet; columns: string[]; onPlan: (p: Plan) => void; onClose: () => void }) {
   const active = filters.Filters.some((f) => f.Enabled)
   const n = useQuery({ queryKey: ['bulkcount', sid, obj, filters], queryFn: () => api<{ n: number; exact: boolean }>('POST', `/sessions/${sid}/count`, { ref: obj, filters, estimate: false }), enabled: active, gcTime: 0 })
-  const [rows, setRows] = useState<SetRow[]>([{ col: columns[0] ?? '', val: '', isNull: false }])
+  const [rows, setRows] = useState<SetRow[]>([{ col: first ?? columns[0] ?? '', val: '', isNull: false }])
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   const set = (i: number, p: Partial<SetRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)))
   const go = async () => {

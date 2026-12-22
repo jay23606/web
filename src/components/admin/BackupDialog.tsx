@@ -105,7 +105,7 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
               {!rev.tool.Found && <div className="text-del">{rev.tool.Name || 'The backup tool'} {rev.tool.Path ? `was not found at ${rev.tool.Path}` : 'is not on PATH'}. Install it, or set its path.</div>}
               {rev.tool.Found && rev.tool.Path && <div className="text-ink-3 text-[12px] mb-1">Tool: {rev.tool.Path}</div>}
               {rev.display && <><div className="text-ink-2 mb-1">{server ? 'The server runs:' : 'This will run:'}</div><pre>{visible(rev.display)}</pre></>}
-              {rev.display && rev.gate && <GateFields gate={rev.gate} label={rev.levelLabel} password={password} setPassword={setPassword} />}
+              {rev.display && rev.gate && <GateFields gate={rev.gate} label={rev.levelLabel} password={password} setPassword={setPassword} onEnter={() => call(true)} />}
             </div>
           )}
           {err && <div className="text-del mt-2">{err}</div>}

@@ -854,7 +854,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       {gate && (
         <Dialog title="Run these statements?" onClose={() => setGate(null)}>
           <pre>{visible(gate.statements.join('\n'))}</pre>
-          <GateFields gate={gate.gate} label={gate.label} password={password} setPassword={setPassword} />
+          <GateFields gate={gate.gate} label={gate.label} password={password} setPassword={setPassword} onEnter={() => send({ ...gate.body, confirmed: true, password })} />
           {gate.error && <div className="text-del" style={{ marginTop: 8 }}>{gate.error}</div>}
           <div className="flex justify-end gap-2 mt-[18px]">
             <button onClick={() => setGate(null)}>Cancel</button>
