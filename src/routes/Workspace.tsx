@@ -45,6 +45,7 @@ import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessi
 import { Icon } from '../components/shell/Icon'
 import { Favicon } from '../components/shell/Mark'
 import { themed, themedHex, onAccent } from '../utils/theme'
+import { visible } from '../utils/visible'
 
 // a deep link: /s/<sid>/t/<schema>/<table>?filter=… opens that table, /s/<sid>/q/<saved query> opens that query
 export type Target = { kind: 't'; schema: string; table: string; filter?: FilterSet } | { kind: 'q'; path: string }
@@ -783,8 +784,8 @@ function ApprovalDialog({ approval, answer }: { approval: { token: string; conne
   const go = (ok: boolean) => { if (armed || !ok) answer(ok) }
   return (
     <Dialog title="MCP client wants to run a statement" onClose={() => answer(false)}>
-      <div className="text-ink-2 mb-2">Token <b>{approval.token}</b> on connection <b>{approval.connection}</b></div>
-      <pre>{approval.sql}</pre>
+      <div className="text-ink-2 mb-2">Token <b>{visible(approval.token)}</b> on connection <b>{visible(approval.connection)}</b></div>
+      <pre>{visible(approval.sql)}</pre>
       <div className={ACTIONS}><button autoFocus onClick={() => go(false)}>Deny</button><button className="btn-primary" onClick={() => go(true)}>Approve</button></div>
     </Dialog>
   )
