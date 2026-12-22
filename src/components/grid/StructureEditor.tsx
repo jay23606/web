@@ -31,6 +31,10 @@ const DEFAULTS = ['NULL', "''", '0', 'true', 'false', 'CURRENT_TIMESTAMP', 'now(
 type Sec = 'columns' | 'indexes' | 'fks'
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
+// Del stands outside the editor: a component made anew on every render is a new button each time, and the press on it (which selects the
+// row, so the editor renders) and the release then hit two different buttons, which is no click.
+const Del = ({ g, onClick, what }: { g?: boolean; onClick: () => void; what: string }) => <button className="btn-ghost" aria-label={`${g ? 'Keep' : 'Delete'} ${what}`} onClick={onClick}>{g ? 'Keep' : 'Delete'}</button>
+
 // StructureEditor is the TUI's structure view on the web: columns, indexes and foreign keys are edited in place as a draft,
 // and the draft is posted as an old / new TableDef to /structure/plan; the plan then goes through the usual preview / safe-mode / apply dialog.
 export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], total, section, selected, onSelect, creating, nonce = 0, ctl, onDirty, onSql }: Props) {
@@ -124,7 +128,6 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
     else if (a === 'copy_rows_as') setCopyAs(true)
   }
   const struck = (g?: boolean) => (g ? 'opacity-60 line-through decoration-1' : '')
-  const Del = ({ g, onClick, what }: { g?: boolean; onClick: () => void; what: string }) => <button className="btn-ghost" aria-label={`${g ? 'Keep' : 'Delete'} ${what}`} onClick={onClick}>{g ? 'Keep' : 'Delete'}</button>
   const sorted = (l: string[]) => [...new Set(l)]
 
   return (
