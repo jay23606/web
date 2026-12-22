@@ -40,7 +40,7 @@ test.describe('connections page', () => {
   test('lists the saved connections and every engine', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByText('4 connections')).toBeVisible()
-    for (const engine of ['PostgreSQL', 'MySQL', 'SQLite', 'DuckDB', 'SQL Server', 'Oracle', 'Snowflake', 'BigQuery', 'MongoDB', 'Redis']) {
+    for (const engine of ['PostgreSQL', 'MySQL', 'SQLite', 'DuckDB', 'SQL Server', 'Oracle', 'Snowflake', 'BigQuery', 'MongoDB', 'Redis', 'libSQL', 'Turso', 'Cloudflare D1', 'Athena', 'Elasticsearch', 'InfluxDB']) {
       await expect(page.getByRole('button', { name: `New ${engine} connection`, exact: false }).or(page.getByTitle(`New ${engine} connection`)).first()).toBeVisible()
     }
     await expect(page.getByText('read only', { exact: true })).toBeVisible() // the frozen connection's chip
@@ -688,6 +688,11 @@ test.describe('layout', () => {
     await expect(dialog.getByLabel('Access token')).toBeVisible()
     await expect(dialog.getByLabel('Private key file')).toBeVisible()
     await expect(dialog.getByLabel('Port')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await page.getByTitle('New Cloudflare D1 connection').click()
+    await expect(dialog.getByLabel('Account ID')).toHaveValue('')
+    await expect(dialog.getByLabel('API token')).toBeVisible()
+    await expect(dialog.getByLabel('User', { exact: true })).toHaveCount(0)
   })
 
   test('result actions stay in view next to many result tabs, and a tab is named by its statement', async ({ page }) => {

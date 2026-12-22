@@ -11,6 +11,7 @@ export function holds(it: MenuItem, env: MenuEnv): boolean {
     else if (p === 'editable') { if (!env.editable) return false }
     else if (p === 'marked') { if (!env.marked) return false }
     else if (p === 'group') { if (!env.inGroup) return false }
+    else if (p.startsWith('!cap:')) { if (env.caps?.[p.slice(5)]) return false }
     else if (p.startsWith('cap:')) { if (!env.caps?.[p.slice(4)]) return false }
     else if (k !== p) return false
   }

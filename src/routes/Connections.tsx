@@ -45,8 +45,9 @@ export function colorHex(v: string): string | null {
 }
 // COLORS: the colours the connection picker offers (the terminal UI's own palette); anything else typed before still shows as a custom entry
 const COLORS = [['Red', '#f7768e'], ['Orange', '#ff9e64'], ['Amber', '#e0af68'], ['Green', '#9ece6a'], ['Teal', '#73daca'], ['Cyan', '#7dcfff'], ['Blue', '#7aa2f7'], ['Purple', '#bb9af7'], ['Pink', '#f5a3c7'], ['Grey', '#a9b1d6']]
-// a new connection starts on this machine, except on the hosted engines, where the host is an account or Google's own endpoint
-const blank = (driver = 'postgres'): Connection => ({ Name: '', Driver: driver, Host: driver === 'snowflake' || driver === 'bigquery' ? '' : '127.0.0.1', Database: '', SafeMode: '' })
+// a new connection starts on this machine, except on the hosted engines, where the host is an account, a name to look up or the provider's own endpoint
+const HOSTED = ['snowflake', 'bigquery', 'turso', 'd1', 'athena']
+const blank = (driver = 'postgres'): Connection => ({ Name: '', Driver: driver, Host: HOSTED.includes(driver) ? '' : '127.0.0.1', Database: '', SafeMode: '' })
 
 const inGroup = (c: Connection, g: string) => (c.Group ?? '') === g || (c.Group ?? '').startsWith(g + '/')
 
@@ -286,6 +287,31 @@ const ENGINE: Record<string, EngineForm> = {
     host: ['Endpoint', "empty for Google's; host:port for an emulator"], database: ['Project', 'my-project'], password: ['Access token', 'empty to use a credentials file'],
     options: 'dataset=analytics ;; location=EU ;; credentials=~/keys/reader.json', noUser: true,
     note: "With no token, BigQuery signs in with options.credentials, then GOOGLE_APPLICATION_CREDENTIALS, then gcloud's application-default login. Every statement is a billed query job.",
+  },
+  libsql: {
+    password: ['Auth token', 'empty when the server asks for none'], noUser: true,
+    note: 'A server on another machine is reached over https, because the token travels with every request. Set the SSL mode to disable for plain http.',
+  },
+  turso: {
+    host: ['Host', 'name-org.turso.io'], password: ['Database token', 'from turso db tokens create'], noUser: true, noPort: true,
+    note: 'The host is the one in the URL that turso db show prints. A token made with --read-only cannot change anything.',
+  },
+  d1: {
+    host: ['Account ID', '32 characters, from the Cloudflare dashboard'], database: ['Database', 'its name or its id'], password: ['API token', 'a token with the D1 permission'], noUser: true, noPort: true,
+    note: 'D1 is reached over the Cloudflare API with an API token that has D1 Read, or D1 Edit to change data.',
+  },
+  athena: {
+    host: ['Endpoint', "empty for the region's own"], database: ['Database', 'default'], password: ['Secret access key', 'empty to use the AWS environment or profile; secret:session-token for temporary keys'],
+    options: 'region=eu-west-1 ;; workgroup=primary ;; output_location=s3://my-bucket/athena/ ;; catalog=AwsDataCatalog', noPort: true,
+    note: 'User is the access key ID. The workgroup needs an output location, or give one here. Athena bills every query by the data it reads, and browsing a table is a query.',
+  },
+  elasticsearch: {
+    password: ['Password or API key', 'without a user this is an API key'],
+    note: 'Elasticsearch and OpenSearch. With a user this is a login; without one the password is sent as an API key.',
+  },
+  influxdb: {
+    database: ['Database', 'telegraf'], password: ['Password or token', 'without a user this is a token'], options: 'version=3 (InfluxDB 3, queried with SQL; found out by itself when left out)',
+    note: 'InfluxDB 1.x and 2.x are queried with InfluxQL, InfluxDB 3 with SQL.',
   },
 }
 

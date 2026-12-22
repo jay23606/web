@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { jsonTree, type JsonNode } from '../../utils/jsonText'
-// Tree view of document values (MongoDB, Redis, DynamoDB).
+// Tree view of document values (MongoDB, Redis, DynamoDB, Elasticsearch).
 
 
 export function Tree({ docs }: { docs: string[] }) {
