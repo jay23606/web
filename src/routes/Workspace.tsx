@@ -311,6 +311,11 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     t.i = j; openObj(t.list[j], false)
   }
   // a search hit opens its table in a fresh tab with the hit's filters, so a tab with edits is never replaced
+  // a structure change renamed the table: its tabs move on to the new name and the sidebar lists it
+  const renamedObj = (o: ObjRef, name: string) => {
+    setTabs((l) => l.map((t) => (t.kind === 'table' && sameRef(t.obj, o) ? { ...t, obj: { ...t.obj, Name: name } } : t)))
+    qc.invalidateQueries({ queryKey: ['objects', sid] })
+  }
   const openHit = (o: ObjRef, filters: FilterSet) => { addTab({ kind: 'table', obj: o, filters }) }
   const newQuery = (text = '', autorun = false, path?: string) => { const id = addTab({ kind: 'query', n: ++queries.current, text, autorun }); texts.current[id] = text; if (path) savedPaths.current[id] = path }
   const openPage = (kind: 'diagram' | 'metrics' | 'assistant', focusOn?: ObjRef) => {
@@ -709,7 +714,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
             return (
               <div key={t.id} className={`min-h-0 min-w-0 flex flex-col row-start-2 ${t.pane ? 'col-start-2 border-l border-rule max-[760px]:col-start-1 max-[760px]:row-start-4' : 'col-start-1'}`} hidden={!shownHere} onMouseDownCapture={() => setFocus(t.pane)}
                 onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => dropFile(t, e)}>
-                {t.kind === 'table' ? <DataTab sid={sid} info={i} meta={meta.data!} obj={t.obj} initFilters={t.filters} initView={t.view} notify={notify} active={live} onFollow={openHit} onDirty={(d) => markDirty(t.id, d)} onFilters={(f) => { liveFilters.current[t.id] = f }} onSql={newQuery} />
+                {t.kind === 'table' ? <DataTab sid={sid} info={i} meta={meta.data!} obj={t.obj} initFilters={t.filters} initView={t.view} notify={notify} active={live} onFollow={openHit} onDirty={(d) => markDirty(t.id, d)} onFilters={(f) => { liveFilters.current[t.id] = f }} onSql={newQuery} onRenamed={(n) => renamedObj(t.obj, n)} />
                   : t.kind === 'query' ? <QueryTab onSql={newQuery} sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/tab${t.n}`} initial={t.text} autorun={t.autorun} notify={notify} shown={live} onCancel={afterCancel} onText={(x) => { texts.current[t.id] = x; schedule() }} onDirty={(d) => markDirty(t.id, d)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)}
                     onSaved={(name) => setTabs((l) => l.map((x) => (x.id === t.id ? { ...x, name: name.split('/').pop() } : x)))} />
                   : t.kind === 'diagram' ? <DiagramTab sid={sid} info={i} focus={t.focus} onStructure={(r) => openObj(r, true, 'structure')} onPlan={setPlan} />
@@ -821,8 +826,8 @@ function PaletteHost({ sid, info, dbs, bindings, onTable, onSql, onDb, onAction,
     ...(objs.data ?? []).map((o) => ({ group: o.Kind, label: o.Name, detail: o.Schema, run: (nt?: boolean) => onTable(o, nt) })),
     ...(saved.data ?? []).map((q) => ({ group: 'query', label: q.Name, detail: q.Folder, run: () => onSql(q.SQL) })),
     ...dbs.filter((d) => d !== info.database).map((d) => ({ group: info.caps.DatabaseNoun || 'database', label: d, run: () => onDb(d) })),
-    // Help-menu equivalents. shortcut: the docs link is the project README; the SSH log needs --ssh-log on the server, which a page cannot switch on
-    { group: 'feature', label: 'Open docs', detail: 'README on GitHub', run: () => { window.open('https://github.com/outofmemory/manydb#readme', '_blank', 'noopener') } },
+    // Help-menu equivalents. The docs address is docsURL in the engine (internal/ui/open_anything.go). shortcut: the SSH log needs --ssh-log on the server, which a page cannot switch on
+    { group: 'feature', label: 'Open docs', detail: 'on GitHub', run: () => { window.open('https://github.com/manydb/docs/tree/main/content/docs', '_blank', 'noopener') } },
     { group: 'feature', label: 'Enable SSH log', detail: 'web only: needs --ssh-log', run: () => onNotify('The SSH log is switched on with --ssh-log when the server starts (web only: the page cannot enable it).') },
     ...FEATURES.map(([label, action]) => ({ group: 'feature', label, detail: action, run: () => onAction(action) })),
     ...bindings.filter((b) => supported(b.Action) && !seen.has(b.Action) && seen.add(b.Action)).map((b) => ({ group: 'action', label: b.Desc, detail: b.Action, run: () => onAction(b.Action) })),
