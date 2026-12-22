@@ -88,7 +88,7 @@ function FieldRow({ f, value, bad, onChange }: { f: Field; value: string; bad: s
     <>
       <label htmlFor={id} className="text-ink-2 font-mono text-[12px] pt-1 wrap-anywhere">{f.Key.split('.').slice(1).join('.') || f.Key}</label>
       <div className="min-w-0">
-        {f.ReadOnly ? <input id={id} className="w-full font-mono" type="text" value={value} readOnly aria-readonly title="Set in the config file; the web UI does not write paths" />
+        {f.ReadOnly ? <input id={id} className="w-full font-mono" type="text" value={value} readOnly aria-readonly title="Set in the config file; the web UI does not write paths or the audit log settings" />
           : f.Type === 'bool' ? <input id={id} type="checkbox" checked={value === 'true'} onChange={(e) => onChange(e.target.checked ? 'true' : 'false')} aria-invalid={!!bad} />
           : f.Key === 'theme.name' ? <button id={id} type="button" className="w-full flex items-center justify-between gap-2 px-2" aria-haspopup="dialog" onClick={() => setBrowse(true)}><span className="truncate">{value}</span><span className="text-ink-3">Browse…</span></button>
           : f.Type === 'enum' ? <Select id={id} className="w-full" aria-label={f.Key} value={value} onChange={onChange} options={f.Enum ?? []} />
