@@ -7,7 +7,7 @@ import { EditorSelection, EditorState, Prec } from '@codemirror/state'
 import { LanguageSupport, foldEffect, foldedRanges, unfoldEffect } from '@codemirror/language'
 import { EditorView as View, crosshairCursor, highlightWhitespace, keymap, rectangularSelection, type EditorView } from '@codemirror/view'
 import { SearchQuery, findNext, findPrevious, getSearchQuery, openSearchPanel, selectNextOccurrence, selectSelectionMatches, setSearchQuery } from '@codemirror/search'
-import { autocompletion, closeCompletion, startCompletion } from '@codemirror/autocomplete'
+import { autocompletion, closeCompletion } from '@codemirror/autocomplete'
 import { selectAll, toggleBlockComment, toggleComment } from '@codemirror/commands'
 import { Vim, vim } from '@replit/codemirror-vim'
 import { api, ApiError, beacon, download, postQuery, qs, saveBlob, stream, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type SessionInfo, type Sort, type Val } from '../../utils/api'
@@ -32,7 +32,7 @@ import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfi
 import { dupVals, editedMap, emptyPend, leftOver, onNewRows, pendCount, planBody, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
 import { CellEditor, type CellTarget } from '../grid/CellEditor'
 import { ExplainDialog } from './ExplainDialog'
-import { completionKeys, completionSource, type Env } from './Completion'
+import { completionKeys, completionSource, openCompletion, preselect, type Env } from './Completion'
 import { cmTheme } from './cmtheme'
 import { compareValues, normItem, stmtAt } from '../../utils/results'
 import { visible } from '../../utils/visible'
@@ -309,7 +309,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       upper_case: () => mapSel((t) => t.toUpperCase()), lower_case: () => mapSel((t) => t.toLowerCase()),
       capitalize: () => mapSel((t) => t.toLowerCase().replace(/(^|[^\p{L}\p{N}_])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())),
       use_selection_find: useSelectionFind, jump_to_selection: () => { const v = view.current; if (v) { v.focus(); v.dispatch({ effects: View.scrollIntoView(v.state.selection.main.head, { y: 'center' }) }) } },
-      complete: () => { if (view.current) { view.current.focus(); startCompletion(view.current) } },
+      complete: () => { if (view.current) { view.current.focus(); openCompletion(view.current) } },
       save_sql_as: saveSqlAs,
       add_to_queries: () => { if (text.trim()) void save() }, set_limit: () => limitBox.current?.open(),
       beautify: () => reformat('beautify'), uglify: () => reformat('uglify'), variables: askVars,
@@ -578,9 +578,10 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   }
   const completion = useMemo(() => {
     const src = completionSource(() => envRef.current)
+    const completeKey = String(cfg(meta, 'editor', 'completeKey', 'enter_or_tab'))
     return [
-      autocompletion({ defaultKeymap: false, activateOnTyping: cfg<boolean>(meta, 'editor', 'autocomplete', true) !== false }),
-      completionKeys(String(cfg(meta, 'editor', 'completeKey', 'enter_or_tab'))),
+      autocompletion({ defaultKeymap: false, selectOnOpen: preselect(completeKey), activateOnTyping: cfg<boolean>(meta, 'editor', 'autocomplete', true) !== false }),
+      completionKeys(completeKey),
       // closeOnBlur skips a completion still loading (async objects), which then opened over Run's result or a dialog;
       // closeCompletion also drops the pending query. A click into the popup itself keeps it.
       View.domEventHandlers({ blur: (e, v) => { if (!(e.relatedTarget instanceof Element && e.relatedTarget.closest('.cm-tooltip-autocomplete'))) closeCompletion(v); return false } }),
