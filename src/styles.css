@@ -20,7 +20,7 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme='dark']) {
     --canvas: #eceff8; --panel: #f6f7fc; --raised: #dfe3f0; --rule: #cfd4e6; --rule-2: #b8bdd1;
-    --ink: #2c3250; --ink-2: #5a5f76; --ink-3: #646981;
+    --ink: #2c3250; --ink-2: #555a70; --ink-3: #646981;
     --edit: #855106; --del: #b01e42; --new: #2f6b08;
     --accent: #2e5cb8; --accent-ink: var(--accent); --accent-share: 35%; --on-accent: #ffffff; --on-edit: #ffffff;
     --syn-keyword: #7847bd; --syn-string: #2f6b08; --syn-number: #964e00; --syn-comment: #646981; --syn-fn: #006a83; --syn-type: #0f7b8c;
@@ -30,7 +30,7 @@
 }
 [data-theme='light'] {
   --canvas: #eceff8; --panel: #f6f7fc; --raised: #dfe3f0; --rule: #cfd4e6; --rule-2: #b8bdd1;
-  --ink: #2c3250; --ink-2: #5a5f76; --ink-3: #646981;
+  --ink: #2c3250; --ink-2: #555a70; --ink-3: #646981;
   --edit: #855106; --del: #b01e42; --new: #2f6b08;
   --accent: #2e5cb8; --accent-ink: var(--accent); --accent-share: 35%; --on-accent: #ffffff; --on-edit: #ffffff;
   --syn-keyword: #7847bd; --syn-string: #2f6b08; --syn-number: #964e00; --syn-comment: #646981; --syn-fn: #006a83; --syn-type: #0f7b8c;
