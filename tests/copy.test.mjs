@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { parseTabs, plainText } from '../src/utils/copy.ts'
 
 test('#50: rows copied as plain text are pasted as the same cells', () => {
-  const rows = [['1', 'two\nlines', null], ['2', 'a\tb', ''], ['3', '"quoted"', 'he said "x", twice'], ['4', 'crlf\r\nend', 'x']]
+  const rows = [['1', 'two\nlines', null], ['2', 'a\tb', ''], ['3', '"quoted"', 'he said "x", twice'], ['4', 'crlf\r\nend', 'x'], ['5', '=1+1\nx', '\tindented']]
   assert.deepEqual(parseTabs(plainText(rows)), rows.map((r) => r.map((v) => v && v.replace(/\r\n/g, '\n'))))
   assert.equal(plainText([['1', 'Ann, Bo'], ['2', null]]), '1\tAnn, Bo\n2\tNULL') // nothing to quote: as before
 })

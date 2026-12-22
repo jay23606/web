@@ -5,11 +5,19 @@ export const COPY_FORMATS = ['Plain', 'JSON', 'HTML', 'Markdown Table', 'CSV', '
 export type CopyFormat = (typeof COPY_FORMATS)[number]
 type Cells = (string | null)[][]
 
+// clipCell is a cell's text on the clipboard: a value that a spreadsheet would run as a formula gets a ' in front, a number
+// stays a number. The same rule as clipCell in the terminal (export.Neutralize). A value that has the ' already gets one
+// more, so that unclipCell, for the app's own paste, always gives back the value that was copied.
+const FORMULA = /^'*[=+\-@\t\r]/
+const isNumber = (s: string) => /^[+-]?((\d+\.?\d*|\.\d+)(e[+-]?\d+)?|inf(inity)?)$/i.test(s.trim())
+export const clipCell = (v: string | null) => (v === null ? 'NULL' : FORMULA.test(v) && !isNumber(v) ? "'" + v : v)
+export const unclipCell = (s: string) => (s[0] === "'" && FORMULA.test(s) ? s.slice(1) : s)
+
 // the same rule as export.CSVField: quote_mode "always" quotes every non-empty field, otherwise only fields that need it
 const csvLine = (cells: (string | null)[], c: Meta['config']['csv']) => {
   const q = c.Quote || '"', d = c.Delimiter || ','
   return cells.map((v) => {
-    const t = v ?? ''
+    const t = v === null ? '' : clipCell(v)
     return (c.QuoteMode === 'always' && t !== '') || t.includes(d) || t.includes(q) || /[\r\n]/.test(t) ? q + t.split(q).join(q + q) + q : t
   }).join(d)
 }
@@ -19,8 +27,8 @@ const md = (s: string | null) => (s ?? 'NULL').replace(/\|/g, '\\|').replace(/\r
 // plainText is rows as tab separated text. A value with a tab or a line break in it, or one that starts with a quote, is quoted as spreadsheets do,
 // so that a paste gives the same cells back. One value alone is copied as it is.
 export function plainText(rows: Cells): string {
-  if (rows.length === 1 && rows[0].length === 1) return rows[0][0] ?? 'NULL'
-  return rows.map((r) => r.map((v) => (v === null ? 'NULL' : /^"|[\t\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v)).join('\t')).join('\n')
+  if (rows.length === 1 && rows[0].length === 1) return clipCell(rows[0][0])
+  return rows.map((r) => r.map(clipCell).map((t) => (/^"|[\t\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t)).join('\t')).join('\n')
 }
 
 // parseTabs reads such text back (parseTabs of the terminal, internal/ui/grid.go): split at tabs only, a comma in a name must not split it. A field
@@ -31,7 +39,7 @@ export function parseTabs(text: string): Cells {
   if (!rest) return []
   for (;;) {
     const q = /^"((?:[^"]|"")*)"(?=[\t\n]|$)/.exec(rest), raw = q ? q[0] : /^[^\t\n]*/.exec(rest)![0]
-    rec.push(q ? q[1].replace(/""/g, '"') : raw === 'NULL' ? null : raw)
+    rec.push(raw === 'NULL' ? null : unclipCell(q ? q[1].replace(/""/g, '"') : raw))
     const sep = rest[raw.length]
     rest = rest.slice(raw.length + 1)
     if (sep !== '\t') { recs.push(rec); rec = [] }
