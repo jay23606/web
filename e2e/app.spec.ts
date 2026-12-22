@@ -502,6 +502,31 @@ test.describe('tools added with the new engines', () => {
     await runSQL(page, 'select count(*) as n from customers')
     await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell', { name: '4' })).toBeVisible()
   })
+  test('schema diff saves an up and a down file, with the statement that loses data marked', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, 'create table if not exists mig_only_here (id integer primary key, note text)')
+    await expect(page.getByRole('tablist', { name: 'Results' }).getByRole('tab')).toHaveCount(1)
+    await anything(page, 'Schema diff')
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('button', { name: 'Migration files…' })).toBeDisabled() // no connection picked yet
+    await dialog.getByRole('button', { name: 'In connection' }).click()
+    await page.getByText('masked', { exact: true }).last().click()
+    await dialog.getByRole('button', { name: 'Migration files…' }).click()
+    await expect(dialog.getByText('only mig_only_here would go, and dropping tables is off')).toBeVisible()
+    await dialog.getByRole('checkbox').check()
+    await dialog.getByRole('button', { name: 'Migration files…' }).click()
+    await expect(dialog.getByLabel('Up script', { exact: true }).last()).toContainText('-- LOSES DATA: table "mig_only_here" goes with its rows')
+    await dialog.getByRole('tab', { name: 'Down script' }).click()
+    await expect(dialog.getByLabel('Down script', { exact: true }).last()).toContainText('-- COMES BACK EMPTY: table "mig_only_here"')
+    await dialog.getByLabel('Name').fill('Drop the probe')
+    await dialog.getByRole('button', { name: 'Save files' }).click()
+    await expect(dialog.getByText('000001_drop_the_probe.up.sql')).toBeVisible()
+    await expect(dialog.getByText('000001_drop_the_probe.down.sql')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
+    await runSQL(page, "select count(*) as n from pragma_table_info('mig_only_here'); drop table mig_only_here") // nothing was sent: both columns are still there
+    await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell', { name: '2' })).toBeVisible()
+  })
+
 
   test('a query and a board are published into a shared folder, and pushed only after a look at what goes', async ({ page }) => {
     await connect(page, 'shop')
