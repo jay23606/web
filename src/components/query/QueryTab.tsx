@@ -144,6 +144,13 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     window.addEventListener('pagehide', gone)
     return () => { window.removeEventListener('pagehide', gone); if (pinnedRef.current) api('DELETE', `/sessions/${sid}/pin/${pinId}`).catch(() => {}) }
   }, [])
+  // a cut result may stay open on the server for Load more (its cursor): closing the tab ends it. The server also ends one that is idle for a minute.
+  const cursorsRef = useRef(false); cursorsRef.current = running || results.some((r) => r.cursor)
+  useEffect(() => {
+    const gone = () => { if (cursorsRef.current) beacon(`/sessions/${sid}/cursors/${pinId}`) }
+    window.addEventListener('pagehide', gone)
+    return () => { window.removeEventListener('pagehide', gone); gone() }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const colCache = useRef(new Map<string, Promise<string[]>>())
   const objs = useQuery({ queryKey: ['acobjects', sid, info.database, info.schema], queryFn: () => api<DbObject[]>('GET', `/sessions/${sid}/objects` + (info.schema ? `?schema=${encodeURIComponent(info.schema)}` : '')), gcTime: 0 })
   const saved = useQuery({ queryKey: ['acqueries'], queryFn: () => api<{ Name: string; SQL: string; Keywords: string[] | null }[]>('GET', '/queries'), gcTime: 0 })
@@ -170,7 +177,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     const t0 = performance.now()
     try {
       const keep = meta.config.editor.ResultMode === 'append' ? results : results.filter((r) => r.pinned) // append: earlier result tabs stay; a pinned one always does
-      const req = { ...body, limit, pin: pinned ? pinId : undefined, tab: info.pinnable ? pinId : undefined, syntax: info.caps.Editor === 'mongo' ? syntax : undefined }
+      const req = { ...body, limit, pin: pinned ? pinId : undefined, tab: pinId, syntax: info.caps.Editor === 'mongo' ? syntax : undefined }
       // a big result streams in, so the first rows show while the rest arrives; small ones keep the one-shot path
       let items: ExecItem[]
       if (limit < 0 || (limit || info.rowLimit || -1) > 1000) items = await runStream(req, mine.signal, keep)
@@ -198,7 +205,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
         else if (ev === 'rows') { items[d.i].cells.push(...d.cells); show() }
         else if (ev === 'done') {
           const it = items[d.i] ?? { stmt: d.stmt, columns: [], cells: [], affected: 0, hasRows: false, durationMs: 0, truncated: false, editable: false }
-          items[d.i] = { ...it, label: d.label || it.label, error: d.error || undefined, affected: d.affected, message: d.message, noticeId: d.noticeId || undefined, durationMs: d.durationMs, truncated: d.truncated, hasRows: d.hasRows, docs: d.docs ?? undefined, editable: !!d.editable, table: d.table ?? undefined, resultId: d.resultId || undefined }
+          items[d.i] = { ...it, label: d.label || it.label, error: d.error || undefined, affected: d.affected, message: d.message, noticeId: d.noticeId || undefined, durationMs: d.durationMs, truncated: d.truncated, hasRows: d.hasRows, docs: d.docs ?? undefined, editable: !!d.editable, table: d.table ?? undefined, resultId: d.resultId || undefined, cursor: d.cursor || undefined }
           show(true)
         } else if (ev === 'end') txState(d)
       }, signal)
@@ -411,8 +418,8 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       setVars({ names: r.params, body: { text: t } })
     } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
-  // Load more asks for the next page of a plain SELECT (POST .../exec/page); anything else falls back to re-running the statement with a doubled limit.
-  // shortcut: a page is a subquery that runs again (no server cursor), so a slow query is slow once per page.
+  // Load more (POST .../exec/page) reads on in the result's open cursor. Without one the server fetches a page of a plain SELECT, or runs the
+  // statement again with a larger limit and answers the whole result (replace).
   const loadingMore = useRef(false)
   const loadMore = async () => {
     if (!cur?.truncated) return notify('Nothing more to load')
@@ -422,16 +429,14 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     if (cur.resultId) setPends((m) => { const { [cur.resultId!]: _g, ...rest } = m; return rest })
     try {
       const size = cur.pageSize ?? cur.cells.length
-      const p = await api<{ supported: boolean; reason?: string; result?: ExecItem; more?: boolean }>('POST', `/sessions/${sid}/exec/page`, { text: cur.stmt, limit: size, offset: cur.cells.length, pin: pinned ? pinId : undefined })
-      if (p.supported && p.result) {
-        const add = p.result
+      const p = await api<{ supported: boolean; reason?: string; notice?: string; replace?: boolean; result?: ExecItem; more?: boolean }>('POST', `/sessions/${sid}/exec/page`, { text: cur.stmt, limit: size, offset: cur.cells.length, cursor: cur.cursor, tab: pinId, pin: pinned ? pinId : undefined })
+      if (!p.supported || !p.result) return notify(p.reason ?? 'Nothing more to load') // the engine cannot page (Cassandra, DynamoDB), or running the statement again would write
+      if (p.notice) notify(p.notice)
+      const add = normItem(p.result)
+      // the rows tell the result this answer belongs to: a new run or a closed result meanwhile must not get them
+      setResults((all) => all.map((x) => (x.cells !== cur.cells ? x : p.replace ? { ...add, label: x.label, pinned: x.pinned, pageSize: size }
         // shortcut: the server snapshot behind resultId holds the first page only, so a result that grew by Load more is no longer editable
-        return setResults((all) => all.map((x, i) => (i === active ? { ...x, editable: false, cells: [...x.cells, ...(add.cells ?? [])], truncated: !!p.more, pageSize: size, durationMs: x.durationMs + add.durationMs } : x)))
-      }
-      if (p.reason) return notify(p.reason) // the engine cannot page (Cassandra, DynamoDB): say so instead of re-running with a doubled limit
-      const r = await api<{ results: ExecItem[] }>('POST', `/sessions/${sid}/exec`, { text: cur.stmt, limit: cur.cells.length * 2, vars: {}, pin: pinned ? pinId : undefined })
-      if (r.results[0]?.error) return notify(r.results[0].error)
-      setResults((all) => all.map((x, i) => (i === active ? { ...normItem(r.results[0]), pinned: x.pinned } : x)))
+        : { ...x, editable: false, cells: [...x.cells, ...add.cells], truncated: !!p.more, cursor: add.cursor, pageSize: size, durationMs: x.durationMs + add.durationMs })))
     } catch (e) { notify(e instanceof ApiError && e.status === 409 ? 'This statement needs confirmation, so it cannot be re-run to load more' : e instanceof Error ? e.message : String(e)) } finally { loadingMore.current = false }
   }
   const copyRows = (f: CopyFormat) => {
@@ -642,7 +647,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   // after a commit the statement runs again for the fresh rows (and a fresh resultId); the other result tabs stay
   const refresh = async (idx: number, item: ExecItem) => {
     try {
-      const r = await api<{ results: ExecItem[] }>('POST', `/sessions/${sid}/exec`, { text: item.stmt, limit: Math.max(item.cells.length, 1), vars: {}, pin: pinned ? pinId : undefined })
+      const r = await api<{ results: ExecItem[] }>('POST', `/sessions/${sid}/exec`, { text: item.stmt, limit: Math.max(item.cells.length, 1), vars: {}, tab: pinId, pin: pinned ? pinId : undefined })
       if (r.results[0] && !r.results[0].error) setResults((all) => all.map((x, i) => (i === idx ? { ...normItem(r.results[0]), pinned: x.pinned } : x)))
       else notify(r.results[0]?.error ?? 'Could not reload the result')
     } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
