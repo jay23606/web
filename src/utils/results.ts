@@ -10,3 +10,20 @@ export function stmtAt(ranges: [number, number][], offset: number): [number, num
   }
   return prev ?? ranges[0] ?? null
 }
+
+const NUMBER = /^\s*([-+]?)(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*$/i
+// compareValues orders cell values: NULL first, two numbers by value (exactly: 9007199254740993 comes after ...992), anything else as text.
+export function compareValues(x: string | null, y: string | null): number {
+  if (x === y) return 0
+  if (x === null) return -1
+  if (y === null) return 1
+  const a = NUMBER.exec(x), b = NUMBER.exec(y)
+  if (!a || !b) return x.localeCompare(y, undefined, { numeric: true })
+  const d = Number(x) - Number(y)
+  if (d || a[3] || b[3]) return d || 0 // an exponent: the double is what there is to compare
+  // equal as doubles: compare the digits, both sides at the same scale
+  const [ai, af = ''] = a[2].split('.'), [bi, bf = ''] = b[2].split('.'), scale = Math.max(af.length, bf.length)
+  const n = (sign: string, i: string, f: string) => BigInt(i + f.padEnd(scale, '0')) * (sign === '-' ? -1n : 1n)
+  const p = n(a[1], ai, af), q = n(b[1], bi, bf)
+  return p < q ? -1 : p > q ? 1 : 0
+}
