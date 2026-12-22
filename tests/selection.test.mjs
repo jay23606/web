@@ -1,7 +1,7 @@
 // Run: node --test tests/m15_copy.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cellsAs, columnText, rectOf, rectSize } from '../src/utils/selection.ts'
+import { cellsAs, columnIds, columnText, rectOf, rectSize } from '../src/utils/selection.ts'
 
 const cols = [{ name: 'id', type: 'int' }, { name: 'name', type: 'text' }, { name: 'note', type: 'text' }]
 const data = [['1', 'a,b', null], ['2', 'c|d', 'x']]
@@ -34,4 +34,10 @@ test('rectOf and columnText', () => {
   assert.deepEqual(rectOf(null, 3, 2), { r0: 3, r1: 3, c0: 2, c1: 2 })
   assert.equal(rectSize(all), 6)
   assert.equal(columnText(2, 2, cell), 'NULL\nx')
+})
+
+test('#86: columnIds tells columns of one name apart and never takes a name that is there', () => {
+  assert.deepEqual(columnIds(['id', 'name']), ['id', 'name'])
+  assert.deepEqual(columnIds(['id', 'id', 'id']), ['id', 'id (2)', 'id (3)'])
+  assert.deepEqual(columnIds(['id', 'id', 'id (2)', '', '']), ['id', 'id (3)', 'id (2)', '', ' (2)'])
 })
