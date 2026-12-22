@@ -7,6 +7,7 @@ import { CopyAsDialog } from '../query/CopyAsDialog'
 import { formatRows, copyText, type CopyFormat } from '../../utils/copy'
 import { filterMenu, whyNot, type MenuItem } from '../../utils/menus'
 import { TabMenu } from '../shell/TabMenu'
+import { Triggers } from './Triggers'
 
 // Handle the owner uses to answer the Structure-context keys (add_row, delete_rows, set_value) for whichever row has the focus.
 export type StructureCtl = { current: { add: () => void; del: () => void; toggle: () => void } | null }
@@ -19,6 +20,7 @@ type Props = {
   nonce?: number // changes after a plan was applied, so the draft reloads from the server
   ctl?: StructureCtl
   onDirty?: (d: boolean) => void
+  onSql?: (sql: string) => void // opens a script in a query tab
 }
 
 const IN = 'w-full min-w-[13ch] bg-canvas px-1 py-0.5 text-[12px] font-mono'
@@ -28,7 +30,7 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 // StructureEditor is the TUI's structure view on the web: columns, indexes and foreign keys are edited in place as a draft,
 // and the draft is posted as an old / new TableDef to /structure/plan; the plan then goes through the usual preview / safe-mode / apply dialog.
-export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], total, section, selected, onSelect, creating, nonce = 0, ctl, onDirty }: Props) {
+export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], total, section, selected, onSelect, creating, nonce = 0, ctl, onDirty, onSql }: Props) {
   const idxQ = useQuery({ queryKey: ['obj', sid, 'indexes', obj, nonce], queryFn: () => api<any[]>('GET', `/sessions/${sid}/object/indexes?${new URLSearchParams({ schema: obj.Schema, name: obj.Name, kind: obj.Kind })}`), enabled: !creating && caps.Indexes, gcTime: 0 })
   const fkQ = useQuery({ queryKey: ['obj', sid, 'fks', obj, nonce], queryFn: () => api<any[]>('GET', `/sessions/${sid}/object/fks?${new URLSearchParams({ schema: obj.Schema, name: obj.Name, kind: obj.Kind })}`), enabled: !creating && caps.ForeignKeys, gcTime: 0 })
   const trgQ = useQuery({ queryKey: ['obj', sid, 'triggers', obj, nonce], queryFn: () => api<any[]>('GET', `/sessions/${sid}/object/triggers?${new URLSearchParams({ schema: obj.Schema, name: obj.Name, kind: obj.Kind })}`), enabled: !creating && caps.Triggers, gcTime: 0 })
@@ -196,7 +198,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
       </>}
       {copyAs && <CopyAsDialog onPick={copyRows} onClose={() => setCopyAs(false)} />}
       {menu && <TabMenu x={menu.x} y={menu.y} label="Structure" onClose={() => setMenu(null)} items={items.map((it: MenuItem): [string, () => void, string?] => [it.label, () => act(it.action), whyNot(it)])} />}
-      {!creating && caps.Triggers && <><h4 id="sec-triggers">Triggers</h4>{trgQ.data && trgQ.data.length === 0 ? <p className="m-0 mb-2 text-ink-2 text-[12.5px]">This table has no triggers.</p> : <table><tbody>{(trgQ.data ?? []).map((t) => <tr key={t.Name}><td>{t.Name}</td><td>{t.Timing} {t.Event}</td></tr>)}</tbody></table>}</>}
+      {!creating && caps.Triggers && <Triggers sid={sid} obj={obj} list={trgQ.data} notify={notify} onSql={onSql} />}
     </div>
   )
 }

@@ -703,7 +703,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
             return (
               <div key={t.id} className={`min-h-0 min-w-0 flex flex-col row-start-2 ${t.pane ? 'col-start-2 border-l border-rule max-[760px]:col-start-1 max-[760px]:row-start-4' : 'col-start-1'}`} hidden={!shownHere} onMouseDownCapture={() => setFocus(t.pane)}
                 onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => dropFile(t, e)}>
-                {t.kind === 'table' ? <DataTab sid={sid} info={i} meta={meta.data!} obj={t.obj} initFilters={t.filters} initView={t.view} notify={notify} active={live} onFollow={openHit} onDirty={(d) => markDirty(t.id, d)} onFilters={(f) => { liveFilters.current[t.id] = f }} />
+                {t.kind === 'table' ? <DataTab sid={sid} info={i} meta={meta.data!} obj={t.obj} initFilters={t.filters} initView={t.view} notify={notify} active={live} onFollow={openHit} onDirty={(d) => markDirty(t.id, d)} onFilters={(f) => { liveFilters.current[t.id] = f }} onSql={newQuery} />
                   : t.kind === 'query' ? <QueryTab sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/tab${t.n}`} initial={t.text} autorun={t.autorun} notify={notify} shown={live} onCancel={afterCancel} onText={(x) => { texts.current[t.id] = x; schedule() }} onDirty={(d) => markDirty(t.id, d)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)}
                     onSaved={(name) => setTabs((l) => l.map((x) => (x.id === t.id ? { ...x, name: name.split('/').pop() } : x)))} />
                   : t.kind === 'diagram' ? <DiagramTab sid={sid} info={i} focus={t.focus} onStructure={(r) => openObj(r, true, 'structure')} onPlan={setPlan} />

@@ -163,9 +163,9 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
     setMenu(null)
     try { await copyText((await api<{ text: string }>('GET', `/sessions/${sid}/object/script` + qs({ schema: o.Schema, name: o.Name, kind: o.Kind, script: kind }))).text); notify(`Copied the ${kind === 'select100' ? 'SELECT' : kind.toUpperCase()} script`) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
-  const ddl = async (o: ObjRef) => {
+  const ddl = async (o: ObjRef, what: 'ddl' | 'definition' = 'ddl') => { // definition: a script that replaces the object when it runs
     setMenu(null)
-    try { onQueryText((await api<{ text: string }>('GET', `/sessions/${sid}/object/ddl` + qs({ schema: o.Schema, name: o.Name, kind: o.Kind }))).text) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
+    try { onQueryText((await api<{ text: string }>('GET', `/sessions/${sid}/object/${what}` + qs({ schema: o.Schema, name: o.Name, kind: o.Kind }))).text) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
 
   const copyName = (o: ObjRef) => copyText(o.Schema ? `${o.Schema}.${o.Name}` : o.Name).then(() => notify('Copied the name'), (e) => notify(String(e)))
@@ -182,7 +182,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
       case 'new_table': return askNewTable()
       case 'show_structure': return fireOpen(o, { view: 'structure' })
       case 'show_ddl': if (['table', 'view', 'matview'].includes(o.Kind)) return fireOpen(o, { view: 'ddl' }); return ddl(o) // tables and views show it in their own DDL view; the rest have no tab, so it opens in an editor
-      case 'edit_definition': return ddl(o)
+      case 'edit_definition': return ddl(o, 'definition')
       case 'triggers': fireOpen(o, {}); return void setTimeout(() => window.dispatchEvent(new CustomEvent('manydb:action', { detail: { action: 'triggers' }, cancelable: true })), 400)
       case 'copy_name': return copyName(o)
       case 'script_create': return script(o, 'create')
