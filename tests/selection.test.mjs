@@ -43,6 +43,12 @@ test('#86: columnIds tells columns of one name apart and never takes a name that
   assert.deepEqual(columnIds(['id', 'id', 'id (2)', '', '']), ['id', 'id (3)', 'id (2)', '', ' (2)'])
 })
 
+test('INSERT escapes a backslash where the engine reads one as an escape', () => {
+  const one = [{ name: 'note', type: 'text' }], v = () => "a\\'b", r = { r0: 0, r1: 0, c0: 0, c1: 0 }
+  assert.ok(cellsAs('INSERT Statement', r, one, v, csv, 'influxql', 't').includes("'a\\\\''b'"))
+  assert.ok(cellsAs('INSERT Statement', r, one, v, csv, 'athena', 't').includes("'a\\''b'"))
+})
+
 test('a formula is defused on copy, numbers stay numbers, and a paste gives the copied value back', () => {
   const vals = ['=1+1', '+x', '-id', '@SUM(A1)', '\tx', '\rx', "'=1", "''+x", "'-5", "'abc", 'it is', '', '-42', '+1.5', '-1e3', '-.5', '-Inf', '1-2']
   const want = ["'=1+1", "'+x", "'-id", "'@SUM(A1)", "'\tx", "'\rx", "''=1", "'''+x", "''-5", "'abc", 'it is', '', '-42', '+1.5', '-1e3', '-.5', '-Inf', '1-2']

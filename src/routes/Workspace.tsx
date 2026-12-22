@@ -39,7 +39,7 @@ import { SearchDialog } from '../components/tools/SearchDialog'
 import { AssistantTab } from '../components/assistant/AssistantTab'
 import { DiagramTab } from '../components/diagram/DiagramTab'
 import { MetricsTab } from '../components/boards/MetricsTab'
-import { Logo } from '../components/shell/Logo'
+import { Logo, cannot } from '../components/shell/Logo'
 import { Select } from '../components/shell/Select'
 import { Layer, MENU, at as place, menuKeys } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
@@ -626,9 +626,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       case 'new_session': setAskDb(sid); return setSwitcher(true)
       case 'search_in_database': return setTool('search')
       case 'process_list': return inflightCount() > 0 ? cancelQueries() : setTool('procs') // the same key: cancel while something runs, the process list otherwise
-      case 'schema_diff': return setTool('schemadiff')
+      case 'schema_diff': return i.caps.NoDesign ? notify(cannot(i.driver, 'change tables')) : setTool('schemadiff')
       case 'data_diff': return setTool('datadiff')
-      case 'fake_rows': { const t = tabs.find((x) => x.id === active); return t?.kind === 'table' ? setFake(t.obj) : notify('Open a table first: fake data fills the table of the current tab') }
+      case 'fake_rows': { if (i.caps.NoEdit) return notify(cannot(i.driver, 'add rows')); const t = tabs.find((x) => x.id === active); return t?.kind === 'table' ? setFake(t.obj) : notify('Open a table first: fake data fills the table of the current tab') }
       case 'mcp_log': return setTool('mcp')
       case 'schedules': return setTool('schedules')
       case 'audit_log': return setTool('audit')
