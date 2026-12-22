@@ -151,8 +151,8 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     if (d.autoPinned && !pinnedRef.current) notify('This tab now keeps one connection until COMMIT or ROLLBACK')
     setPinned(!!d.pinned); setInTx(!!d.inTx)
   }
-  // the server rolled the tab's open transaction back (idle for 10 minutes) and refused this request: its error says so and carries the tab's state
-  const txLost = (e: unknown) => { if (e instanceof ApiError && e.body?.transactionLost) txState(e.body) }
+  // an error that may have ended the tab's open transaction (rolled back after 10 idle minutes, or by a save that failed) carries the tab's state
+  const txLost = (e: unknown) => { if (e instanceof ApiError && e.body) txState(e.body) }
   useEffect(() => {
     const gone = () => { if (pinnedRef.current) beacon(`/sessions/${sid}/pin/${pinId}`) } // the server also sweeps pins idle for 10 minutes
     window.addEventListener('pagehide', gone)
@@ -667,7 +667,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const discard = () => dropPend(rid)
   const makePlan = async (): Promise<Plan | null> => {
     sent.current = P
-    try { return await api<Plan>('POST', `/sessions/${sid}/plan`, planBody(rid, curCols, cur!.cells, P)) } catch (e) { notify(e instanceof Error ? e.message : String(e)); return null }
+    try { return await api<Plan>('POST', `/sessions/${sid}/plan`, planBody(rid, curCols, cur!.cells, P)) } catch (e) { txLost(e); notify(e instanceof Error ? e.message : String(e)); return null }
   }
   // after a commit the statement runs again for the fresh rows (and a fresh resultId); the other result tabs stay
   const refresh = async (idx: number, item: ExecItem, added: number) => {
@@ -706,7 +706,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     try {
       const p = await makePlan(); if (!p) return
       if (p.gate.confirm || p.gate.password) return setPlan(p)
-      try { await api('POST', `/sessions/${sid}/apply`, { planId: p.planId, confirmed: true }); applied() } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
+      try { await api('POST', `/sessions/${sid}/apply`, { planId: p.planId, confirmed: true }); applied() } catch (e) { txLost(e); notify(e instanceof Error ? e.message : String(e)) }
     } finally { busy.current = false }
   }
   // find / replace over the result's rows; replace edits through the pending changes, so it is offered only when the result is editable
@@ -861,7 +861,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       {explain && <ExplainDialog sid={sid} body={explain} onSql={onSql} notify={notify} onClose={() => setExplain(null)} />}
       {dlg === 'export' && cur && <ExportDialog sid={sid} notify={notify} onClose={() => setDlg('')} source={{ mode: 'query', text: cur.stmt, columns: [], limit, resultId: cur.resultId, loaded: cur.cells.length }} />}
       {dlg === 'setvalue' && cur?.table && live.length > 0 && <SetValueDialog sid={sid} schema={cur.table.schema} col={cur.columns[Math.min(colRef.current, ids.length - 1)].name} dialect={info.caps.Dialect} onClose={() => setDlg('')} onPick={(v) => { const c = cur.columns[Math.min(colRef.current, ids.length - 1)].name; setDlg(''); change((p) => live.reduce((q, r) => setEdit(q, r.key, c, v), p)) }} />}
-      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={applied} />}
+      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={applied} onFailed={txLost} />}
       {dlg === 'copyas' && <CopyAsDialog onClose={() => setDlg('')} onPick={(f) => { setDlg(''); copyRows(f) }} />}
       {dlg === 'cellsas' && <CopyAsDialog onClose={() => setDlg('')} onPick={(f) => { setDlg(''); copyCellsAs(f) }} />}
       {dlg === 'sort' && cur && <SortDialog columns={ids} sort={rsort} onClose={() => setDlg('')} onApply={(v) => { setDlg(''); setRsort(v) }} />}
