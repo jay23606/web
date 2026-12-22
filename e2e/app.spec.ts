@@ -126,6 +126,21 @@ test.describe('browsing', () => {
     await expect(page.getByRole('treeitem')).toHaveCount(0)
   })
 
+  test('Enter in a filter applies it and keeps the focus in the bar', async ({ page }) => {
+    await connect(page, 'frozen')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' })
+    await grid.getByRole('gridcell', { name: 'Ann', exact: true }).waitFor()
+    if (!(await page.getByRole('group', { name: 'Filters' }).count())) await page.getByRole('button', { name: /^Filter/ }).first().click()
+    const value = page.getByRole('textbox', { name: 'Filter value' })
+    await value.fill('Ann')
+    await page.keyboard.press('Enter')
+    await expect(grid.getByRole('row').filter({ hasText: 'Bob' })).toHaveCount(0)
+    await expect(value).toBeFocused()
+    await page.getByRole('button', { name: 'Clear all', exact: true }).click()
+    await expect(value).toHaveValue('')
+  })
+
   test('a masked connection hides the column everywhere it is read', async ({ page }) => {
     await connect(page, 'masked')
     await item(page, 'customers').click()
@@ -135,7 +150,7 @@ test.describe('browsing', () => {
     await expect(page.getByText('ann@x.io')).toHaveCount(0)
     await runSQL(page, 'select email as e, email from customers where id = 1')
     const res = page.getByRole('grid', { name: 'Query result' })
-    await expect(res.getByRole('gridcell', { name: '••••••' })).toHaveCount(1) // the column named email; an alias is not a mask target
+    await expect(res.getByRole('gridcell', { name: '••••••' })).toHaveCount(2) // under an alias as well
     await expect(res.getByRole('gridcell')).toHaveCount(2)
   })
 })
@@ -245,6 +260,70 @@ test('two result columns of one name: opening a cell and sorting use the column 
   await expect(cell(0, 0)).toHaveText('3')
   await cell(0, 1).dblclick()
   await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Value of id' })).toHaveValue('1')
+})
+
+test.describe('query builder', () => {
+  test('a table and the one its key points at become a grouped query that runs and opens in the editor, by keyboard', async ({ page }) => {
+    await connect(page, 'shop')
+    await item(page, 'orders').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Build a query…' }).click()
+    const sql = page.getByRole('region', { name: 'SQL', exact: true })
+    await expect(sql).toContainText('FROM "orders"')
+
+    await page.getByRole('button', { name: 'Add a table' }).focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.insertText('customers')
+    await expect(page.getByRole('option', { name: 'customers' })).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(sql).toContainText('INNER JOIN "customers" ON "customers"."id" = "orders"."customer_id"')
+    await expect(page.getByRole('button', { name: 'Join customers on' })).toHaveText('id = orders.customer_id')
+
+    await page.getByRole('group', { name: 'Columns of customers' }).getByLabel('name').focus()
+    await page.keyboard.press('Space')
+    await page.getByRole('button', { name: 'Add a function' }).click()
+    await expect(sql).toContainText('GROUP BY "customers"."name"')
+    await page.getByRole('button', { name: 'Add a filter' }).click()
+    await expect(page.getByRole('button', { name: 'Filter: function' })).toBeFocused()
+    await page.getByRole('button', { name: 'Filter: column' }).click()
+    await page.getByRole('menuitemradio', { name: 'orders.total' }).click()
+    await page.getByRole('button', { name: 'Operator' }).click()
+    await page.getByRole('menuitemradio', { name: '>', exact: true }).click()
+    await page.getByLabel('Filter value').fill('6')
+    await expect(sql).toContainText('WHERE "orders"."total" > 6')
+
+    await page.getByRole('toolbar', { name: 'Query toolbar' }).last().getByRole('button', { name: 'Run', exact: true }).click()
+    const res = page.getByRole('grid', { name: 'Query result' })
+    await expect(res.getByRole('gridcell', { name: 'Ann' })).toBeVisible()
+    await expect(res.getByRole('row')).toHaveCount(1)
+    await expect(res.getByRole('gridcell', { name: '2', exact: true })).toBeVisible() // Ann's two orders above 6
+    await page.getByRole('button', { name: 'Open in editor' }).click()
+    await expect(page.locator('.cm-content:visible').last()).toContainText('GROUP BY "customers"."name"')
+
+    await page.reload()
+    await page.getByRole('tab', { name: /Query builder/ }).click()
+    await expect(page.getByLabel('Filter value')).toHaveValue('6')
+  })
+
+  test('a table without a key warns about the cross join, and masks follow the alias', async ({ page }) => {
+    await connect(page, 'masked')
+    await anything(page, 'Query builder')
+    const sql = page.getByRole('region', { name: 'SQL', exact: true })
+    for (const name of ['customers', 'big_orders']) {
+      await page.getByRole('button', { name: 'Add a table' }).click()
+      await page.keyboard.insertText(name)
+      await page.getByRole('option', { name }).first().click()
+      await expect(page.getByRole('group', { name: `Table ${name}` })).toBeVisible()
+    }
+    await expect(sql).toContainText('a cross join')
+    await page.getByRole('button', { name: 'Remove big_orders from the query' }).click()
+    await expect(sql).not.toContainText('a cross join')
+    await page.getByRole('group', { name: 'Columns of customers' }).getByLabel('email').check()
+    await page.getByLabel('Column 1: alias').fill('contact')
+    await expect(sql).toContainText('AS "contact"')
+    await page.getByRole('toolbar', { name: 'Query toolbar' }).last().getByRole('button', { name: 'Run', exact: true }).click()
+    await expect(page.getByRole('grid', { name: 'Query result' }).getByRole('gridcell', { name: '••••••' })).toHaveCount(3)
+    await expect(page.getByText('ann@x.io')).toHaveCount(0)
+  })
 })
 
 test.describe('editing', () => {
@@ -438,6 +517,24 @@ test.describe('editing', () => {
     await runSQL(page, 'delete from customers where id = 50')
   })
 
+  test('Enter in the password box of a preview sends it, with an error kept in lines', async ({ page }) => {
+    await connect(page, 'locked')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' })
+    await grid.getByRole('gridcell', { name: 'Ann', exact: true }).dblclick()
+    await page.getByRole('textbox', { name: 'Value of name' }).fill('Anna')
+    await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
+    // the plan's answer is changed to ask for a password, and apply is answered here: nothing is written
+    await page.route('**/plan', async (r) => { const a = await r.fetch(), b = await a.json(); await r.fulfill({ response: a, json: { ...b, gate: { ...b.gate, password: true } } }) })
+    await page.route('**/apply', (r) => r.fulfill({ status: 409, json: { error: 'wrong password' } }))
+    await page.getByRole('region', { name: 'Staged changes' }).getByRole('button', { name: 'Preview SQL' }).click()
+    const sent = page.waitForRequest('**/apply')
+    await page.getByLabel('Database password').fill('pw')
+    await page.keyboard.press('Enter')
+    expect((await sent).postDataJSON()).toMatchObject({ confirmed: true, password: 'pw' })
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText('wrong password')
+  })
+
   test('sending a change asks first in alert mode, then writes it', async ({ page }) => {
     await connect(page, 'locked')
     await runSQL(page, "update customers set city = 'Rome' where id = 4") // an earlier run of this test may have changed it
@@ -600,6 +697,17 @@ test.describe('keyboard', () => {
     await expect(page.getByRole('textbox', { name: 'Find', exact: true })).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(grid).toBeFocused()
+  })
+
+  test('Enter on Pin in the sidebar pins the table and does not open it', async ({ page }) => {
+    await connect(page, 'frozen')
+    await item(page, 'orders').focus()
+    await page.keyboard.press('ArrowUp') // the arrows walk the rows; the row in focus shows its buttons
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Pin customers' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('button', { name: 'Unpin customers' }).first()).toBeAttached()
+    await expect(page.getByRole('grid', { name: 'Table data' })).toHaveCount(0)
   })
 
   test('prefix e opens a new SQL editor', async ({ page }) => {

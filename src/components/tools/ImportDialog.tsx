@@ -94,7 +94,7 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
 
   return (
     <Dialog title={`Import into ${ref.Name}`} onClose={() => !running && onClose()}>
-      <div className={ROW}><input type="file" aria-label="File" accept=".csv,.tsv,.json,.sql,text/*" onChange={(e) => pick(e.target.files?.[0])} /></div>
+      <div className={ROW}><input type="file" aria-label="File" accept=".csv,.tsv,.json,.sql,.parquet,.pq,text/*" onChange={(e) => pick(e.target.files?.[0])} /></div>
       {file && <>
         <div className={ROW}>
           <Select aria-label="Source" value={source} onChange={setSource} options={[{ value: 'csv', label: 'CSV' }, { value: 'json', label: 'JSON' }, { value: 'sql', label: 'SQL dump' }, { value: 'parquet', label: 'Parquet' }]} />
@@ -127,8 +127,8 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
           </div>
         </>}
       </>}
-      {gate && <GateFields gate={gate} label="Safe mode" password={password} setPassword={setPassword} />}
-      {job && <div className="mt-3 text-[12.5px]" role="status">{job.done ? (job.error ? '' : 'Done. ') : 'Importing. '}{job.rows} rows in {job.batches} batches.</div>}
+      {gate && <GateFields gate={gate} label="Safe mode" password={password} setPassword={setPassword} onEnter={() => { if (!running) start(true) }} />}
+      {job && <div className="mt-3 text-[12.5px]" role="status">{job.done ? (job.error ? '' : 'Done. ') : 'Importing. '}{job.rows} row{job.rows === 1 ? '' : 's'} in {job.batches} batch{job.batches === 1 ? '' : 'es'}.</div>}
       {job?.error && <div role="alert" className="text-del mt-1 whitespace-pre-wrap">Stopped: {job.error}</div>}
       {err && <div role="alert" className="text-del mt-2 whitespace-pre-wrap">{err}</div>}
       <div className={ACTIONS}>

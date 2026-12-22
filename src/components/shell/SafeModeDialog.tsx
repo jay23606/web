@@ -25,8 +25,8 @@ export function SafeModeDialog({ sid, info, onClose, onDone }: { sid: string; in
       {pick === null ? (
         <div className="flex flex-col gap-0.5">
           {LEVELS.map(([v, label, d]) => (
-            <button key={v} aria-pressed={v === info.level} className={`text-left border-transparent hover:border-ink-3 flex gap-3 ${v === info.level ? 'btn-on' : ''}`} autoFocus={v === info.level} onClick={() => go(v)}>
-              <span className="w-4">{v === info.level ? '•' : ''}</span><span className="w-32">{label}</span><span className="text-ink-2">{d}</span>
+            <button key={v} aria-pressed={v === info.level} className={`text-left border-transparent hover:border-ink-3 flex gap-3 max-[760px]:flex-wrap max-[760px]:gap-y-0 max-[760px]:whitespace-normal ${v === info.level ? 'btn-on' : ''}`} autoFocus={v === info.level} onClick={() => go(v)}>
+              <span className="w-4">{v === info.level ? '•' : ''}</span><span className="w-32">{label}</span><span className="text-ink-2 max-[760px]:basis-full max-[760px]:pl-7">{d}</span>
             </button>
           ))}
         </div>

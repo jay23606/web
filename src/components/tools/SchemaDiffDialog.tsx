@@ -41,12 +41,12 @@ export function SchemaDiffDialog({ sid, info, onPlan, onClose, notify }: { sid: 
       <p className="text-ink-2 mt-0">Plans the statements that make the first schema look like the second: tables, columns, indexes and foreign keys. You see them before anything is sent or saved.</p>
       {(q.error || targets.error) && <div className="text-del">{msg(q.error ?? targets.error)}</div>}
       {!hasSchemas && targets.data && !others.length && <div className="text-ink-2">{info.driver} has no schemas to compare. Save another {info.driver} connection to compare the two databases.</div>}
-      {hasSchemas && <div className={ROW}><label className="w-28 text-ink-2">Change schema</label><Select aria-label="From schema" value={from} onChange={setFrom} options={schemas} /></div>}
+      {hasSchemas && <div className={ROW}><label className="w-28 text-ink-2">Change schema</label><Select placeholder="Pick a schema" aria-label="From schema" value={from} onChange={setFrom} options={schemas} /></div>}
       {!hasSchemas && <div className={ROW}><span className="w-28 text-ink-2">Change</span><span>{info.database} (this connection)</span></div>}
       {(others.length > 0 || !hasSchemas) && <div className={ROW}><label className="w-28 text-ink-2">to look like</label><Select aria-label="In connection" value={conn} onChange={(v) => { setConn(v); setTo('') }}
         options={[{ value: here, label: hasSchemas ? 'This connection' : 'Pick a connection' }, ...others.map((n) => ({ value: n, label: n }))]} /></div>}
       {hasSchemas && <div className={ROW}><label className="w-28 text-ink-2">{others.length ? 'schema' : 'to look like'}</label>
-        {conn === here ? <Select aria-label="To schema" value={to} onChange={setTo} options={schemas.filter((s) => s !== from)} />
+        {conn === here ? <Select placeholder="Pick a schema" aria-label="To schema" value={to} onChange={setTo} options={schemas.filter((s) => s !== from)} />
           : <input aria-label="To schema" className="flex-1 min-w-0" placeholder="empty: the schema that connection opens in" value={to} onChange={(e) => setTo(e.target.value)} />}</div>}
       <label className="flex items-start gap-1.5 text-[12.5px] my-2"><input type="checkbox" className="mt-0.5" checked={drops} onChange={(e) => setDrops(e.target.checked)} /><span>Migration files also drop the tables that only the first schema has
         <span className="block text-ink-2">Off, the files leave those tables alone. Plan changes always includes the drops.</span></span></label>
