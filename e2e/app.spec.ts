@@ -265,7 +265,8 @@ test.describe('query builder', () => {
     await page.getByRole('toolbar', { name: 'Query toolbar' }).last().getByRole('button', { name: 'Run', exact: true }).click()
     const res = page.getByRole('grid', { name: 'Query result' })
     await expect(res.getByRole('gridcell', { name: 'Ann' })).toBeVisible()
-    await expect(res.getByRole('row')).toHaveCount(2)
+    await expect(res.getByRole('row')).toHaveCount(1)
+    await expect(res.getByRole('gridcell', { name: '2', exact: true })).toBeVisible() // Ann's two orders above 6
     await page.getByRole('button', { name: 'Open in editor' }).click()
     await expect(page.locator('.cm-content:visible').last()).toContainText('GROUP BY "customers"."name"')
 

@@ -191,7 +191,7 @@ export function BuilderTab({ sid, info, meta, tabKey, first, initial, onQuery, s
   )
   const sqlPane = (
     <section aria-label="SQL" className="flex flex-col min-h-0 min-w-0 max-h-[45%] @min-[860px]:max-h-none @min-[860px]:w-[42%] flex-none border-t @min-[860px]:border-t-0 @min-[860px]:border-l border-rule bg-canvas">
-      <div className="flex-1 min-h-0 overflow-auto text-[12.5px]">
+      <div className="flex-1 min-h-0 overflow-auto text-[12.5px] [&_.cm-line]:px-3!">
         {out?.sql ? <CodeMirror value={out.sql} theme={cmTheme} extensions={SQL_VIEW} editable={false} basicSetup={{ lineNumbers: false, foldGutter: false, highlightActiveLine: false }} />
           : <p role="status" className="m-0 px-3 py-2.5 font-sans text-[13px] text-ink-2">{out?.error ? `Not ready yet: ${out.error}.` : 'The SQL shows here as you build it.'}</p>}
         {out?.warnings.map((w) => <p key={w} role="status" className="m-0 px-3 py-1.5 font-sans text-[13px] text-edit">{w}</p>)}
