@@ -806,7 +806,8 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         <button onClick={save} disabled={!text.trim()}>Save query</button>
         </div>}
       </div>
-      {built ? <div className={showRes && (results.length > 0 || running || error) ? 'h-1/2 flex-none border-b border-rule' : 'flex-1 min-h-0'}>{built.above}</div> : <div className={`relative border-b border-rule ${second === null && pane === 0 ? '' : ''}`} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
+      {built ? <div data-ctx="editor" onKeyDown={(e) => { if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || !e.currentTarget.contains(e.target as Node)) return; e.preventDefault(); setTimeout(() => runRef.current(true)) /* after the field has taken its text */ }}
+        className={showRes && (results.length > 0 || running || error) ? 'h-1/2 flex-none border-b border-rule' : 'flex-1 min-h-0'}>{built.above}</div> : <div className={`relative border-b border-rule ${second === null && pane === 0 ? '' : ''}`} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
         {/* over the editor, not in the toolbar: a chip there pushes the buttons into a second line */}
         {blockOn && <span className="absolute right-2 top-1 z-[3] px-2 border border-rule-2 rounded-[2px] bg-panel text-[11.5px] text-ink-2 pointer-events-none" role="status">Block selection</span>}
         <CodeMirror value={text} height={second === null ? `${edH}px` : `${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={(t) => { setText(t); syncFolds() }} onCreateEditor={(v) => { views.current[0] = v; view.current = v; restoreFolds(v) }} basicSetup={setup} />

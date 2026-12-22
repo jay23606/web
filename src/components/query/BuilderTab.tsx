@@ -53,7 +53,12 @@ export function BuilderTab({ sid, info, meta, tabKey, first, initial, onQuery, s
     } catch (e) { notify(msg(e)) }
   }
   const begun = useRef(false)
-  useEffect(() => { if (first && !initial && !begun.current) { begun.current = true; void add(first) } }, [])
+  useEffect(() => {
+    if (initial || begun.current) return // a reload of the page
+    begun.current = true
+    if (first) void add(first)
+    setTimeout(() => root.current?.querySelector<HTMLElement>('[data-part=tables] [data-add]')?.focus()) // after the menu it was opened from has given the focus back
+  }, [])
 
   const cols = (alias: string) => tables.data?.columns[alias] ?? []
   const many = q.tables.length > 1
