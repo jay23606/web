@@ -37,11 +37,11 @@ const SB_OPEN = 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] hover:bg-
 type Props = {
   open?: boolean; collapsed?: boolean
   sid: string; info: SessionInfo; meta: Meta
-  onOpen: (o: ObjRef) => void; onQueryText: (t: string) => void; onPlan: (p: Plan) => void; notify: (m: string) => void; onDiagram: (o: ObjRef) => void
+  onOpen: (o: ObjRef) => void; onQueryText: (t: string) => void; onPlan: (p: Plan) => void; notify: (m: string) => void; onDiagram: (o: ObjRef) => void; onBuild: (o: ObjRef) => void
   current?: ObjRef // the table the focused tab shows: its row is marked as open
 }
 
-export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText, onPlan, notify, onDiagram, current }: Props) {
+export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText, onPlan, notify, onDiagram, onBuild, current }: Props) {
   const isCur = (o: ObjRef) => !!current && current.Name === o.Name && current.Schema === o.Schema && current.Kind === o.Kind
   const qc = useQueryClient()
   const sb = meta.config.sidebar
@@ -200,6 +200,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
       case 'mark': return toggleMark(o)
       case 'group_add': return setAddTo([o])
       case 'diagram': return onDiagram(o)
+      case 'query_builder': return onBuild(o)
       case 'set_color': return setColorFor(o)
       case 'new_schema': return schemaOps ? newSchema() : notify(info.caps.Schemas ? 'A schema is a database here: use New database' : `${info.driver} has no schemas`)
       case 'drop_schema': return schemaOps ? dropSchema() : notify('Only PostgreSQL schemas can be dropped here')
