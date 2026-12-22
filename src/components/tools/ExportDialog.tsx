@@ -13,7 +13,7 @@ const BINARY = new Set(['xlsx', 'parquet'])
 
 export type ExportSource =
   | { mode: 'table'; ref: ObjRef; filters: FilterSet; sort: { Column: string; Desc: boolean }[]; columns: string[]; limit: number; offset: number }
-  | { mode: 'query'; text: string; columns: string[]; limit: number }
+  | { mode: 'query'; text: string; columns: string[]; limit: number; resultId?: string; loaded: number } // loaded: the rows on screen, Load more included
 
 export function ExportDialog({ sid, source, onClose, notify }: { sid: string; source: ExportSource; onClose: () => void; notify: (m: string) => void }) {
   const meta = useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('GET', '/meta'), staleTime: Infinity }).data
@@ -44,7 +44,7 @@ export function ExportDialog({ sid, source, onClose, notify }: { sid: string; so
         header: format === 'csv' ? header : undefined,
         // shortcut: the camelCase twins are the older spelling, drop them once the server only reads the snake_case names
         null_as: format === 'csv' && nullAs !== '' ? nullAs : undefined, nullAs: format === 'csv' && nullAs !== '' ? nullAs : undefined, lineBreak: format === 'csv' && lineBreak !== '' ? lineBreak : undefined,
-        ...(source.mode === 'table' ? { ref: source.ref, filters: source.filters, sort: source.sort, limit: source.limit, offset: source.offset } : { text: source.text, limit: source.limit }),
+        ...(source.mode === 'table' ? { ref: source.ref, filters: source.filters, sort: source.sort, limit: source.limit, offset: source.offset } : { text: source.text, limit: source.limit, resultId: source.resultId, loaded: source.loaded }),
       }
       if (body.mode === 'table') {
         const { job } = await api<{ job: string }>('POST', `/sessions/${sid}/export`, { ...body, job: true })
