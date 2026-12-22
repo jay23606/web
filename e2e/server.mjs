@@ -32,7 +32,9 @@ const conn = (name, file, extra = '', boot = true) => `[[connection]]\nname = ${
 writeFileSync(join(cfg, 'connections.toml'),
   conn('shop', 'shop.db') + conn('masked', 'masked.db', 'mask = ["email"]') + conn('locked', 'locked.db', 'safe_mode = "alert2"') + conn('frozen', 'shop.db', 'read_only = true', false), { mode: 0o600 })
 writeFileSync(join(cfg, 'config.toml'), `[general]\nauto_update = false\nlog_original_values = true\n\n[security]\naudit = true\naudit_file = ${toml(join(data, 'audit.log'))}\n\n` +
-  `[[schedule]]\nname = "many customers"\nconnection = "shop"\nquery = "SELECT count(*) FROM customers"\nevery = "1h"\nalert = "> 2"\n`, { mode: 0o600 })
+  `[[schedule]]\nname = "many customers"\nconnection = "shop"\nquery = "SELECT count(*) FROM customers"\nevery = "1h"\nalert = "> 2"\n` +
+  // port 1 on this machine: nothing listens, so a delivery fails without leaving it
+  `\n[[alert_target]]\nname = "nowhere"\ntype = "webhook"\nurl = "http://127.0.0.1:1/e2e-secret"\n\n[[schedule]]\nname = "alerting"\nconnection = "shop"\nquery = "SELECT 1"\nevery = "1h"\ntargets = ["nowhere"]\n`, { mode: 0o600 })
 
 const child = spawn(bin, ['--frontend', '--listen', `127.0.0.1:${port}`], {
   stdio: 'inherit',
