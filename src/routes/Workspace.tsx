@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { show, showing, type Place } from '../utils/showing'
-import { api, ApiError, cancelInflight, clip, download, inflightCount, openWindow, signOut, postQuery, qs, recentKey, sameRef, saveBlob, switchSchema, type Connection, type FilterSet, type Meta, type ObjRef, type Plan, type SessionInfo } from '../utils/api'
+import { api, ApiError, cancelInflight, clip, download, encPath, inflightCount, openWindow, signOut, postQuery, qs, RAN, recentKey, sameRef, saveBlob, switchSchema, type Connection, type FilterSet, type Meta, type ObjRef, type Plan, type SavedRef, type SessionInfo } from '../utils/api'
 import { DataTab } from '../components/grid/DataTab'
 import { Dialog, PlanDialog, ask, askMatch, confirm, openSession } from '../components/shell/Dialogs'
 import { DataDiffDialog } from '../components/tools/DataDiffDialog'
@@ -70,7 +70,7 @@ export const SUPPORTED = new Set(['help', 'new_query_tab', 'new_tab', 'close_tab
 // plugin shortcuts are bindings named plugin:<plugin name> (config.KeymapWith); the web runs them through POST /plugins/run
 const supported = (a: string) => SUPPORTED.has(a) || a.startsWith('plugin:')
 
-type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl' } | { kind: 'query'; n: number; text: string; autorun?: boolean } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' | 'assistant' }
+type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl' } | { kind: 'query'; n: number; text: string; autorun?: boolean; saved?: SavedRef } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' | 'assistant' }
 type Tab = Body & { id: number; pane: number; name?: string } // pane 0 = left group, 1 = right group; name is a rename
 const PAGES = { diagram: 'Diagram', metrics: 'Metrics', assistant: 'Assistant' }
 const tabText = (t: Tab): string => (t.name ? t.name : t.kind === 'table' ? t.obj.Name : t.kind === 'query' ? `Query ${t.n}` : String(PAGES[t.kind])) // tabLabel as plain text, for accessible names
@@ -102,7 +102,6 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const [switcher, setSwitcher] = useState(false)
   const [dbMenu, setDbMenu] = useState(false)
   const swBtn = useRef<HTMLButtonElement>(null), dbBtn = useRef<HTMLButtonElement>(null) // the menus hang under these
-  const savedPaths = useRef<Record<number, string>>({}) // query tab id -> the saved query it was opened from (a hook: it must sit above the early returns below)
   const [consoleOn, setConsoleOn] = useState(false)
   const [safeDlg, setSafeDlg] = useState(false)
   const [palette, setPalette] = useState(false)
@@ -331,7 +330,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     qc.invalidateQueries({ queryKey: ['objects', sid] })
   }
   const openHit = (o: ObjRef, filters: FilterSet) => { addTab({ kind: 'table', obj: o, filters }) }
-  const newQuery = (text = '', autorun = false, path?: string) => { const id = addTab({ kind: 'query', n: ++queries.current, text, autorun }); texts.current[id] = text; if (path) savedPaths.current[id] = path }
+  const newQuery = (text = '', autorun = false, q?: SavedRef) => {
+    const id = addTab({ kind: 'query', n: ++queries.current, text, autorun, ...(q && { name: q.Name, saved: { Path: q.Path, Name: q.Name, Folder: q.Folder, Shared: q.Shared } }) }); texts.current[id] = text
+  }
   const openPage = (kind: 'diagram' | 'metrics' | 'assistant', focusOn?: ObjRef) => {
     const ex = tabs.find((t) => t.kind === kind)
     if (ex) { setFocus(ex.pane); setActive(ex.pane, ex.id); if (kind === 'diagram') setTabs((l) => l.map((x) => (x.id === ex.id ? { ...x, focus: focusOn } as Tab : x))) } else addTab(kind === 'diagram' ? { kind, focus: focusOn } : { kind })
@@ -451,8 +452,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       return target.filter ? openHit(ref, target.filter) : openObj(ref)
     }
     try {
-      const q = (await api<{ Path: string; SQL: string }[]>('GET', '/queries')).find((x) => x.Path === target.path)
-      q ? newQuery(q.SQL) : notify(`No saved query ${target.path}`)
+      const q = (await api<(SavedRef & { SQL: string })[]>('GET', '/queries')).find((x) => x.Path === target.path)
+      q ? newQuery(q.SQL, false, q) : notify(`No saved query ${target.path}`)
     } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
   // entries of the tab menu (menus.Tab), by action name
@@ -466,7 +467,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       case 'move_tab_left': return moveTab(id, -1)
       case 'move_tab_right': return moveTab(id, 1)
       case 'copy_link': { // (a plain link: the token fragment would hand the API to whoever the link is pasted to) a table or saved-query tab copies its own link, any other tab the workspace link
-        const t = tabs.find((x) => x.id === id), path = t?.kind === 'query' ? savedPaths.current[id] : undefined
+        const t = tabs.find((x) => x.id === id), path = t?.kind === 'query' ? t.saved?.Path : undefined
         const fs = t ? liveFilters.current[t.id] ?? (t.kind === 'table' ? t.filters : undefined) : undefined // the filters applied now, not the ones the tab opened with
         const rel = t?.kind === 'table' ? tableLink(sid, t.obj.Schema, t.obj.Name, fs?.Filters?.length ? fs : undefined) : path ? queryLink(sid, path) : `/s/${sid}`
         return void copyText(location.origin + rel).then(() => notify('Copied the link'), (e) => notify(String(e)))
@@ -752,7 +753,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
                 onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => dropFile(t, e)}>
                 {t.kind === 'table' ? <DataTab sid={sid} info={i} meta={meta.data!} obj={t.obj} initFilters={t.filters} initView={t.view} notify={notify} active={live} onFollow={openHit} onDirty={(d) => markDirty(t.id, d)} onFilters={(f) => { liveFilters.current[t.id] = f }} onSql={newQuery} onRenamed={(n) => renamedObj(t.obj, n)} />
                   : t.kind === 'query' ? <QueryTab onSql={newQuery} sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/tab${t.n}`} initial={t.text} autorun={t.autorun} notify={notify} shown={live} onCancel={afterCancel} onText={(x) => { texts.current[t.id] = x; schedule() }} onDirty={(d) => markDirty(t.id, d)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)}
-                    onSaved={(name) => setTabs((l) => l.map((x) => (x.id === t.id ? { ...x, name: name.split('/').pop() } : x)))} />
+                    saved={t.saved} onSaved={(q) => setTabs((l) => l.map((x) => (x.id === t.id ? { ...x, name: q?.Name ?? x.name, saved: q } as Tab : x)))} />
                   : t.kind === 'diagram' ? <DiagramTab sid={sid} info={i} focus={t.focus} onStructure={(r) => openObj(r, true, 'structure')} onPlan={setPlan} />
                   : t.kind === 'metrics' ? <MetricsTab sid={sid} info={i} shown={shownHere} others={openSessions()} notify={notify} />
                   : <AssistantTab sid={sid} notify={notify} onRun={(q) => newQuery(q, true)} />}
@@ -761,7 +762,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
           })}
         </div>
         {drawer === 'jobs' && <JobsDrawer sid={sid} jobs={jobs.jobs} items={meta.data.menus?.jobs} notify={notify} refetch={jobs.refetch} onClose={() => setDrawer('')} />}
-        {(drawer === 'history' || drawer === 'queries') && <Drawer kind={drawer} sid={sid} onPlan={setPlan} conn={i.name} menus={meta.data.menus} dir={meta.data.queriesDir ?? ''} notify={notify} onUse={(t, p) => newQuery(t, false, p)} onRun={(t) => newQuery(t, true)} onInsert={insertSql} onPublish={setPublishing} onClose={() => setDrawer('')} />}
+        {(drawer === 'history' || drawer === 'queries') && <Drawer kind={drawer} sid={sid} onPlan={setPlan} conn={i.name} menus={meta.data.menus} dir={meta.data.queriesDir ?? ''} notify={notify} onUse={(t, q) => newQuery(t, false, q)} onRun={(t) => newQuery(t, true)} onInsert={insertSql} onPublish={setPublishing} onClose={() => setDrawer('')} />}
       </div>
       {consoleOn && !zen && <ConsolePane conn={i.name} items={meta.data.menus?.console} notify={notify} onClose={() => setConsoleOn(false)} />}
       {!zen && (
@@ -846,7 +847,7 @@ const TOAST_GHOST = 'btn-ghost text-inherit! opacity-80 flex-none hover:opacity-
 const ACTIONS = 'flex justify-end gap-2 mt-[18px]'
 // the menu and close buttons of a tab that is not open show under the pointer; on a phone, where nothing hovers, their room goes to the tab's name
 const TAB_BTN = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-[760px]:hidden'
-const HIST = 'group/h px-3 py-2.5 border-b border-rule cursor-pointer hover:bg-panel'
+const HIST = 'px-3 py-2.5 border-b border-rule cursor-pointer hover:bg-panel'
 const HIST_PRE = 'm-0 mb-1 whitespace-pre-wrap [word-break:break-word] text-[11.5px] max-h-[5em] overflow-hidden'
 
 const ASK_DB = 'manydb-ask-db' // new_session: focus the database picker once the next workspace has loaded
@@ -857,13 +858,13 @@ const FEATURES: [string, string][] = [['Pin connection to this tab', 'pin_connec
 // URL operation= spellings and the filter operator they mean
 const OPEN_OPS: Record<string, string> = { eq: '=', equal: '=', equals: '=', ne: '<>', neq: '<>', '!=': '<>', gt: '>', lt: '<', gte: '>=', lte: '<=', contain: 'Contains', contains: 'Contains', like: 'LIKE', in: 'IN', isnull: 'IS NULL', isnotnull: 'IS NOT NULL', startswith: 'Has prefix', endswith: 'Has suffix' }
 
-function PaletteHost({ sid, info, dbs, bindings, onTable, onSql, onDb, onAction, onNotify, onClose }: { sid: string; info: SessionInfo; dbs: string[]; bindings: Meta['keymap']['bindings']; onTable: (o: ObjRef, newTab?: boolean) => void; onSql: (t: string) => void; onDb: (n: string) => void; onAction: (a: string) => void; onNotify: (m: string) => void; onClose: () => void }) {
+function PaletteHost({ sid, info, dbs, bindings, onTable, onSql, onDb, onAction, onNotify, onClose }: { sid: string; info: SessionInfo; dbs: string[]; bindings: Meta['keymap']['bindings']; onTable: (o: ObjRef, newTab?: boolean) => void; onSql: (t: string, autorun?: boolean, q?: SavedRef) => void; onDb: (n: string) => void; onAction: (a: string) => void; onNotify: (m: string) => void; onClose: () => void }) {
   const objs = useQuery({ queryKey: ['palette-objs', sid, info.database, info.schema], queryFn: () => api<(ObjRef & { Detail: string })[]>('GET', `/sessions/${sid}/objects` + qs({ schema: info.schema })), gcTime: 0 })
-  const saved = useQuery({ queryKey: ['palette-queries'], queryFn: () => api<{ Name: string; Folder: string; SQL: string }[]>('GET', '/queries'), gcTime: 0 })
+  const saved = useQuery({ queryKey: ['palette-queries'], queryFn: () => api<(SavedRef & { SQL: string })[]>('GET', '/queries'), gcTime: 0 })
   const seen = new Set<string>()
   const items: PaletteItem[] = [
     ...(objs.data ?? []).map((o) => ({ group: o.Kind, label: o.Name, detail: o.Schema, run: (nt?: boolean) => onTable(o, nt) })),
-    ...(saved.data ?? []).map((q) => ({ group: 'query', label: q.Name, detail: q.Folder, run: () => onSql(q.SQL) })),
+    ...(saved.data ?? []).map((q) => ({ group: 'query', label: q.Name, detail: q.Folder, run: () => onSql(q.SQL, false, q) })),
     ...dbs.filter((d) => d !== info.database).map((d) => ({ group: info.caps.DatabaseNoun || 'database', label: d, run: () => onDb(d) })),
     // Help-menu equivalents. The docs address is docsURL in the engine (internal/ui/open_anything.go). shortcut: the SSH log needs --ssh-log on the server, which a page cannot switch on
     { group: 'feature', label: 'Open docs', detail: 'on GitHub', run: () => { window.open('https://github.com/manydb/docs/tree/main/content/docs', '_blank', 'noopener') } },
@@ -910,12 +911,11 @@ export function Help({ km, onClose }: { km: Meta['keymap']; onClose: () => void 
 
 // Text colour that reads on the connection's colour; non-hex colours fall back to the default.
 
-const encPath = (p: string) => p.split('/').map(encodeURIComponent).join('/')
 const ITEM_BTN = 'btn-ghost text-[11px] px-1.5'
 
 // History and saved queries. Click an item to open it in a new tab; the buttons run it, copy it, insert it into the open editor,
 // save it to Queries (history) or rename / delete it. Saved queries group by folder, like the sidebar's objects.
-function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onInsert, onPublish, onClose }: { kind: 'history' | 'queries'; sid: string; conn: string; dir: string; menus?: Meta['menus']; notify: (m: string) => void; onPlan: (p: Plan) => void; onUse: (t: string, path?: string) => void; onRun: (t: string) => void; onInsert: (t: string) => void; onPublish: (p: Publishing) => void; onClose: () => void }) {
+function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onInsert, onPublish, onClose }: { kind: 'history' | 'queries'; sid: string; conn: string; dir: string; menus?: Meta['menus']; notify: (m: string) => void; onPlan: (p: Plan) => void; onUse: (t: string, q?: SavedRef) => void; onRun: (t: string) => void; onInsert: (t: string) => void; onPublish: (p: Publishing) => void; onClose: () => void }) {
   const [q, setQ] = useState('')
   const [shut, setShut] = useState<Set<string>>(new Set()) // folders folded in the saved-queries list
   const [sort, setSort] = useState<'name' | 'created' | 'modified'>('name')
@@ -924,6 +924,8 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
   const [dragQ, setDragQ] = useState<string | null>(null) // a saved query being dragged to another folder
   const hist = useQuery({ queryKey: ['history', conn, q], queryFn: () => api<{ id: string; SQL?: string; sql: string; time: string }[]>('GET', '/history' + qs({ conn, q, limit: 200 })), enabled: kind === 'history', gcTime: 0 })
   const saved = useQuery({ queryKey: ['queries'], queryFn: () => api<{ Path: string; Name: string; Folder: string; SQL: string; Shared?: boolean; Modified?: string }[]>('GET', '/queries'), enabled: kind === 'queries', gcTime: 0 })
+  const { refetch } = hist
+  useEffect(() => { if (kind !== 'history') return; const h = () => { refetch() }; window.addEventListener(RAN, h); return () => window.removeEventListener(RAN, h) }, [kind, refetch]) // the panel stays open next to the editor: show what just ran
   // by name (the server's order) or newest first inside each folder; Created is not tracked, so it uses the modified time too
   const list = [...(saved.data ?? [])].sort((a, b) => a.Folder.localeCompare(b.Folder) || (sort === 'name' ? a.Name.localeCompare(b.Name, undefined, { sensitivity: 'base' }) : (b.Modified ?? '').localeCompare(a.Modified ?? '')))
   const fail = (m: string) => (e: unknown) => notify(`${m}: ${e instanceof Error ? e.message : e}`)
@@ -969,7 +971,7 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
     if (!q) return []
     return (menus?.sidebar_query ?? []).map((it) => [it.label, () => {
       switch (it.action) {
-        case 'open': case 'open_new_tab': return onUse(q.SQL, q.Path)
+        case 'open': case 'open_new_tab': return onUse(q.SQL, q)
         case 'insert': return onInsert(q.SQL)
         case 'rename': return void renameQuery(q)
         case 'move': return void ask('Move to folder (empty for none)', q.Folder).then((f) => { if (f !== null) moveQuery(q, f.trim()) })
@@ -1011,7 +1013,7 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
         {kind === 'queries' && saved.data && list.length === 0 && <p className="m-0 px-3 py-3 font-sans text-[13px] text-ink-2">No saved queries yet. Use Save query in the editor to keep one, or Import… to add a .sql file.</p>}
         {kind === 'history' && (hist.data ?? []).map((h) => (
           <div key={h.id} className={HIST} tabIndex={0} onClick={() => onUse(h.sql)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(h.sql); else menuKey(e, { h: { id: h.id, sql: h.sql } }) } }} onContextMenu={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><pre className={HIST_PRE}>{h.sql}</pre><div className="text-ink-2 text-[11.5px]">{new Date(h.time).toLocaleString()}</div>
-            <div className="flex flex-wrap gap-0.5 mt-1 opacity-60 group-hover/h:opacity-100 group-focus-within/h:opacity-100" onClick={(e) => e.stopPropagation()}>
+            <div className="flex flex-wrap gap-0.5 mt-1" onClick={(e) => e.stopPropagation()}>
               <button className={ITEM_BTN} onClick={() => onRun(h.sql)}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label="Actions for this statement" onClick={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><Icon n="more" /></button><button className={`${ITEM_BTN} btn-danger`} onClick={() => delHistory(h.id)}>Delete</button>
             </div></div>
         ))}
@@ -1019,10 +1021,10 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
         {kind === 'queries' && list.map((s, k) => (
           <Fragment key={s.Path}>
             {s.Folder && s.Folder !== list[k - 1]?.Folder && <button className={`flex items-center gap-1.5 w-full px-3 py-1.5 text-left text-[12px] text-ink-2 border-0 border-b border-rule bg-panel ${dragQ ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} onDragOver={(e) => { if (dragQ) e.preventDefault() }} onDrop={(e) => { if (dragQ) { e.preventDefault(); moveQuery({ Path: dragQ }, s.Folder); setDragQ(null) } }} aria-expanded={!shut.has(s.Folder)} onClick={() => setShut((o) => { const n = new Set(o); n.has(s.Folder) ? n.delete(s.Folder) : n.add(s.Folder); return n })}><span aria-hidden>{shut.has(s.Folder) ? '▸' : '▾'}</span>{s.Folder}<span className="ml-auto text-ink-3">{list.filter((x) => x.Folder === s.Folder).length}</span></button>}
-            {!shut.has(s.Folder) && <div className={HIST} tabIndex={0} draggable={!s.Shared} onDragStart={() => setDragQ(s.Path)} onDragEnd={() => setDragQ(null)} onClick={() => onUse(s.SQL, s.Path)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(s.SQL, s.Path); else menuKey(e, { s }) } }} onContextMenu={(e) => openMenu(e, { s })}><strong className="flex items-center gap-1 mb-1 font-medium"><span className="flex-1 min-w-0 truncate">{s.Name}{s.Shared && <span className="ml-2 text-ink-3 text-[11px] font-normal">shared</span>}</span>
+            {!shut.has(s.Folder) && <div className={HIST} tabIndex={0} draggable={!s.Shared} onDragStart={() => setDragQ(s.Path)} onDragEnd={() => setDragQ(null)} onClick={() => onUse(s.SQL, s)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(s.SQL, s); else menuKey(e, { s }) } }} onContextMenu={(e) => openMenu(e, { s })}><strong className="flex items-center gap-1 mb-1 font-medium"><span className="flex-1 min-w-0 truncate">{s.Name}{s.Shared && <span className="ml-2 text-ink-3 text-[11px] font-normal">shared</span>}</span>
               <button className="btn-ghost text-[11px]" title="Open the folder of this file in the file manager (a download-free copy of the path when the browser is on another machine)" onClick={(e) => { e.stopPropagation(); reveal(s.Path) }}>Reveal</button></strong><pre className={HIST_PRE}>{s.SQL}</pre>
-              <div className="flex flex-wrap gap-0.5 opacity-60 group-hover/h:opacity-100 group-focus-within/h:opacity-100" onClick={(e) => e.stopPropagation()}>
-                <button className={ITEM_BTN} onClick={() => onUse(s.SQL, s.Path)}>Open</button><button className={ITEM_BTN} onClick={() => onRun(s.SQL)}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label={`Actions for ${s.Name}`} onClick={(e) => openMenu(e, { s })}><Icon n="more" /></button>
+              <div className="flex flex-wrap gap-0.5" onClick={(e) => e.stopPropagation()}>
+                <button className={ITEM_BTN} onClick={() => onUse(s.SQL, s)}>Open</button><button className={ITEM_BTN} onClick={() => onRun(s.SQL)}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label={`Actions for ${s.Name}`} onClick={(e) => openMenu(e, { s })}><Icon n="more" /></button>
               </div></div>}
           </Fragment>
         ))}

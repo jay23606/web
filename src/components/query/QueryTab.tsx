@@ -10,7 +10,7 @@ import { SearchQuery, findNext, findPrevious, getSearchQuery, openSearchPanel, s
 import { autocompletion, closeCompletion, startCompletion } from '@codemirror/autocomplete'
 import { selectAll, toggleBlockComment, toggleComment } from '@codemirror/commands'
 import { Vim, vim } from '@replit/codemirror-vim'
-import { api, ApiError, beacon, download, postQuery, qs, saveBlob, stream, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type SessionInfo, type Sort, type Val } from '../../utils/api'
+import { api, ApiError, beacon, download, encPath, postQuery, qs, saveBlob, stream, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type SavedRef, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { contextOf } from '../../utils/keys'
 import { copyText, formatRows, type CopyFormat } from '../../utils/copy'
 import { ChartView } from './Chart'
@@ -66,7 +66,7 @@ const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator
 // note is not what tells two results apart)
 const tabText = (stmt: string) => { const code = stmt.replace(/^(?:\s*(?:--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/))+/, '').trim(); return (code || stmt).replace(/\s+/g, ' ') }
 
-export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tabKey, savedName, onText, onCancel, onDirty, onTx, onClose, onSaved, onSql }: { sid: string; info: SessionInfo; meta: Meta; initial: string; tabKey: string; notify: (m: string) => void; shown?: boolean; autorun?: boolean; savedName?: string; onText?: (t: string) => void; onCancel?: () => void; onDirty?: (dirty: boolean) => void; onTx?: (open: boolean) => void; onClose?: () => void; onSaved?: (name: string) => void; onSql?: (text: string) => void }) {
+export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tabKey, saved: savedTo, onText, onCancel, onDirty, onTx, onClose, onSaved, onSql }: { sid: string; info: SessionInfo; meta: Meta; initial: string; tabKey: string; notify: (m: string) => void; shown?: boolean; autorun?: boolean; saved?: SavedRef; onText?: (t: string) => void; onCancel?: () => void; onDirty?: (dirty: boolean) => void; onTx?: (open: boolean) => void; onClose?: () => void; onSaved?: (q?: SavedRef) => void; onSql?: (text: string) => void }) {
   const [vimOn, setVimOn] = useState(() => flag('manydb-vim'))
   const [invis, setInvis] = useState(() => flag('manydb-invisibles'))
   const ed = meta.config.editor
@@ -113,7 +113,9 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   const [cursor, setCursor] = useState<{ col: number; range: Range | null }>({ col: 0, range: null })
   const [rsort, setRsort] = useState<Sort[]>([]) // client-side sort of the loaded rows
   const root = useRef<HTMLDivElement>(null)
-  const savedAs = useRef(savedName ?? '') // the saved query this tab writes to: [editor] auto_save_queries saves on every change
+  const savedAs = useRef(savedTo) // the saved query this tab writes to: [editor] auto_save_queries saves on every change. A shared one is read-only: it only gives the tab its name
+  const savedName = () => (savedAs.current ? (savedAs.current.Folder ? savedAs.current.Folder + '/' : '') + savedAs.current.Name : '')
+  const writable = () => !!savedAs.current && !savedAs.current.Shared
   const lastSaved = useRef(initial)
   const [syntax, setSyntaxState] = useState(() => { try { return localStorage.getItem('manydb-mongo-syntax') === 'command' ? 'command' : 'shell' } catch { return 'shell' } }) // Mongo: shell JavaScript or a command document
   const setSyntax = (v: string) => { setSyntaxState(v); try { localStorage.setItem('manydb-mongo-syntax', v) } catch { /* private mode */ } }
@@ -532,24 +534,32 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   }
   // Save query asks for a name each time; :w writes to the name this tab already has (asking the first time); [editor] auto_save_queries keeps writing it on every change
   const writeAs = async (name: string): Promise<boolean> => {
+    const own = writable() && savedName() === name ? savedAs.current! : undefined
     try {
-      await (savedAs.current === name ? api('POST', '/queries', { Name: name, SQL: text, Overwrite: true }) : postQuery('/queries', { Name: name, SQL: text }))
-      savedAs.current = name; lastSaved.current = text; onSaved?.(name); return true
-    } catch (e) { notify(String(e)); return false }
+      if (own) await api('PUT', '/queries/' + encPath(own.Path), { SQL: text }) // the update keeps the file's keywords
+      else { const q: SavedRef = await postQuery('/queries', { Name: name, SQL: text }); savedAs.current = { Path: q.Path, Name: q.Name, Folder: q.Folder }; onSaved?.(savedAs.current) }
+      lastSaved.current = text; return true
+    } catch (e) {
+      if (own && e instanceof ApiError) { // the file was renamed, moved or deleted: say it once instead of after every change
+        savedAs.current = undefined; onSaved?.()
+        notify(`Could not save to ${name}: ${e.message}. This tab no longer writes to it: use Save query to keep the text`)
+      } else notify(String(e))
+      return false
+    }
   }
   // saving from the lower editor of a split stores its text, and leaves the query this tab writes to alone
   const lower = pane === 1 && second !== null
   const writeLower = (name: string) => postQuery('/queries', { Name: name, SQL: second }).then(() => true, (e) => { notify(String(e)); return false })
   const save = async () => {
-    const name = await ask('Save query as', (!lower && savedAs.current) || undefined); if (!name) return false
+    const name = await ask('Save query as', (!lower && savedName()) || undefined); if (!name) return false
     const ok = await (lower ? writeLower(name) : writeAs(name)); if (ok) notify('Saved to Queries')
     return ok
   }
-  const writeQuery = async () => { if (lower || !savedAs.current) return save(); const ok = await writeAs(savedAs.current); if (ok) notify('Saved to Queries'); return ok }
+  const writeQuery = async () => { if (lower || !writable()) return save(); const ok = await writeAs(savedName()); if (ok) notify('Saved to Queries'); return ok }
   const autoSave = !!cfg(meta, 'editor', 'autoSaveQueries', false)
   useEffect(() => {
-    if (!autoSave || !savedAs.current || text === lastSaved.current) return
-    const t = setTimeout(() => { writeAs(savedAs.current) }, 1000)
+    if (!autoSave || !writable() || text === lastSaved.current) return
+    const t = setTimeout(() => { writeAs(savedName()) }, 1000)
     return () => clearTimeout(t)
   }, [text, autoSave]) // eslint-disable-line react-hooks/exhaustive-deps
 
