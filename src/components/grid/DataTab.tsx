@@ -92,7 +92,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   // leaving the structure view drops the editor's draft, so unsent structure changes are asked about first
   const setView = async (v: View) => { if (v !== view && view === 'structure' && structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; setViewNow(v) }
   useEffect(() => { onFilters?.(filters) }, [filters]) // eslint-disable-line react-hooks/exhaustive-deps
-  const noPkTold = useRef(false)
+  const keyTold = useRef(false), noPkTold = useRef(false)
   const redo = useRef<Pend[]>([])
   const colRef = useRef(0)
   const cc = () => Math.max(0, Math.min(colRef.current, (rowsQ.data?.columns.length ?? 1) - 1)) // the cursor column, clamped: hiding it leaves colRef past the end
@@ -159,7 +159,9 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     enabled: ready && cols.isSuccess && (!probe || baseEst.isFetched), gcTime: 0,
   })
 
-  const res = rowsQ.data
+  // a change is addressed by the whole primary key: while part of it is hidden the rows are read only (the server refuses the plan)
+  const keyHidden = (cols.data ?? []).filter((c) => c.PK && hidden.includes(c.Name)).map((c) => c.Name).join(', ')
+  const res = useMemo(() => (rowsQ.data?.editable && keyHidden ? { ...rowsQ.data, editable: false } : rowsQ.data), [rowsQ.data, keyHidden])
   const stale = rowsQ.isPlaceholderData // the previous page stays on screen while reloading, but its server snapshot may be gone
   const pending = Object.keys(edits).length + deletes.size + inserts.length
   useEffect(() => { onDirty?.(pending > 0 || structDirty) }, [pending, structDirty]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -188,7 +190,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }, [res])
   const rowIdx = (k: string) => keyed.byKey.get(k) ?? -1
   const openCell = (t: CellTarget) => { // a table without a primary key opens read only: say why, once
-    if (res && !res.editable && obj.Kind === 'table' && !res.columns.some((c) => c.pk) && !noPkTold.current) { noPkTold.current = true; notify(res.message || 'This table has no primary key, so rows cannot be edited here.') } // message: the server could not read the column details
+    if (rowsQ.data?.editable && keyHidden) { if (!keyTold.current) { keyTold.current = true; notify(`The primary key column ${keyHidden} is hidden. Show it to edit the rows.`) } }
+    else if (res && !res.editable && obj.Kind === 'table' && !res.columns.some((c) => c.pk) && !noPkTold.current) { noPkTold.current = true; notify(res.message || 'This table has no primary key, so rows cannot be edited here.') } // message: the server could not read the column details
     setCell(t)
   }
   // a reload that changed the data under the pending changes: keep what still points at a row with the same key, drop the rest
@@ -483,7 +486,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     first_row: () => rows[0] && setSelected(rows[0].key), last_row: () => rows.length && setSelected(rows[rows.length - 1].key),
     count_exact: () => setExact(true), show_data: () => setView('data'), show_structure: () => setView('structure'),
     show_json: () => info.caps.Document && setView('json'),
-    bulk_update: () => { if (!res?.editable) return notify('This table is not editable'); if (!hasActive) return notify('Add a filter first: a bulk update needs one'); setDlg('bulk') },
+    bulk_update: () => { if (!rowsQ.data?.editable) return notify('This table is not editable'); if (!hasActive) return notify('Add a filter first: a bulk update needs one'); setDlg('bulk') },
     toggle_row_detail: () => {
       if (view !== 'structure') return setDetail(!detail)
       const c = cols.data?.find((x) => x.Name === structCol)
@@ -527,10 +530,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
           <button onClick={duplicate} disabled={!picked.length} title="Duplicate the selected rows">Duplicate{picked.length > 1 ? ` ${rowsText(picked.length)}` : ''}</button>
           <button onClick={del} disabled={!picked.length} className={keepRows ? '' : 'hover:text-del'} title={keepRows ? 'Keep the selected rows' : 'Mark the selected rows for deletion'}>{keepRows ? 'Keep' : 'Delete'} {rowsText(picked.length)}</button>
         </div>}
-        {view === 'data' && res && !res.editable && <span className="chip" title="This result has no usable primary key, or the connection is read only">read only</span>}
+        {view === 'data' && res && !res.editable && <span className="chip" title={rowsQ.data?.editable && keyHidden ? `The primary key column ${keyHidden} is hidden. Show it to edit the rows.` : 'This result has no usable primary key, or the connection is read only'}>read only</span>}
       </div>
       {more && <TabMenu x={more.x} y={more.y} onClose={() => setMore(null)} items={([
-        view === 'data' && res?.editable ? ['Bulk update…', keyActions.bulk_update] : null,
+        view === 'data' && rowsQ.data?.editable ? ['Bulk update…', keyActions.bulk_update] : null,
         obj.Kind === 'table' ? ['Import…', () => setDlg('import')] : null,
         ['-', () => {}],
         ['Sort by several columns…', () => setDlg('sort')],
@@ -576,7 +579,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         <div className="relative border-t border-rule-2 bg-panel flex flex-col max-h-[clamp(96px,var(--tray-h,182px),70%)] font-mono motion-safe:animate-rise" role="region" aria-label="Staged changes">
           {trayOpen && <Splitter pane="tray" edge="top" label="Resize staged changes" />}
           <div className="flex flex-wrap items-center gap-2 px-2.5 py-2">
-            <strong className="flex-none font-medium text-[13px]"><b className="inline-block min-w-[22px] px-1.5 mr-1.5 rounded-[2px] bg-edit text-on-accent text-center font-semibold">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
+            <strong className="flex-none font-medium text-[13px]"><b className="inline-block min-w-[22px] px-1.5 mr-1.5 rounded-[2px] bg-edit text-on-edit text-center font-semibold">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
             <span className="flex-1 min-w-0 text-ink-2 truncate max-[760px]:hidden">Nothing is sent until you choose Send changes.</span>
             <div className="tool-group">
             <button onClick={() => setTrayOpen(!trayOpen)} aria-expanded={trayOpen}>{trayOpen ? 'Hide list' : 'Show list'}</button>
