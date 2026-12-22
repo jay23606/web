@@ -20,6 +20,8 @@ import { ImportDialog } from '../components/tools/ImportDialog'
 import { filterMenu, whyNot } from '../utils/menus'
 import { openRecentFile, openSqlFile, revealPath } from '../utils/files'
 import { QueryTab } from '../components/query/QueryTab'
+import { BuilderTab } from '../components/query/BuilderTab'
+import type { Query } from '../utils/querybuild'
 import { Splitter } from '../components/shell/Splitter'
 import { Sidebar } from '../components/sidebar/Sidebar'
 import { BackupDialog } from '../components/admin/BackupDialog'
@@ -56,7 +58,7 @@ export const SUPPORTED = new Set(['help', 'new_query_tab', 'new_tab', 'close_tab
   'reload_tab', 'filters', 'columns', 'add_row', 'duplicate_rows', 'delete_rows', 'commit', 'preview', 'discard', 'undo', 'next_page', 'prev_page', 'first_row', 'last_row', 'count_exact',
   'show_data', 'show_structure', 'show_json', 'toggle_row_detail', 'quick_look', 'run_current', 'run_all', 'cancel_query', 'add_to_queries', 'set_limit', 'sidebar_search', 'apply_filters',
   'export', 'import', 'search_in_database', 'process_list', 'beautify', 'uglify', 'find', 'find_replace', 'variables', 'copy_rows', 'copy_rows_as', 'copy_cells', 'chart', 'load_more',
-  'users', 'diagram', 'metrics', 'backup', 'restore', 'assistant', 'plugins', 'go_back', 'go_forward', 'split_right', 'next_pane', 'prev_pane', 'workspaces',
+  'users', 'diagram', 'query_builder', 'metrics', 'backup', 'restore', 'assistant', 'plugins', 'go_back', 'go_forward', 'split_right', 'next_pane', 'prev_pane', 'workspaces',
   'fold', 'select_next_occurrence', 'select_all_occurrences', 'vim_mode', 'invisibles',
   'redo', 'reconnect', 'safe_mode', 'toggle_console', 'toggle_results', 'set_value', 'paste_rows', 'paste_cells', 'quick_filter', 'follow_fk', 'page_settings', 'show_index', 'show_ddl', 'show_tree', 'triggers',
   'truncate', 'delete_item', 'open_anything', 'open_database', 'next_workspace', 'prev_workspace', 'toggle_comment', 'block_comment', 'save_sql_as', 'focus_left', 'focus_right', 'focus_up', 'focus_down',
@@ -69,9 +71,9 @@ export const SUPPORTED = new Set(['help', 'new_query_tab', 'new_tab', 'close_tab
 // plugin shortcuts are bindings named plugin:<plugin name> (config.KeymapWith); the web runs them through POST /plugins/run
 const supported = (a: string) => SUPPORTED.has(a) || a.startsWith('plugin:')
 
-type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl' } | { kind: 'query'; n: number; text: string; autorun?: boolean } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' | 'assistant' }
+type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl' } | { kind: 'query'; n: number; text: string; autorun?: boolean } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' | 'assistant' } | { kind: 'builder'; first?: ObjRef; query?: Query }
 type Tab = Body & { id: number; pane: number; name?: string } // pane 0 = left group, 1 = right group; name is a rename
-const PAGES = { diagram: 'Diagram', metrics: 'Metrics', assistant: 'Assistant' }
+const PAGES = { builder: 'Query builder', diagram: 'Diagram', metrics: 'Metrics', assistant: 'Assistant' }
 const tabText = (t: Tab): string => (t.name ? t.name : t.kind === 'table' ? t.obj.Name : t.kind === 'query' ? `Query ${t.n}` : String(PAGES[t.kind])) // tabLabel as plain text, for accessible names
 const tabLabel = (t: Tab) => (t.name ? t.name : t.kind === 'table' ? t.obj.Name : t.kind === 'query' ? <>Query <span className="font-mono text-[11px] text-ink-3">{t.n}</span></> : PAGES[t.kind])
 
@@ -145,6 +147,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const queries = useRef(0)
   // auto_save_tabs: the open tabs are saved (debounced) and restored once per workspace; texts holds each editor's current content
   const texts = useRef<Record<number, string>>({})
+  const built = useRef<Record<number, Query>>({}) // what the query builder tabs hold, so a reload of the page brings it back
   const saveReady = useRef(false), saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined), saveNow = useRef<() => void>(() => {})
   const autoSave: string = meta.data?.config.editor.AutoSaveTabs || 'none'
   const schedule = () => { if (!saveReady.current || autoSave === 'none') return; clearTimeout(saveTimer.current); saveTimer.current = setTimeout(() => saveNow.current(), 800) }
@@ -166,6 +169,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     return () => clearTimeout(t)
   }, [tabs, actives, split])
   const persistTabs = useRef<() => void>(() => {})
+  const builtTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const openRef = useRef<(o: ObjRef, record?: boolean, view?: 'structure' | 'ddl', newTab?: boolean) => void>(() => {})
   useEffect(() => {
     const h = (e: Event) => { const d = (e as CustomEvent).detail; if (d?.obj) { e.preventDefault(); openRef.current(d.obj, true, d.view, !!d.newTab) } }
@@ -260,7 +264,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     api('PUT', '/state/tabs' + qs({ conn: i.name }), autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list).catch(() => {})
   }
   persistTabs.current = () => saveTabs(sid, {
-    tabs: tabs.map((t) => ({ ...t, id: undefined, ...(t.kind === 'query' ? { text: texts.current[t.id] ?? t.text, autorun: false } : {}) })),
+    tabs: tabs.map((t) => ({ ...t, id: undefined, ...(t.kind === 'query' ? { text: texts.current[t.id] ?? t.text, autorun: false } : t.kind === 'builder' ? { query: built.current[t.id] ?? t.query } : {}) })),
     active: [Math.max(0, tabs.findIndex((t) => t.id === actives[0])), Math.max(0, tabs.findIndex((t) => t.id === actives[1]))], split,
   })
   remember(i.name, sid); noteWorkspace(i.name, i.database); markReopened()
@@ -313,6 +317,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   // a search hit opens its table in a fresh tab with the hit's filters, so a tab with edits is never replaced
   const openHit = (o: ObjRef, filters: FilterSet) => { addTab({ kind: 'table', obj: o, filters }) }
   const newQuery = (text = '', autorun = false, path?: string) => { const id = addTab({ kind: 'query', n: ++queries.current, text, autorun }); texts.current[id] = text; if (path) savedPaths.current[id] = path }
+  const openBuilder = (first?: ObjRef) => { if (i.caps.QueryBuilder) addTab({ kind: 'builder', first }); else notify('The query builder needs an engine with SQL joins') }
   const openPage = (kind: 'diagram' | 'metrics' | 'assistant', focusOn?: ObjRef) => {
     const ex = tabs.find((t) => t.kind === kind)
     if (ex) { setFocus(ex.pane); setActive(ex.pane, ex.id); if (kind === 'diagram') setTabs((l) => l.map((x) => (x.id === ex.id ? { ...x, focus: focusOn } as Tab : x))) } else addTab(kind === 'diagram' ? { kind, focus: focusOn } : { kind })
@@ -589,6 +594,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       case 'restore': return setTool('restore')
       case 'plugins': return onPlugin()
       case 'diagram': case 'metrics': case 'assistant': return openPage(action)
+      case 'query_builder': return openBuilder()
       case 'go_back': return walk(-1)
       case 'go_forward': return walk(1)
       case 'split_right': return splitRight()
@@ -671,7 +677,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {mobileMenu && <TabMenu x={mobileMenu.x} y={mobileMenu.y} onClose={() => setMobileMenu(null)} items={[['New query', () => newQuery()], ['History', () => setDrawer(drawer === 'history' ? '' : 'history')], ['Saved queries', () => setDrawer(drawer === 'queries' ? '' : 'queries')], ['Open anything', () => setPalette(true)], ['Key bindings', () => setHelp(true)], ['-', () => {}], ['Disconnect', disconnect]]} />}
       <div className="flex flex-1 min-h-0 relative">
         {side && <div className="hidden max-[760px]:block fixed inset-0 z-[25] bg-backdrop" onClick={() => setSide(false)} aria-hidden />}
-        <Sidebar key={i.database} open={side} collapsed={collapsed || zen} sid={sid} info={i} meta={meta.data} onOpen={openObj} onQueryText={newQuery} onPlan={setPlan} notify={notify} onDiagram={(o) => openPage('diagram', o)} current={(() => { const t = tabs.find((x) => x.id === active); return t?.kind === 'table' ? t.obj : undefined })()} />
+        <Sidebar key={i.database} open={side} collapsed={collapsed || zen} sid={sid} info={i} meta={meta.data} onOpen={openObj} onQueryText={newQuery} onPlan={setPlan} notify={notify} onDiagram={(o) => openPage('diagram', o)} onBuild={openBuilder} current={(() => { const t = tabs.find((x) => x.id === active); return t?.kind === 'table' ? t.obj : undefined })()} />
         <div className={`flex-1 min-w-0 grid bg-canvas grid-rows-[auto_minmax(0,1fr)] ${split ? 'grid-cols-2 max-[760px]:grid-cols-1 max-[760px]:grid-rows-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]' : 'grid-cols-1'}`}>
           {(split ? [0, 1] : [0]).map((pn) => (
             <div key={pn} className={`flex h-8 min-w-0 text-[12px] border-b border-rule overflow-x-auto [scrollbar-width:none] bg-[var(--tabs-bg,var(--canvas))] font-mono border-t-2 ${split && pn === focus ? 'border-t-accent' : 'border-t-transparent'} ${pn ? 'col-start-2 row-start-1 border-l border-l-rule max-[760px]:col-start-1 max-[760px]:row-start-3' : 'col-start-1 row-start-1'}`} onMouseDownCapture={() => setFocus(pn)} onDoubleClick={(e) => { if (e.target === e.currentTarget) { setFocus(pn); act.current('new_tab') } }} role="tablist" data-tabbar aria-label={split ? `Tabs, pane ${pn + 1}` : 'Tabs'}>
@@ -710,8 +716,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
               <div key={t.id} className={`min-h-0 min-w-0 flex flex-col row-start-2 ${t.pane ? 'col-start-2 border-l border-rule max-[760px]:col-start-1 max-[760px]:row-start-4' : 'col-start-1'}`} hidden={!shownHere} onMouseDownCapture={() => setFocus(t.pane)}
                 onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => dropFile(t, e)}>
                 {t.kind === 'table' ? <DataTab sid={sid} info={i} meta={meta.data!} obj={t.obj} initFilters={t.filters} initView={t.view} notify={notify} active={live} onFollow={openHit} onDirty={(d) => markDirty(t.id, d)} onFilters={(f) => { liveFilters.current[t.id] = f }} onSql={newQuery} />
-                  : t.kind === 'query' ? <QueryTab onSql={newQuery} sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/tab${t.n}`} initial={t.text} autorun={t.autorun} notify={notify} shown={live} onCancel={afterCancel} onText={(x) => { texts.current[t.id] = x; schedule() }} onDirty={(d) => markDirty(t.id, d)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)}
+                  : t.kind === 'query' ? <QueryTab onSql={newQuery} onBuild={() => openBuilder()} sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/tab${t.n}`} initial={t.text} autorun={t.autorun} notify={notify} shown={live} onCancel={afterCancel} onText={(x) => { texts.current[t.id] = x; schedule() }} onDirty={(d) => markDirty(t.id, d)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)}
                     onSaved={(name) => setTabs((l) => l.map((x) => (x.id === t.id ? { ...x, name: name.split('/').pop() } : x)))} />
+                  : t.kind === 'builder' ? <BuilderTab sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/builder${t.id}`} first={t.first} initial={t.query} onQuery={(q) => { built.current[t.id] = q; clearTimeout(builtTimer.current); builtTimer.current = setTimeout(() => persistTabs.current(), 300) }} shown={live} notify={notify} onSql={newQuery} onCancel={afterCancel} onDirty={(d) => markDirty(t.id, d)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)} />
                   : t.kind === 'diagram' ? <DiagramTab sid={sid} info={i} focus={t.focus} onStructure={(r) => openObj(r, true, 'structure')} onPlan={setPlan} />
                   : t.kind === 'metrics' ? <MetricsTab sid={sid} info={i} shown={shownHere} others={openSessions()} notify={notify} />
                   : <AssistantTab sid={sid} notify={notify} onRun={(q) => newQuery(q, true)} />}
@@ -824,6 +831,7 @@ function PaletteHost({ sid, info, dbs, bindings, onTable, onSql, onDb, onAction,
     // Help-menu equivalents. shortcut: the docs link is the project README; the SSH log needs --ssh-log on the server, which a page cannot switch on
     { group: 'feature', label: 'Open docs', detail: 'README on GitHub', run: () => { window.open('https://github.com/outofmemory/manydb#readme', '_blank', 'noopener') } },
     { group: 'feature', label: 'Enable SSH log', detail: 'web only: needs --ssh-log', run: () => onNotify('The SSH log is switched on with --ssh-log when the server starts (web only: the page cannot enable it).') },
+    ...(info.caps.QueryBuilder ? [{ group: 'feature', label: 'Query builder', detail: 'query_builder', run: () => onAction('query_builder') }] : []),
     ...FEATURES.map(([label, action]) => ({ group: 'feature', label, detail: action, run: () => onAction(action) })),
     ...bindings.filter((b) => supported(b.Action) && !seen.has(b.Action) && seen.add(b.Action)).map((b) => ({ group: 'action', label: b.Desc, detail: b.Action, run: () => onAction(b.Action) })),
   ]
