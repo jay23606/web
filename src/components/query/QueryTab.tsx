@@ -792,14 +792,14 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         {info.caps.Editor === 'sql' && info.caps.Explain !== 'none' && !built && <button onClick={explainNow} title="Explain the statement at the cursor (or the selection) as a tree">Explain</button>}
         {info.pinnable && <button className={pinned ? 'btn-on' : ''} aria-pressed={pinned} onClick={togglePin} title="Keep one connection for this tab, so BEGIN, SET and temp tables carry over">{pinned ? 'Pinned' : 'Pin'}</button>}
         {inTx && <span className="chip self-center" role="status" title="BEGIN without COMMIT or ROLLBACK yet: closing or unpinning the tab rolls it back">transaction open</span>}
-        <Select ref={limitBox} className="bg-raised border-transparent" title="row limit" aria-label="Row limit" value={String(limit)} onChange={(v) => setLimit(Number(v))}
+        <Select ref={limitBox} className="bg-raised border-transparent" title={info.rowLimit > 0 ? `Row limit. ${info.rowLimit} is the most the settings allow` : 'Row limit'} aria-label="Row limit" value={String(limit)} onChange={(v) => setLimit(Number(v))}
           options={info.rowLimit > 0 // the server caps every run at [general] row_limit, so larger choices would not take effect
-            ? [{ value: '0', label: `Limit ${info.rowLimit} (default)` }, ...['100', '1000', '10000'].filter((n) => Number(n) < info.rowLimit)]
+            ? [{ value: '0', label: `Limit ${info.rowLimit}` }, ...['100', '1000', '10000'].filter((n) => Number(n) < info.rowLimit)]
             : [{ value: '0', label: 'No limit' }, '100', '1000', '10000']} />
         </div>
         <span className="flex-1 min-w-0" />
         {built ? built.tools : <div className="tool-group">
-        {info.caps.QueryBuilder && <button onClick={onBuild} title="Pick tables, columns and filters without writing SQL">Query builder</button>}
+        {info.caps.QueryBuilder && <button onClick={onBuild} aria-label="Query builder" title="Query builder: pick tables, columns and filters without writing SQL">Builder</button>}
         <button onClick={() => reformat('beautify')} title="Beautify SQL (the selection, else the statement at the cursor)">Beautify</button>
         <button onClick={() => reformat('uglify')} title="Uglify SQL (the selection, else the statement at the cursor)">Uglify</button>
         <button onClick={toggleSecond} className={second !== null ? 'btn-on' : ''} aria-pressed={second !== null} title="Stack a second editor under this one">Split down</button>

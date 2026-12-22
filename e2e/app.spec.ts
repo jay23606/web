@@ -719,6 +719,8 @@ test.describe('layout', () => {
       for (const name of ['Message', 'Chart', 'Export all tabs']) await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
     }
     await page.setViewportSize({ width: 1280, height: 800 })
+    const bar = page.getByRole('toolbar').filter({ has: page.getByRole('button', { name: 'Query builder' }) })
+    expect((await bar.boundingBox())!.height).toBeLessThan(50) // one line
     await item(page, 'customers').click()
     await page.getByRole('grid', { name: 'Table data' }).getByRole('gridcell', { name: 'Bob', exact: true }).dblclick()
     await page.getByRole('textbox', { name: 'Value of name' }).fill('Bo')
@@ -813,6 +815,9 @@ test.describe('tools added with the new engines', () => {
     await row.getByRole('button', { name: 'Run now' }).click()
     await expect(row).toHaveAttribute('data-state', 'alert')
     await expect(row).toContainText('1 row, value 4')
+    await page.setViewportSize({ width: 375, height: 760 }) // on a phone the list does not scroll sideways
+    await expect(row.getByRole('button', { name: 'Run now' })).toBeInViewport({ ratio: 1 })
+    expect(await row.evaluate((e) => { const box = e.closest('table')!.parentElement!; return box.scrollWidth - box.clientWidth })).toBeLessThanOrEqual(0)
   })
 
   test('a test alert is sent only on a click, and a failed delivery shows in the schedule', async ({ page }) => {
@@ -837,6 +842,10 @@ test.describe('tools added with the new engines', () => {
     const failed = dialog.getByRole('row').filter({ hasText: 'select broken_audit' }).first() // the log keeps earlier runs too
     await expect(failed).toHaveAttribute('data-ok', 'false')
     await expect(failed).toContainText('no such column')
+    for (const width of [1280, 375]) { // a statement wraps: the log scrolls down only
+      await page.setViewportSize({ width, height: 760 })
+      await expect.poll(() => dialog.getByRole('region', { name: 'Statements' }).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+    }
     await dialog.getByLabel('Filter').fill('broken_audit')
     await expect(dialog.getByRole('row').filter({ hasText: 'audited;' })).toHaveCount(0)
   })
@@ -911,7 +920,9 @@ test.describe('tools added with the new engines', () => {
     await page.getByRole('button', { name: 'Board', exact: true }).click()
     await page.getByRole('menuitemradio', { name: 'team/Customers' }).click()
     await expect(page.getByRole('button', { name: 'Rename…' })).toBeDisabled() // a shared board is read-only
-    await expect(page.getByText('Oslo', { exact: true })).toBeVisible() // and runs
+    const label = page.getByText('Oslo', { exact: true })
+    await expect(label).toBeVisible() // and runs
+    await expect.poll(() => label.evaluate((e) => { const svg = e.closest('svg')!; return svg.getBoundingClientRect().width / svg.viewBox.baseVal.width })).toBeCloseTo(1) // the labels are not scaled down with the panel
 
     await anything(page, 'Shared folders: pull and push')
     const dlg = page.getByRole('dialog', { name: 'Shared folders' })
