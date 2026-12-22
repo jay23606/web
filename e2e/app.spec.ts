@@ -544,7 +544,8 @@ test.describe('keyboard', () => {
 
   test('Enter on Pin in the sidebar pins the table and does not open it', async ({ page }) => {
     await connect(page, 'frozen')
-    await item(page, 'customers').focus()
+    await item(page, 'orders').focus()
+    await page.keyboard.press('ArrowUp') // the arrows walk the rows; the row in focus shows its buttons
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: 'Pin customers' })).toBeFocused()
     await page.keyboard.press('Enter')
