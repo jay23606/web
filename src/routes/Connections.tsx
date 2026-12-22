@@ -48,6 +48,8 @@ const COLORS = [['Red', '#f7768e'], ['Orange', '#ff9e64'], ['Amber', '#e0af68'],
 // a new connection starts on this machine, except on the hosted engines, where the host is an account or Google's own endpoint
 const blank = (driver = 'postgres'): Connection => ({ Name: '', Driver: driver, Host: driver === 'snowflake' || driver === 'bigquery' ? '' : '127.0.0.1', Database: '', SafeMode: '' })
 
+const inGroup = (c: Connection, g: string) => (c.Group ?? '') === g || (c.Group ?? '').startsWith(g + '/')
+
 export function Connections() {
   const qc = useQueryClient()
   const nav = useNavigate()
@@ -120,7 +122,6 @@ export function Connections() {
   const key = (c: Connection) => (sortBy === 'tag' ? tagRank(c) : sortBy === 'driver' ? c.Driver : '')
   const shown = list.map((c, idx) => ({ c, idx })).sort((a, b) => (sortBy === 'recent' ? recentRank(b.c.lastConnected) - recentRank(a.c.lastConnected) : 0) || key(a.c).localeCompare(key(b.c)) || a.c.Name.localeCompare(b.c.Name, undefined, { sensitivity: 'base' }))
   const setSort = (v: string) => api('PUT', '/state/connection-sort', { Sort: v }).then(() => sortQ.refetch(), (e) => setMsg(e.message))
-  const inGroup = (c: Connection, g: string) => (c.Group ?? '') === g || (c.Group ?? '').startsWith(g + '/')
   const renameGroup = async (g: string) => {
     const n = (await ask('Rename group', g))?.trim()
     if (!n || n === g) return
@@ -259,7 +260,7 @@ export function Connections() {
       {dlg === 'settings' && <SettingsDialog onClose={() => setDlg('')} notify={setMsg} />}
       {dlg === 'help' && meta.data && <Help km={meta.data.keymap} onClose={() => setDlg('')} />}
       {dlg === 'recent' && <RecentDialog onClose={() => setDlg('')} onPick={(e) => openRecentFile(e).then(viewFile)} />}
-      {io === 'export' && <ExportConnsDialog groups={groups.filter(Boolean)} onClose={() => setIo('')} />}
+      {io === 'export' && <ExportConnsDialog list={list} groups={groups.filter(Boolean)} onClose={() => setIo('')} />}
       {io === 'import' && <ImportConnsDialog onClose={() => setIo('')} onDone={() => qc.invalidateQueries({ queryKey: ['conns'] })} />}
       {edit && meta.data && <ConnForm meta={meta.data} init={edit.c} isNew={edit.idx < 0} error={save.error?.message} onClose={() => { save.reset(); setEdit(null) }} onSave={(c) => upsert(c, edit.idx)} />}
     </div></div>
@@ -459,8 +460,9 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
 
 const b64 = (b: Uint8Array) => { let t = ''; for (let i = 0; i < b.length; i += 0x8000) t += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(t) }
 
-function ExportConnsDialog({ groups, onClose }: { groups: string[]; onClose: () => void }) {
+function ExportConnsDialog({ list, groups, onClose }: { list: Connection[]; groups: string[]; onClose: () => void }) {
   const [pass, setPass] = useState(''), [withPw, setWithPw] = useState(false), [group, setGroup] = useState(''), [err, setErr] = useState('')
+  const left = list.filter((c) => c.Source && (!group || inGroup(c, group))).length
   const go = async () => {
     try { const f = await download('/connections/export', { Passphrase: pass, Passwords: withPw, Group: group }); saveBlob(f.blob, f.name); onClose() } catch (e) { setErr(e instanceof Error ? e.message : String(e)) }
   }
@@ -471,7 +473,7 @@ function ExportConnsDialog({ groups, onClose }: { groups: string[]; onClose: () 
         <label>Passphrase</label><input type="password" autoComplete="new-password" aria-label="Passphrase" placeholder="empty = a plain, unencrypted file" value={pass} onChange={(e) => { setPass(e.target.value); if (!e.target.value) setWithPw(false) }} />
         <span /><label className="flex items-center gap-2 !text-left"><input type="checkbox" checked={withPw} disabled={!pass} onChange={(e) => setWithPw(e.target.checked)} />Include passwords (needs a passphrase)</label>
       </div>
-      <p className="text-ink-2 text-[12px]">Connections from a connection source are not exported: they live in their own files.</p>
+      {left > 0 && <p className="text-ink-2 text-[12px]">{left === 1 ? '1 connection from a connection source is left out: it lives in its own file.' : `${left} connections from a connection source are left out: they live in their own files.`}</p>}
       {err && <p className="text-del" role="alert">{err}</p>}
       <div className={ACTIONS}><button onClick={onClose}>Cancel</button><button className="btn-primary" onClick={go}>Export</button></div>
     </Dialog>
@@ -480,7 +482,7 @@ function ExportConnsDialog({ groups, onClose }: { groups: string[]; onClose: () 
 
 function ImportConnsDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const [file, setFile] = useState<File | null>(null), [pass, setPass] = useState(''), [err, setErr] = useState('')
-  const [res, setRes] = useState<{ added: string[]; skipped: string[]; dropped: string[] } | null>(null)
+  const [res, setRes] = useState<{ added: string[]; renamed: string[]; dropped: string[] } | null>(null)
   const go = async () => {
     if (!file) return
     try { setRes(await api('POST', '/connections/import', { ContentBase64: b64(new Uint8Array(await file.arrayBuffer())), Passphrase: pass })); onDone() } catch (e) { setErr(e instanceof Error ? e.message : String(e)) }
@@ -489,16 +491,16 @@ function ImportConnsDialog({ onClose, onDone }: { onClose: () => void; onDone: (
   return (
     <Dialog title="Import connections" onClose={onClose}>
       {res ? <>
-        {list(`Added ${res.added.length}:`, res.added)}{list('Skipped, the name exists already:', res.skipped)}
+        {list(`Added ${res.added.length}:`, res.added)}{list('Renamed, the name was taken:', res.renamed)}
         {list('Dropped from the file, they could run programs or read keys on this machine:', res.dropped)}
-        {!res.added.length && !res.skipped.length && <p className="text-ink-2">The file had no connections.</p>}
+        {!res.added.length && <p className="text-ink-2">The file had no connections.</p>}
         <div className="flex justify-end mt-[18px]"><button className="btn-primary" autoFocus onClick={onClose}>Close</button></div>
       </> : <>
         <div className="grid grid-cols-[150px_1fr] gap-x-[14px] gap-y-2 items-center [&_label]:text-ink-2 max-[760px]:grid-cols-1">
           <label>File</label><input type="file" aria-label="Connections file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           <label>Passphrase</label><input type="password" autoComplete="off" aria-label="Passphrase" placeholder="if the file is encrypted" value={pass} onChange={(e) => setPass(e.target.value)} />
         </div>
-        <p className="text-ink-2 text-[12px]">Password commands, bootstrap statements and SSH keys in the file are always dropped: a file from someone else must not be able to run a program here. A connection whose name exists is skipped.</p>
+        <p className="text-ink-2 text-[12px]">Password commands, bootstrap statements and SSH keys in the file are always dropped: a file from someone else must not be able to run a program here. A connection whose name is taken gets “(imported)” after its name.</p>
         {err && <p className="text-del" role="alert">{err}</p>}
         <div className={ACTIONS}><button onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!file} onClick={go}>Import</button></div>
       </>}
