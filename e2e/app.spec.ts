@@ -67,6 +67,29 @@ test.describe('connections page', () => {
   })
 })
 
+test('a split editor: Save query stores the editor with the cursor, and closing asks before text is dropped', async ({ page }) => {
+  await connect(page, 'shop')
+  await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+  await page.locator('.cm-content').last().click()
+  await page.keyboard.insertText('select 1 as upper_one')
+  const bar = page.getByRole('toolbar', { name: 'Query toolbar' }).last(), split = bar.getByRole('button', { name: 'Split down' })
+  await split.click()
+  await page.locator('.cm-content').last().click()
+  await page.keyboard.insertText('select 2 as lower_two')
+  await bar.getByRole('button', { name: 'Save query' }).click()
+  const saved = page.waitForRequest((r) => r.url().endsWith('/queries') && r.method() === 'POST')
+  await page.getByRole('dialog').getByRole('textbox').fill('from the lower editor')
+  await page.keyboard.press('Enter')
+  expect((await saved).postDataJSON()).toMatchObject({ Name: 'from the lower editor', SQL: 'select 2 as lower_two' })
+  await split.click()
+  await page.getByRole('dialog', { name: 'Close the lower editor?' }).getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByText('lower_two')).toBeVisible()
+  await split.click()
+  await page.getByRole('dialog', { name: 'Close the lower editor?' }).getByRole('button', { name: 'Close editor' }).click()
+  await expect(page.getByText('lower_two')).toHaveCount(0)
+  await expect(page.getByText('upper_one')).toBeVisible()
+})
+
 test.describe('browsing', () => {
   test('the sidebar lists tables and views, and a table opens in the grid', async ({ page }) => {
     await connect(page, 'shop')
@@ -196,6 +219,18 @@ test.describe('SQL editor', () => {
     await runSQL(page, 'select city from customers where id = 2') // a read is not asked about in this mode
     await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell', { name: 'Paris' })).toBeVisible() // nothing was written
   })
+})
+
+test('two result columns of one name: opening a cell and sorting use the column that was clicked', async ({ page }) => {
+  await connect(page, 'shop')
+  await runSQL(page, "select 3 as id, 1 as id, 'x' as n union all select 1, 2, 'y'")
+  const grid = page.getByRole('grid', { name: 'Query result' }).last(), cell = (r: number, c: number) => grid.locator('[data-rk]').nth(r).locator(`[data-c="${c}"]`)
+  await grid.getByRole('columnheader').nth(1).click()
+  await expect(grid.getByRole('columnheader').nth(1)).toHaveAttribute('aria-sort', 'ascending')
+  await expect(grid.getByRole('columnheader').nth(0)).not.toHaveAttribute('aria-sort')
+  await expect(cell(0, 0)).toHaveText('3')
+  await cell(0, 1).dblclick()
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Value of id' })).toHaveValue('1')
 })
 
 test.describe('editing', () => {
