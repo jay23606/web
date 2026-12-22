@@ -542,6 +542,16 @@ test.describe('keyboard', () => {
     await expect(grid).toBeFocused()
   })
 
+  test('Enter on Pin in the sidebar pins the table and does not open it', async ({ page }) => {
+    await connect(page, 'frozen')
+    await item(page, 'customers').focus()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Pin customers' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('button', { name: 'Unpin customers' }).first()).toBeAttached()
+    await expect(page.getByRole('grid', { name: 'Table data' })).toHaveCount(0)
+  })
+
   test('prefix e opens a new SQL editor', async ({ page }) => {
     await connect(page, 'shop')
     await page.locator('[data-ctx=sidebar]').click()

@@ -40,7 +40,7 @@ import { Logo } from '../components/shell/Logo'
 import { Select } from '../components/shell/Select'
 import { Layer, MENU, at as place, menuKeys } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
-import { queryLink, tableLink } from '../utils/links'
+import { queryLink, refOfKey, tableLink } from '../utils/links'
 import { Machine, canon, contextOf, display, inTextField, keysLocked, moveFocus } from '../utils/keys'
 import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessions, remember, saveTabs } from '../utils/workspaces'
 import { Icon } from '../components/shell/Icon'
@@ -202,10 +202,12 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (!info.data || !meta.data || saveReady.current) return
     if (restored.current && loadTabs(sid)?.tabs.length) return
     if (autoSave === 'none') { saveReady.current = true; return }
-    api<{ kind: string; name?: string; text?: string }[]>('GET', '/state/tabs' + qs({ conn: info.data.name })).then((list) => {
+    api<{ kind: string; name?: string; text?: string }[]>('GET', '/state/tabs' + qs({ conn: info.data.name })).then(async (list) => {
+      // only a name with two dots needs the schemas, to tell where its schema ends
+      const schemas = info.data!.caps.Schemas && list.some((t) => t.kind === 'table' && t.name!.split('.').length > 2) ? (await api<{ schemas: string[] | null }>('GET', `/sessions/${sid}/schemas`)).schemas ?? [] : []
       for (const t of autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list) {
         if (t.kind === 'sql') newQuery(t.text ?? '')
-        else if (t.kind === 'table' && t.name) { const dot = t.name.indexOf('.'); openObj({ Schema: t.name.slice(0, dot), Name: t.name.slice(dot + 1), Kind: 'table' }, false) }
+        else if (t.kind === 'table' && t.name) openObj({ ...refOfKey(t.name, schemas), Kind: 'table' }, false)
       }
       saveReady.current = true // only after a good read: saving over tabs that failed to load would store []
     }).catch(() => {})
