@@ -67,6 +67,29 @@ test.describe('connections page', () => {
   })
 })
 
+test('a split editor: Save query stores the editor with the cursor, and closing asks before text is dropped', async ({ page }) => {
+  await connect(page, 'shop')
+  await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+  await page.locator('.cm-content').last().click()
+  await page.keyboard.insertText('select 1 as upper_one')
+  const bar = page.getByRole('toolbar', { name: 'Query toolbar' }).last(), split = bar.getByRole('button', { name: 'Split down' })
+  await split.click()
+  await page.locator('.cm-content').last().click()
+  await page.keyboard.insertText('select 2 as lower_two')
+  await bar.getByRole('button', { name: 'Save query' }).click()
+  const saved = page.waitForRequest((r) => r.url().endsWith('/queries') && r.method() === 'POST')
+  await page.getByRole('dialog').getByRole('textbox').fill('from the lower editor')
+  await page.keyboard.press('Enter')
+  expect((await saved).postDataJSON()).toMatchObject({ Name: 'from the lower editor', SQL: 'select 2 as lower_two' })
+  await split.click()
+  await page.getByRole('dialog', { name: 'Close the lower editor?' }).getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByText('lower_two')).toBeVisible()
+  await split.click()
+  await page.getByRole('dialog', { name: 'Close the lower editor?' }).getByRole('button', { name: 'Close editor' }).click()
+  await expect(page.getByText('lower_two')).toHaveCount(0)
+  await expect(page.getByText('upper_one')).toBeVisible()
+})
+
 test.describe('browsing', () => {
   test('the sidebar lists tables and views, and a table opens in the grid', async ({ page }) => {
     await connect(page, 'shop')
@@ -198,6 +221,18 @@ test.describe('SQL editor', () => {
   })
 })
 
+test('two result columns of one name: opening a cell and sorting use the column that was clicked', async ({ page }) => {
+  await connect(page, 'shop')
+  await runSQL(page, "select 3 as id, 1 as id, 'x' as n union all select 1, 2, 'y'")
+  const grid = page.getByRole('grid', { name: 'Query result' }).last(), cell = (r: number, c: number) => grid.locator('[data-rk]').nth(r).locator(`[data-c="${c}"]`)
+  await grid.getByRole('columnheader').nth(1).click()
+  await expect(grid.getByRole('columnheader').nth(1)).toHaveAttribute('aria-sort', 'ascending')
+  await expect(grid.getByRole('columnheader').nth(0)).not.toHaveAttribute('aria-sort')
+  await expect(cell(0, 0)).toHaveText('3')
+  await cell(0, 1).dblclick()
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Value of id' })).toHaveValue('1')
+})
+
 test.describe('editing', () => {
   test('a cell edit is pending until it is sent, and can be previewed as SQL', async ({ page }) => {
     await connect(page, 'locked') // its own file: edits here do not disturb the other specs
@@ -251,6 +286,25 @@ test.describe('editing', () => {
     if (await confirm.count()) await confirm.getByRole('button', { name: /discard/i }).click()
     await expect(staged).toHaveCount(0)
     await expect(grid.getByRole('gridcell', { name: 'Ann', exact: true })).toBeVisible()
+  })
+
+  test('rows are read only while the primary key column is hidden, and the page says why', async ({ page }) => {
+    await connect(page, 'masked')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' }), columns = page.getByRole('button', { name: /^Columns/ })
+    await expect(page.getByRole('button', { name: 'Add row' })).toBeVisible()
+    await columns.click()
+    await page.getByRole('checkbox', { name: 'id', exact: true }).uncheck()
+    await page.keyboard.press('Escape')
+    await expect(page.getByText('read only', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add row' })).toHaveCount(0)
+    await grid.getByRole('gridcell', { name: 'Ann', exact: true }).dblclick()
+    await expect(page.getByRole('status')).toContainText('primary key column id is hidden')
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await columns.click()
+    await page.getByRole('checkbox', { name: 'id', exact: true }).check() // the choice is remembered per table: put it back
+    await expect(page.getByRole('button', { name: 'Add row' })).toBeVisible()
   })
 
   test('a committed change is undone from the history, with a warning when the row changed since', async ({ page }) => {
