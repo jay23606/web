@@ -272,6 +272,28 @@ test.describe('editing', () => {
     await expect(grid.getByRole('gridcell', { name: 'Do', exact: true })).toBeVisible()
   })
 
+  test('a formula is copied with an apostrophe in front, and pasted without it', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await connect(page, 'locked')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' })
+    const menu = async (cell: string, label: string) => {
+      await grid.getByRole('gridcell', { name: cell, exact: true }).click()
+      await grid.getByRole('gridcell', { name: cell, exact: true }).click({ button: 'right' })
+      await page.getByRole('menuitem', { name: 'Copy & paste' }).click()
+      await page.getByRole('menuitem', { name: label, exact: true }).click()
+    }
+    await page.evaluate(() => navigator.clipboard.writeText("'=1+1"))
+    await menu('Ann', 'Paste into selected cells')
+    await expect(grid.getByRole('gridcell', { name: '=1+1', exact: true })).toBeVisible()
+    await menu('=1+1', 'Copy selected cells')
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("'=1+1")
+    await page.getByRole('region', { name: 'Staged changes' }).getByRole('button', { name: 'Discard' }).click()
+    const confirm = page.getByRole('dialog')
+    if (await confirm.count()) await confirm.getByRole('button', { name: /discard/i }).click()
+    await expect(grid.getByRole('gridcell', { name: 'Ann', exact: true })).toBeVisible()
+  })
+
   test('discarding staged changes restores the grid', async ({ page }) => {
     await connect(page, 'locked')
     await item(page, 'customers').click()
