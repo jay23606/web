@@ -31,7 +31,7 @@ const conn = (name, file, extra = '', boot = true) => `[[connection]]\nname = ${
 // file exists once the shop connection has been opened: the spec opens shop first.
 writeFileSync(join(cfg, 'connections.toml'),
   conn('shop', 'shop.db') + conn('masked', 'masked.db', 'mask = ["email"]') + conn('locked', 'locked.db', 'safe_mode = "alert2"') + conn('frozen', 'shop.db', 'read_only = true', false), { mode: 0o600 })
-writeFileSync(join(cfg, 'config.toml'), `[general]\nauto_update = false\n\n[security]\naudit = true\naudit_file = ${toml(join(data, 'audit.log'))}\n\n` +
+writeFileSync(join(cfg, 'config.toml'), `[general]\nauto_update = false\nlog_original_values = true\n\n[security]\naudit = true\naudit_file = ${toml(join(data, 'audit.log'))}\n\n` +
   `[[schedule]]\nname = "many customers"\nconnection = "shop"\nquery = "SELECT count(*) FROM customers"\nevery = "1h"\nalert = "> 2"\n`, { mode: 0o600 })
 
 const child = spawn(bin, ['--frontend', '--listen', `127.0.0.1:${port}`], {

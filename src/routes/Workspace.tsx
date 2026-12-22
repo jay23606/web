@@ -715,7 +715,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
           })}
         </div>
         {drawer === 'jobs' && <JobsDrawer sid={sid} jobs={jobs.jobs} items={meta.data.menus?.jobs} notify={notify} refetch={jobs.refetch} onClose={() => setDrawer('')} />}
-        {(drawer === 'history' || drawer === 'queries') && <Drawer kind={drawer} conn={i.name} menus={meta.data.menus} dir={meta.data.queriesDir ?? ''} notify={notify} onUse={(t, p) => newQuery(t, false, p)} onRun={(t) => newQuery(t, true)} onInsert={insertSql} onClose={() => setDrawer('')} />}
+        {(drawer === 'history' || drawer === 'queries') && <Drawer kind={drawer} sid={sid} onPlan={setPlan} conn={i.name} menus={meta.data.menus} dir={meta.data.queriesDir ?? ''} notify={notify} onUse={(t, p) => newQuery(t, false, p)} onRun={(t) => newQuery(t, true)} onInsert={insertSql} onClose={() => setDrawer('')} />}
       </div>
       {consoleOn && !zen && <ConsolePane conn={i.name} items={meta.data.menus?.console} notify={notify} onClose={() => setConsoleOn(false)} />}
       {!zen && (
@@ -864,7 +864,7 @@ const ITEM_BTN = 'btn-ghost text-[11px] px-1.5'
 
 // History and saved queries. Click an item to open it in a new tab; the buttons run it, copy it, insert it into the open editor,
 // save it to Queries (history) or rename / delete it. Saved queries group by folder, like the sidebar's objects.
-function Drawer({ kind, conn, dir, menus, notify, onUse, onRun, onInsert, onClose }: { kind: 'history' | 'queries'; conn: string; dir: string; menus?: Meta['menus']; notify: (m: string) => void; onUse: (t: string, path?: string) => void; onRun: (t: string) => void; onInsert: (t: string) => void; onClose: () => void }) {
+function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onInsert, onClose }: { kind: 'history' | 'queries'; sid: string; conn: string; dir: string; menus?: Meta['menus']; notify: (m: string) => void; onPlan: (p: Plan) => void; onUse: (t: string, path?: string) => void; onRun: (t: string) => void; onInsert: (t: string) => void; onClose: () => void }) {
   const [q, setQ] = useState('')
   const [shut, setShut] = useState<Set<string>>(new Set()) // folders folded in the saved-queries list
   const [sort, setSort] = useState<'name' | 'created' | 'modified'>('name')
@@ -909,6 +909,7 @@ function Drawer({ kind, conn, dir, menus, notify, onUse, onRun, onInsert, onClos
           case 'open_new_tab': return onRun(h.sql)
           case 'add_to_queries': return void addToQueries(h.sql)
           case 'copy': return void copy(h.sql)
+          case 'undo_commit': return void api<Plan>('POST', `/sessions/${sid}/plan/undo`, { historyId: h.id }).then(onPlan, fail('Could not undo'))
           case 'clear_all': return void (async () => { if (!(await confirm('Clear history for this connection?', undefined, 'Clear'))) return; try { await api('DELETE', '/history' + qs({ conn, all: 1 })) } catch (e) { fail('Could not clear history')(e) } finally { hist.refetch() } })()
         }
       }, whyNot(it)])
