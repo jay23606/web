@@ -29,7 +29,7 @@ import { cfg } from '../../utils/config'
 import { foldedIndexes, loadHashes, saveHashes, stmtHash } from '../../utils/folds'
 import { ItemMenu } from '../grid/ItemMenu'
 import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfind'
-import { dupVals, editedMap, emptyPend, pendCount, planBody, setEdit, toggleDelete, type Pend } from '../../utils/pending'
+import { dupVals, editedMap, emptyPend, pendCount, planBody, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
 import { CellEditor, type CellTarget } from '../grid/CellEditor'
 import { ExplainDialog } from './ExplainDialog'
 import { completionKeys, completionSource, type Env } from './Completion'
@@ -117,9 +117,9 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   const [find, setFind] = useState<FindState | null>(null) // the results find / replace bar; null = closed
   const [focusCell, setFocusCell] = useState<{ row: string; col: number; n: number } | null>(null)
   const focusN = useRef(0)
-  // pending changes of the editable results, by resultId (a re-run gets a new id). hist is the undo stack: the state before each change.
+  // pending changes of the editable results, by resultId (a re-run gets a new id). hist is the undo stack: the state before each change; undone is the redo stack.
   const [pends, setPends] = useState<Record<string, Pend>>({})
-  const hist = useRef<{ id: string; p: Pend }[]>([])
+  const hist = useRef<Step[]>([]), undone = useRef<Step[]>([])
   const nextId = useRef(1)
   const [plan, setPlan] = useState<Plan | null>(null)
   const busy = useRef(false)
@@ -162,7 +162,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   const send = async (body: Record<string, unknown>) => {
     if (running) return
     if (pendingTotal > 0 && !(await confirm('Discard pending changes in the result tabs?', undefined, 'Discard'))) return
-    setPends({}); hist.current = []
+    setPends({}); hist.current = []; undone.current = []
     // like the terminal: with [editor] query_params off, variables the Variables dialog knows are sent unbound, so say how to bind them
     if (!ed.QueryParams && body.vars === undefined && Object.keys(savedVars[sid] ?? {}).some((k) => new RegExp(`:${k.replace(/\W/g, '')}\\b`).test(String(body.text ?? '')))) notify('Parameters are off: set [editor] query_params = true to bind :name on every run')
     const mine = ctrl.current = new AbortController()
@@ -280,7 +280,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   useEffect(() => {
     if (!shown) return
     // answered only while the focus is in an editable result grid (the editor keeps undo, add_row etc. otherwise)
-    const resActs: Record<string, () => void> = { add_row: addRow, duplicate_rows: duplicate, delete_rows: delRows, commit, preview, discard, undo, set_value: setValue }
+    const resActs: Record<string, () => void> = { add_row: addRow, duplicate_rows: duplicate, delete_rows: delRows, commit, preview, discard, undo, redo, set_value: setValue }
     const acts: Record<string, () => void> = {
       run_current: () => run(false), run_all: () => run(true), cancel_query: cancel, explain: explainNow, pin_connection: () => (info.pinnable ? togglePin() : notify(`${info.driver} cannot pin a connection to a tab`)),
       toggle_results: () => setShowRes((v) => !v),
@@ -615,22 +615,27 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     const c = cur0.find((x) => x.Column === col), rest = additive ? cur0.filter((x) => x.Column !== col) : []
     return !c ? [...rest, { Column: col, Desc: false }] : c.Desc ? rest : [...rest, { Column: col, Desc: true }]
   })
-  const change = (f: (p: Pend) => Pend) => { hist.current.push({ id: rid, p: P }); setPends((m) => ({ ...m, [rid]: f(m[rid] ?? emptyPend()) })) }
+  const record = () => { hist.current.push({ id: rid, p: P }); undone.current = undone.current.filter((h) => h.id !== rid) } // a new change ends the redo chain
+  const change = (f: (p: Pend) => Pend) => { record(); setPends((m) => ({ ...m, [rid]: f(m[rid] ?? emptyPend()) })) }
   const onEditCell = (key: string, col: string, v: Val) => change((p) => setEdit(p, key, col, v))
   const addRow = () => { if (!canEdit) return; const id = nextId.current++; change((p) => ({ ...p, inserts: [...p.inserts, { id, vals: {} }] })); setSel('n' + id) }
+  // the row actions cover the shift-selected rows, else the cursor row; each is one undo step
+  const picked = selectedRows(gridRows, cursor.range, sel), live = picked.filter((r) => r.state !== 'deleted')
+  const keepRows = picked.length > 0 && !live.length
   const duplicate = () => {
-    const src = gridRows.find((r) => r.key === sel); if (!canEdit || !src) return notify('Select a row first')
-    const vals = src.state === 'new' ? { ...edited[src.key] } : dupVals(curCols, src.cells, edited[src.key], show)
-    const id = nextId.current++; change((p) => ({ ...p, inserts: [...p.inserts, { id, vals }] })); setSel('n' + id)
+    if (!canEdit || !picked.length) return notify('Select a row first')
+    const add = picked.map((r) => ({ id: nextId.current++, vals: r.state === 'new' ? { ...edited[r.key] } : dupVals(curCols, r.cells, edited[r.key], show) }))
+    change((p) => ({ ...p, inserts: [...p.inserts, ...add] })); setSel('n' + add[0].id)
   }
-  const delRows = () => { if (!canEdit || !sel) return notify('Select a row first'); change((p) => toggleDelete(p, sel)); if (sel[0] === 'n') setSel(null) } // shortcut: one row at a time, no multi-select
-  const setValue = () => { const r = gridRows.find((x) => x.key === sel); if (!canEdit || !r || r.state === 'deleted') return notify('Select a row first'); setDlg('setvalue') }
-  const undo = () => { // shortcut: undo only, no redo
-    const i = hist.current.map((h) => h.id).lastIndexOf(rid)
-    if (i < 0) return notify('Nothing to undo')
-    const [h] = hist.current.splice(i, 1); setPends((m) => ({ ...m, [rid]: h.p }))
+  const delRows = () => {
+    if (!canEdit || !picked.length) return notify('Select a row first')
+    change((p) => toggleDelete(p, ...picked.map((r) => r.key))); if (sel?.[0] === 'n') setSel(null)
   }
-  const discard = () => { hist.current = hist.current.filter((h) => h.id !== rid); setPends((m) => ({ ...m, [rid]: emptyPend() })) }
+  const setValue = () => { if (!canEdit || !live.length) return notify('Select a row first'); setDlg('setvalue') }
+  const step = (from: Step[], to: Step[], none: string) => { const p = takeStep(from, to, rid, P); if (!p) return notify(none); setPends((m) => ({ ...m, [rid]: p })) }
+  const undo = () => step(hist.current, undone.current, 'Nothing to undo')
+  const redo = () => step(undone.current, hist.current, 'Nothing to redo')
+  const discard = () => { for (const st of [hist, undone]) st.current = st.current.filter((h) => h.id !== rid); setPends((m) => ({ ...m, [rid]: emptyPend() })) }
   const makePlan = async (): Promise<Plan | null> => {
     try { return await api<Plan>('POST', `/sessions/${sid}/plan`, planBody(rid, curCols, cur!.cells, P)) } catch (e) { notify(e instanceof Error ? e.message : String(e)); return null }
   }
@@ -674,7 +679,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     const r = gridRows.find((x) => x.key === sel); if (!find || !canEdit || !r) return
     const ci = Math.min(colRef.current, names.length - 1)
     const next = find.col === '' || find.col === names[ci] ? replaceCell(r, ci, find, P) : null
-    if (next) { hist.current.push({ id: rid, p: P }); setPends((m) => ({ ...m, [rid]: next })) }
+    if (next) { record(); setPends((m) => ({ ...m, [rid]: next })) }
     stepRes(1)
   }
   const replaceAll = () => {
@@ -686,7 +691,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       if (find.col === '' && pk.includes(c)) { if (r.state !== 'deleted' && cellMatches(cellVal(r, ci), find)) skipped++; return } // Any column leaves primary keys alone
       const q = replaceCell(r, ci, find, p); if (q) { p = q; n++ }
     })
-    if (n) { hist.current.push({ id: rid, p: P }); setPends((m) => ({ ...m, [rid]: p })) }
+    if (n) { record(); setPends((m) => ({ ...m, [rid]: p })) }
     const sk = skipped ? ` (skipped ${skipped} primary-key cell${skipped === 1 ? '' : 's'})` : ''
     notify(n ? `Replaced in ${n} cell${n === 1 ? '' : 's'}${sk}` : skipped ? `Nothing replaced${sk}` : `"${find.text}" is not in the loaded rows`)
   }
@@ -757,10 +762,11 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
         {cur && <button className={`btn-ghost self-center ${cur.pinned ? 'btn-on' : ''}`} aria-pressed={!!cur.pinned} title="A pinned result tab stays when you run again" onClick={() => setResults((all) => all.map((x, i) => (i === active ? { ...x, pinned: !x.pinned } : x)))}>{cur.pinned ? 'Unpin result' : 'Pin result'}</button>}
         {canEdit && !chart && !msgView && <>
           <button className="btn-ghost" onClick={addRow}>Add row</button>
-          <button className="btn-ghost" onClick={duplicate} disabled={!sel}>Duplicate row</button>
-          <button className="btn-ghost" onClick={delRows} disabled={!sel}>{sel && P.deletes.has(sel) ? 'Keep row' : 'Delete row'}</button>
-          <button className="btn-ghost" onClick={setValue} disabled={!sel}>Set value</button>
+          <button className="btn-ghost" onClick={duplicate} disabled={!picked.length}>Duplicate {rowsText(picked.length)}</button>
+          <button className="btn-ghost" onClick={delRows} disabled={!picked.length}>{keepRows ? 'Keep' : 'Delete'} {rowsText(picked.length)}</button>
+          <button className="btn-ghost" onClick={setValue} disabled={!live.length}>Set value</button>
           <button className="btn-ghost" onClick={undo} disabled={!hist.current.some((h) => h.id === rid)}>Undo</button>
+          <button className="btn-ghost" onClick={redo} disabled={!undone.current.some((h) => h.id === rid)}>Redo</button>
           <button className="btn-ghost" onClick={preview} disabled={!pendCount(P)}>Preview SQL</button>
           <button className="btn-ghost" onClick={discard} disabled={!pendCount(P)}>Discard</button>
           <button className={pendCount(P) ? 'btn-primary' : 'btn-ghost'} onClick={commit} disabled={!pendCount(P)}>Send changes{pendCount(P) ? ` (${pendCount(P)} pending)` : ''}</button>
@@ -784,7 +790,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
         onRun={(v, f) => { savedVars[sid] = { ...savedVars[sid], ...v }; const b = vars.body; setVars(null); send({ ...b, vars: v, paramFormat: f }) }} />}
       {explain && <ExplainDialog sid={sid} body={explain} onClose={() => setExplain(null)} />}
       {dlg === 'export' && cur && <ExportDialog sid={sid} notify={notify} onClose={() => setDlg('')} source={{ mode: 'query', text: cur.stmt, columns: [], limit }} />}
-      {dlg === 'setvalue' && cur?.table && sel && <SetValueDialog sid={sid} schema={cur.table.schema} col={names[Math.min(colRef.current, names.length - 1)]} dialect={info.caps.Dialect} onClose={() => setDlg('')} onPick={(v) => { setDlg(''); onEditCell(sel, names[Math.min(colRef.current, names.length - 1)], v) }} />}
+      {dlg === 'setvalue' && cur?.table && live.length > 0 && <SetValueDialog sid={sid} schema={cur.table.schema} col={names[Math.min(colRef.current, names.length - 1)]} dialect={info.caps.Dialect} onClose={() => setDlg('')} onPick={(v) => { const c = names[Math.min(colRef.current, names.length - 1)]; setDlg(''); change((p) => live.reduce((q, r) => setEdit(q, r.key, c, v), p)) }} />}
       {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={applied} />}
       {dlg === 'copyas' && <CopyAsDialog onClose={() => setDlg('')} onPick={(f) => { setDlg(''); copyRows(f) }} />}
       {dlg === 'cellsas' && <CopyAsDialog onClose={() => setDlg('')} onPick={(f) => { setDlg(''); copyCellsAs(f) }} />}

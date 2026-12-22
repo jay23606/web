@@ -1,7 +1,7 @@
 // Run: node --test tests/pending.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyPend, pendCount, setEdit, editedMap, toggleDelete, dupVals, planBody } from '../src/utils/pending.ts'
+import { emptyPend, pendCount, setEdit, editedMap, toggleDelete, dupVals, planBody, selectedRows, takeStep } from '../src/utils/pending.ts'
 
 const cols = [{ name: 'id', pk: true }, { name: 'name' }]
 const cells = [['1', 'a'], ['2', null]]
@@ -32,4 +32,31 @@ test('dupVals skips the key and keeps NULL', () => {
 })
 test('setEdit does not mutate', () => {
   const p = emptyPend(); setEdit(p, 'r0', 'name', 'x'); assert.equal(pendCount(p), 0)
+})
+test('#16: row actions cover the selected rows, else the cursor row', () => {
+  const rows = ['r0', 'r1', 'r2', 'n1'].map((key) => ({ key })), keys = (...a) => selectedRows(rows, ...a).map((r) => r.key)
+  assert.deepEqual(keys({ r0: 1, r1: 3 }, 'r1'), ['r1', 'r2', 'n1'])
+  assert.deepEqual(keys(null, 'r2'), ['r2'])
+  assert.deepEqual(keys(null, null), [])
+})
+test('#16: deleting several rows marks them all, a second time restores them', () => {
+  let p = { ...toggleDelete(emptyPend(), 'r1'), inserts: [{ id: 1, vals: {} }, { id: 2, vals: {} }] }
+  p = toggleDelete(p, 'r0', 'r1', 'r2', 'n1')
+  assert.deepEqual([...p.deletes].sort(), ['r0', 'r1', 'r2']) // the one already marked stays marked
+  assert.deepEqual(p.inserts.map((n) => n.id), [2])
+  assert.equal(toggleDelete(p, 'r0', 'r1', 'r2').deletes.size, 0)
+  assert.equal(toggleDelete(p, 'n2').deletes.size, 3) // dropping a new row leaves the marks alone
+})
+test('#15: redo brings an undone change back, per result tab', () => {
+  const hist = [], undone = []
+  const a = emptyPend(), b = setEdit(a, 'r0', 'name', 'x'), c = setEdit(b, 'r1', 'name', 'y')
+  hist.push({ id: 'A', p: a }, { id: 'A', p: b }, { id: 'B', p: a })
+  assert.equal(takeStep(hist, undone, 'A', c), b)
+  assert.equal(takeStep(hist, undone, 'A', b), a)
+  assert.equal(takeStep(hist, undone, 'A', a), undefined)
+  assert.deepEqual(hist.map((h) => h.id), ['B'])
+  assert.equal(takeStep(undone, hist, 'B', a), undefined)
+  assert.equal(takeStep(undone, hist, 'A', a), b)
+  assert.equal(takeStep(undone, hist, 'A', b), c)
+  assert.equal(takeStep(hist, undone, 'A', c), b)
 })

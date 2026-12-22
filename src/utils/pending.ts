@@ -9,6 +9,7 @@ type Col = { name: string; pk?: boolean }
 
 export const emptyPend = (): Pend => ({ edits: {}, deletes: new Set(), inserts: [] })
 export const pendCount = (p: Pend | undefined) => (p ? Object.keys(p.edits).length + p.deletes.size + p.inserts.length : 0)
+export const rowsText = (n: number) => (n > 1 ? `${n} rows` : 'row') // for "Delete row", "Delete 3 rows"
 export const rowNo = (key: string) => Number(key.slice(1))
 
 // setEdit stores one cell value: on a new row it goes into that row's values, on a server row into edits.
@@ -24,12 +25,31 @@ export function editedMap(p: Pend): Edits {
   return m
 }
 
-// toggleDelete: a new row is dropped, a server row is marked (or unmarked).
-export function toggleDelete(p: Pend, key: string): Pend {
-  if (key[0] === 'n') return { ...p, inserts: p.inserts.filter((n) => 'n' + n.id !== key) }
-  const d = new Set(p.deletes)
-  if (d.has(key)) d.delete(key); else d.add(key)
-  return { ...p, deletes: d }
+// selectedRows: the rows a row action works on, the shift-selected rectangle's or else the cursor row.
+export function selectedRows<R extends { key: string }>(rows: R[], range: { r0: number; r1: number } | null, cursor: string | null): R[] {
+  return range ? rows.slice(range.r0, range.r1 + 1) : rows.filter((r) => r.key === cursor)
+}
+
+// toggleMarks marks rows for deletion, or unmarks them when all of them are marked already.
+export function toggleMarks(marks: Set<string>, keys: string[]): Set<string> {
+  const d = new Set(marks), all = keys.every((k) => d.has(k))
+  for (const k of keys) if (all) d.delete(k); else d.add(k)
+  return d
+}
+
+// toggleDelete: new rows are dropped, server rows are marked (or unmarked).
+export function toggleDelete(p: Pend, ...keys: string[]): Pend {
+  return { ...p, inserts: p.inserts.filter((n) => !keys.includes('n' + n.id)), deletes: toggleMarks(p.deletes, keys.filter((k) => k[0] !== 'n')) }
+}
+
+// Undo and redo are two stacks of earlier states, shared by all result tabs. takeStep pops tab id's latest state from
+// one stack, puts the current state on the other and returns the popped one.
+export type Step = { id: string; p: Pend }
+export function takeStep(from: Step[], to: Step[], id: string, cur: Pend): Pend | undefined {
+  const i = from.map((s) => s.id).lastIndexOf(id)
+  if (i < 0) return undefined
+  to.push({ id, p: cur })
+  return from.splice(i, 1)[0].p
 }
 
 // dupVals: the values of a duplicated row. The primary key is left out so the database picks it; a NULL stays NULL.
