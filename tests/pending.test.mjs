@@ -26,9 +26,11 @@ test('a deleted row drops its edits; deleting twice restores; new rows are remov
   p = { ...emptyPend(), inserts: [{ id: 2, vals: {} }] }
   assert.equal(toggleDelete(p, 'n2').inserts.length, 0)
 })
-test('dupVals skips the key and keeps NULL', () => {
-  assert.deepEqual(dupVals(cols, cells[1], undefined, show), { name: { $: 'null' } })
-  assert.deepEqual(dupVals(cols, cells[0], { name: 'z' }, show), { name: 'z' })
+test('dupVals skips a key the server fills, copies any other and keeps NULL', () => {
+  const auto = [{ ...cols[0], auto: true }, cols[1]]
+  assert.deepEqual(dupVals(auto, cells[1], undefined, show), { name: { $: 'null' } })
+  assert.deepEqual(dupVals(auto, cells[0], { name: 'z' }, show), { name: 'z' })
+  assert.deepEqual(dupVals(cols, cells[0], undefined, show), { id: '1', name: 'a' })
 })
 test('setEdit does not mutate', () => {
   const p = emptyPend(); setEdit(p, 'r0', 'name', 'x'); assert.equal(pendCount(p), 0)
