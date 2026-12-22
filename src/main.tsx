@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Outlet, RouterProvider, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import './styles.css'
 import { api, ApiError, initToken, type Meta } from './utils/api'
 import { applyTheme, notifyCfg } from './utils/theme'
@@ -24,7 +24,11 @@ const qc = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: 
 const root = createRootRoute({ component: function Root() {
   const meta = useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('GET', '/meta'), staleTime: Infinity })
   if (meta.data) { applyTheme(meta.data.theme, meta.data.web); notifyCfg.on = !!meta.data.web?.notifications }
-  if (meta.error instanceof ApiError && meta.error.status === 401 && meta.error.body.login) return <Login onDone={() => meta.refetch()} />
+  // the login ended while a page was open: the page waits, hidden, so unsent changes and SQL survive signing in again
+  const [out, setOut] = useState(false)
+  useEffect(() => { const h = () => setOut(true); window.addEventListener('manydb:signin', h); return () => window.removeEventListener('manydb:signin', h) }, [])
+  const back = () => { setOut(false); void qc.refetchQueries({ predicate: (q) => q.state.status === 'error' }) }
+  if (!meta.data && meta.error instanceof ApiError && meta.error.status === 401 && meta.error.body.login) return <Login onDone={() => meta.refetch()} />
   // no token (a copied link opened in a fresh browser tab): nothing below can load, so say how to get in instead of mounting pages that poll the API
   if (meta.error instanceof ApiError && meta.error.status === 401) return (
     <div className="max-w-[560px] mx-auto mt-[18vh] px-4 flex flex-col gap-3 font-sans">
@@ -32,16 +36,23 @@ const root = createRootRoute({ component: function Root() {
       <p className="m-0 text-ink-2 text-[15px] leading-normal">Open the address that <code className="font-mono">manydb --frontend</code> printed, then open this link in the same browser.</p>
     </div>
   )
-  return <><Lock ready={!!meta.data || !!meta.error} on={!!meta.data?.security?.passcode} afterMins={meta.data?.security?.lockAfterMins ?? 0}><Outlet /><Prompts /></Lock></>
+  return <>{out && <Login again onDone={back} />}<div className="h-full" hidden={out} inert={out}><Lock ready={!!meta.data || !!meta.error} on={!!meta.data?.security?.passcode} afterMins={meta.data?.security?.lockAfterMins ?? 0}><Outlet /><Prompts /></Lock></div></>
 } })
 
 // [web] password: the page asks for it before anything else; the server answers with a session cookie.
-function Login({ onDone }: { onDone: () => void }) {
+function Login({ onDone, again }: { onDone: () => void; again?: boolean }) {
+  useEffect(() => { // over an open page: none of its shortcuts may run
+    if (!again) return
+    const root = document.documentElement.dataset, was = root.locked
+    root.locked = '1'
+    return () => { if (was === undefined) delete root.locked; else root.locked = was }
+  }, [again])
   const [pw, setPw] = useState(''), [err, setErr] = useState('')
   const go = async () => { try { await api('POST', '/login', { Password: pw }); onDone() } catch (e) { setErr(e instanceof Error ? e.message : String(e)) } }
   return (
     <form className="max-w-[360px] mx-auto mt-[18vh] px-4 flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); go() }}>
-      <h1 className="m-0 text-[28px] font-medium font-mono">Sign in</h1>
+      <h1 className="m-0 text-[28px] font-medium font-mono">{again ? 'Sign in again' : 'Sign in'}</h1>
+      {again && <p className="m-0 text-ink-2">Your sign-in has ended. Your tabs and unsent changes are kept.</p>}
       <input type="password" autoFocus aria-label="Password" placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} />
       {err && <div className="text-del" role="alert">{err}</div>}
       <button className="btn-primary" type="submit" disabled={!pw}>Sign in</button>

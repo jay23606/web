@@ -25,7 +25,7 @@ import { match } from '../shell/Palette'
 import { Layer, MENU, at as place } from '../shell/Layer'
 import { BulkUpdateDialog } from '../tools/BulkUpdateDialog'
 import { ColumnDialog, planMoveColumn } from '../tools/ColumnDialogs'
-import { copyText, formatRows, type CopyFormat } from '../../utils/copy'
+import { clipCell, copyText, formatRows, unclipCell, type CopyFormat } from '../../utils/copy'
 import { cellsAs, columnText, rectOf, rectSize } from '../../utils/selection'
 import { columnDef, columnTip, listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
@@ -352,11 +352,11 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const copyCell = () => {
     if (!res || !selRow) return notify('Select a row first')
     if (range) { // the rectangle, tab separated like Copy rows
-      const text = rows.slice(range.r0, range.r1 + 1).map((r) => shown(r).slice(range.c0, range.c1 + 1).map((v) => v ?? 'NULL').join('\t')).join('\n')
+      const text = rows.slice(range.r0, range.r1 + 1).map((r) => shown(r).slice(range.c0, range.c1 + 1).map(clipCell).join('\t')).join('\n')
       return copyText(text).then(() => notify(`Copied ${(range.r1 - range.r0 + 1) * (range.c1 - range.c0 + 1)} cells`), (e) => notify(String(e)))
     }
     const v = shown(selRow)[cc()]
-    copyText(v ?? 'NULL').then(() => notify('Copied the cell'), (e) => notify(String(e)))
+    copyText(clipCell(v)).then(() => notify('Copied the cell'), (e) => notify(String(e)))
   }
   const cellValue = (r: GridRow, ci: number) => show(editedAll[r.key]?.[res!.columns[ci].name], r.cells[ci])
   // copy_cells_as: the selected rectangle (else the cursor cell) in one of the seven formats; copy_column: every value of a column, one per line
@@ -417,7 +417,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       const t = (await navigator.clipboard.readText()).replace(/\r\n/g, '\n').replace(/\n+$/, '') // every trailing blank line, or each becomes an empty row
       if (!t) return []
       // tab separated only (what Copy rows produces and spreadsheets paste): a comma in a name must not split it
-      return t.split('\n').map((l) => l.split('\t').map((v) => (v === 'NULL' ? null : v)))
+      return t.split('\n').map((l) => l.split('\t').map((v) => (v === 'NULL' ? null : unclipCell(v))))
     } catch { notify('The browser did not allow reading the clipboard'); return [] }
   }
   const asVal = (v: string | null): Val => (v === null ? { $: 'null' } : v)

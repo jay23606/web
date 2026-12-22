@@ -52,3 +52,6 @@ export function handoffTake(st: StorageLike, now = Date.now()): string {
   st.removeItem(HANDOFF_KEY)
   try { const v = JSON.parse(raw); return v && typeof v.t === 'string' && now - Number(v.at) < 15_000 ? v.t : '' } catch { return '' }
 }
+
+// reloaded: this page was reloaded (F5), not opened by a link
+export const reloaded = (): boolean => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload'

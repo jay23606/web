@@ -4,7 +4,7 @@
 // column onto another table to add a foreign key (the caller opens the add-foreign-key flow).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DiagramTable, ObjRef } from '../../utils/api'
-import { validColour } from '../../utils/diagram'
+import { fkTarget, validColour } from '../../utils/diagram'
 import { copyText } from '../../utils/copy'
 import { menuKeys } from '../shell/Layer'
 
@@ -146,7 +146,7 @@ export function DiagramCanvas({ tables, storageKey, query, centerOn, canLink, co
     return { x: p.x + (side === 'r' ? BW : 0), y: p.y + (i >= 0 ? HEAD + i * ROWH + ROWH / 2 : HEAD / 2) }
   }
   const edges = tables.flatMap((t) => t.fks.map((f, i) => {
-    const to = byKey.get(f.refSchema + '.' + f.refTable) ?? tables.find((x) => x.ref.Name === f.refTable); if (!to) return null
+    const to = fkTarget(tables, t, f); if (!to) return null
     const a = pos[tk(t.ref)], b = pos[tk(to.ref)]; if (!a || !b) return null
     const right = a.x + BW / 2 <= b.x + BW / 2 && to !== t // leave by the side that faces the other table
     const s = anchor(t, f.columns[0], right ? 'r' : 'l'), e = anchor(to, f.refColumns[0], right ? 'l' : 'r'), dx = (right ? 1 : -1) * Math.max(40, Math.abs(e.x - s.x) / 2)
