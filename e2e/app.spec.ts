@@ -413,6 +413,18 @@ test.describe('tools added with the new engines', () => {
     await expect(row).toContainText('1 row, value 4')
   })
 
+  test('a test alert is sent only on a click, and a failed delivery shows in the schedule', async ({ page }) => {
+    await connect(page, 'shop')
+    await anything(page, 'Scheduled queries')
+    const row = page.locator('[data-schedule="alerting"]')
+    await expect(row).toContainText('alerts go to nowhere')
+    await expect(row.locator('[data-delivery]')).toHaveCount(0)
+    await expect(page.locator('[data-schedule="many customers"]').getByRole('button', { name: 'Send test' })).toHaveCount(0)
+    await row.getByRole('button', { name: 'Send test' }).click()
+    await expect(row.locator('[data-delivery="nowhere"]')).toContainText('✗ test alert not delivered to nowhere: connection refused (3 tries)', { timeout: 15_000 })
+    await expect(page.getByRole('dialog')).not.toContainText('e2e-secret')
+  })
+
   test('the audit log shows what ran, with failures marked', async ({ page }) => {
     await connect(page, 'shop')
     await runSQL(page, 'select 41 + 1 as audited; select broken_audit')
@@ -475,5 +487,41 @@ test.describe('tools added with the new engines', () => {
     await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
     await runSQL(page, "select count(*) as n from pragma_table_info('mig_only_here'); drop table mig_only_here") // nothing was sent: both columns are still there
     await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell', { name: '2' })).toBeVisible()
+  })
+
+
+  test('a query and a board are published into a shared folder, and pushed only after a look at what goes', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, '-- the weekly count\nSELECT count(*) AS n FROM customers')
+    await anything(page, 'Publish this notebook to a shared folder')
+    const pub = page.getByRole('dialog', { name: 'Publish this notebook' })
+    await pub.getByLabel('Name', { exact: true }).fill('weekly')
+    await pub.getByRole('button', { name: 'Publish', exact: true }).click()
+    await expect(page.getByText('Published weekly in team; open Shared folders to push it')).toBeVisible()
+
+    await page.evaluate(async () => {
+      const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') }
+      await fetch('/api/boards', { method: 'POST', headers, body: JSON.stringify({ Name: 'Customers', Query: 'SELECT city, count(*) AS n FROM customers GROUP BY city', Kind: 'bar', X: 'city', Y: 'n' }) })
+    })
+    await anything(page, 'Metrics')
+    await page.getByRole('button', { name: 'Publish…' }).click()
+    await page.getByRole('dialog', { name: 'Publish board Customers' }).getByRole('button', { name: 'Publish', exact: true }).click()
+    await page.getByRole('button', { name: 'Board', exact: true }).click()
+    await page.getByRole('menuitemradio', { name: 'team/Customers' }).click()
+    await expect(page.getByRole('button', { name: 'Rename…' })).toBeDisabled() // a shared board is read-only
+    await expect(page.getByText('Oslo', { exact: true })).toBeVisible() // and runs
+
+    await anything(page, 'Shared folders: pull and push')
+    const dlg = page.getByRole('dialog', { name: 'Shared folders' })
+    await expect(dlg.getByText('2 published files to push')).toBeVisible()
+    await dlg.getByRole('button', { name: 'Push…' }).click()
+    const look = page.getByRole('dialog', { name: 'Push team?' })
+    await expect(look.getByText('boards/Customers.toml').first()).toBeVisible()
+    await expect(look.getByLabel('What will be committed')).toContainText('+-- the weekly count')
+    await look.getByLabel('Message').fill('first share')
+    await look.getByRole('button', { name: 'Commit and push' }).click()
+    await expect(dlg.getByText('nothing to push')).toBeVisible()
+    await dlg.getByRole('button', { name: 'Pull' }).click()
+    await expect(page.getByText('team is up to date')).toBeVisible()
   })
 })
