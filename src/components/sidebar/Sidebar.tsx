@@ -102,8 +102,9 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   const found = <T extends { Name: string }>(l: T[]): T[] => (filter ? l.map((o) => ({ o, m: matchName(filter, o.Name, fz) })).filter((x) => x.m[1]).sort((a, b) => b.m[0] - a.m[0]).map((x) => x.o) : l)
   const hide = (k: string) => (k === 'function' || k === 'procedure') ? sb.ShowFunctions === false || !info.caps.Functions : k === 'sequence' ? sb.ShowSequences === false || !info.caps.Sequences : k === 'type' ? sb.ShowTypes === false : false
   const byKey = (k: string) => all.find((o) => keyOf(o) === k || recentKey(o) === k)
-  // pins and recents can name another schema's objects, which are not in `all`; keep them (assumed tables) so they can still be opened or unpinned
-  const lookup = (k: string) => byKey(k) ?? (objects.data && k.includes('.') ? { ...refOfKey(k, schemas.data?.schemas ?? []), Kind: 'table', Detail: '' } : undefined)
+  // pins and recents can name another schema's objects, which are not in `all`; keep them (assumed tables) so they can still be opened or unpinned.
+  // An engine without schemas lists everything it has: a name that is missing there was dropped, renamed or belongs to another database.
+  const lookup = (k: string) => byKey(k) ?? (info.caps.Schemas && objects.data && k.includes('.') ? { ...refOfKey(k, schemas.data?.schemas ?? []), Kind: 'table', Detail: '' } : undefined)
   const pinned = (short.data?.pinned ?? []).map(lookup).filter(Boolean) as DbObject[]
   const recent = (short.data?.recent ?? []).map(lookup).filter(Boolean).slice(0, 8) as DbObject[]
   const isPinned = (o: ObjRef) => (short.data?.pinned ?? []).includes(keyOf(o))
