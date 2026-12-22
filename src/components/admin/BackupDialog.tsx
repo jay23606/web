@@ -8,6 +8,7 @@ import { askNotify, desktopNotify } from '../../utils/theme'
 import { commonBackupOptions, extraArgs, type BackupOption } from '../../utils/backup'
 import { enterSubmits } from '../../utils/forms'
 import { ACTIONS, ROW, msg } from '../shell/ui'
+import { visible } from '../../utils/visible'
 
 type Review = { display: string; tool: { Name: string; Path?: string; Found: boolean }; gate?: Gate; levelLabel: string; job?: string; exists?: boolean; create?: { Text: string }[] }
 
@@ -100,10 +101,10 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
           {!!common.data?.extra.length && <div className="text-ink-3 text-[11.5px] ml-28 pl-1 wrap-anywhere">Also accepted: {common.data.extra.join(' ')}</div>}</>}
           {rev && (
             <div className="mt-3">
-              {rev.create && rev.create.length > 0 && <><div className="text-ink-2 mb-1">First this is sent to the server:</div><pre>{rev.create.map((c) => c.Text).join('\n')}</pre></>}
+              {rev.create && rev.create.length > 0 && <><div className="text-ink-2 mb-1">First this is sent to the server:</div><pre>{visible(rev.create.map((c) => c.Text).join('\n'))}</pre></>}
               {!rev.tool.Found && <div className="text-del">{rev.tool.Name || 'The backup tool'} {rev.tool.Path ? `was not found at ${rev.tool.Path}` : 'is not on PATH'}. Install it, or set its path.</div>}
               {rev.tool.Found && rev.tool.Path && <div className="text-ink-3 text-[12px] mb-1">Tool: {rev.tool.Path}</div>}
-              {rev.display && <><div className="text-ink-2 mb-1">{server ? 'The server runs:' : 'This will run:'}</div><pre>{rev.display}</pre></>}
+              {rev.display && <><div className="text-ink-2 mb-1">{server ? 'The server runs:' : 'This will run:'}</div><pre>{visible(rev.display)}</pre></>}
               {rev.display && rev.gate && <GateFields gate={rev.gate} label={rev.levelLabel} password={password} setPassword={setPassword} />}
             </div>
           )}

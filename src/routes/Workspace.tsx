@@ -27,6 +27,7 @@ import { McpDialog } from '../components/admin/McpDialog'
 import { SchedulesDialog, type ScheduleList } from '../components/admin/SchedulesDialog'
 import { AuditDialog } from '../components/admin/AuditDialog'
 import { NotebookDialog } from '../components/admin/NotebookDialog'
+import { PublishDialog, SharedDialog, type Publishing } from '../components/admin/SharedDialog'
 import { PluginsDialog, type PluginCtx } from '../components/admin/PluginsDialog'
 import { UsersDialog } from '../components/admin/UsersDialog'
 import { ProcessDialog } from '../components/tools/ProcessDialog'
@@ -44,6 +45,7 @@ import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessi
 import { Icon } from '../components/shell/Icon'
 import { Favicon } from '../components/shell/Mark'
 import { themed, themedHex, onAccent } from '../utils/theme'
+import { visible } from '../utils/visible'
 
 // a deep link: /s/<sid>/t/<schema>/<table>?filter=… opens that table, /s/<sid>/q/<saved query> opens that query
 export type Target = { kind: 't'; schema: string; table: string; filter?: FilterSet } | { kind: 'q'; path: string }
@@ -106,7 +108,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const [settingsDlg, setSettingsDlg] = useState(false)
   const [recentDlg, setRecentDlg] = useState(false)
   const [tmenu, setTmenu] = useState<{ x: number; y: number; id: number } | null>(null)
-  const [tool, setTool] = useState<'' | 'search' | 'procs' | 'users' | 'backup' | 'restore' | 'plugins' | 'mcp' | 'schemadiff' | 'datadiff' | 'schedules' | 'audit'>('')
+  const [tool, setTool] = useState<'' | 'search' | 'procs' | 'users' | 'backup' | 'restore' | 'plugins' | 'mcp' | 'schemadiff' | 'datadiff' | 'schedules' | 'audit' | 'shared'>('')
+  const [publishing, setPublishing] = useState<Publishing | null>(null)
   const [notebook, setNotebook] = useState<{ text: string; title: string } | null>(null)
   // schedule alerts: the server queues each change (an alert starting or clearing) until a page fetches it
   const schedAlerts = useQuery({ queryKey: ['schedulealerts'], queryFn: () => api<ScheduleList>('GET', '/schedules?alerts=1'), refetchInterval: (q) => (q.state.data?.configured ? 30000 : false), gcTime: 0 })
@@ -572,11 +575,13 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       case 'mcp_log': return setTool('mcp')
       case 'schedules': return setTool('schedules')
       case 'audit_log': return setTool('audit')
-      case 'notebook': {
+      case 'shared_folders': return setTool('shared')
+      case 'notebook': case 'publish_notebook': {
         const t = tabs.find((x) => x.id === active)
         if (t?.kind !== 'query') return notify('open a SQL editor tab first: the notebook is its text')
         const text = texts.current[t.id] ?? t.text
-        return text.trim() ? setNotebook({ text, title: tabText(t) }) : notify('the editor is empty')
+        if (!text.trim()) return notify('the editor is empty')
+        return action === 'notebook' ? setNotebook({ text, title: tabText(t) }) : setPublishing({ title: 'Publish this notebook', name: tabText(t), folder: 'notebooks', text })
       }
       case 'clear_console': return void api('DELETE', '/console').then(() => { qc.invalidateQueries({ queryKey: ['console'] }); notify('Console cleared') }, (e) => notify(String(e.message ?? e)))
       case 'users': return i.caps.Users ? setTool('users') : notify(`user management is not supported by ${i.driver}`)
@@ -715,7 +720,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
           })}
         </div>
         {drawer === 'jobs' && <JobsDrawer sid={sid} jobs={jobs.jobs} items={meta.data.menus?.jobs} notify={notify} refetch={jobs.refetch} onClose={() => setDrawer('')} />}
-        {(drawer === 'history' || drawer === 'queries') && <Drawer kind={drawer} sid={sid} onPlan={setPlan} conn={i.name} menus={meta.data.menus} dir={meta.data.queriesDir ?? ''} notify={notify} onUse={(t, p) => newQuery(t, false, p)} onRun={(t) => newQuery(t, true)} onInsert={insertSql} onClose={() => setDrawer('')} />}
+        {(drawer === 'history' || drawer === 'queries') && <Drawer kind={drawer} sid={sid} onPlan={setPlan} conn={i.name} menus={meta.data.menus} dir={meta.data.queriesDir ?? ''} notify={notify} onUse={(t, p) => newQuery(t, false, p)} onRun={(t) => newQuery(t, true)} onInsert={insertSql} onPublish={setPublishing} onClose={() => setDrawer('')} />}
       </div>
       {consoleOn && !zen && <ConsolePane conn={i.name} items={meta.data.menus?.console} notify={notify} onClose={() => setConsoleOn(false)} />}
       {!zen && (
@@ -752,8 +757,10 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {tool === 'mcp' && <McpDialog onClose={() => setTool('')} />}
       {tool === 'schedules' && <SchedulesDialog connection={i.name} onClose={() => setTool('')} />}
       {tool === 'audit' && <AuditDialog connection={i.name} onClose={() => setTool('')} />}
+      {tool === 'shared' && <SharedDialog notify={notify} onClose={() => setTool('')} />}
+      {publishing && <PublishDialog what={publishing} notify={notify} onClose={() => setPublishing(null)} />}
       {notebook && <NotebookDialog sid={sid} text={notebook.text} title={notebook.title} notify={notify} onClose={() => setNotebook(null)} />}
-      {tool === 'schemadiff' && <SchemaDiffDialog sid={sid} info={i} onPlan={setPlan} onClose={() => setTool('')} />}
+      {tool === 'schemadiff' && <SchemaDiffDialog sid={sid} info={i} notify={notify} onPlan={setPlan} onClose={() => setTool('')} />}
       {tool === 'datadiff' && <DataDiffDialog sid={sid} info={i} onPlan={setPlan} onClose={() => setTool('')} />}
       {fake && <FakeDataDialog sid={sid} obj={fake} onPlan={setPlan} notify={notify} onClose={() => setFake(null)} />}
       {tool === 'procs' && <ProcessDialog sid={sid} info={i} notify={notify} onClose={() => setTool('')} />}
@@ -777,8 +784,8 @@ function ApprovalDialog({ approval, answer }: { approval: { token: string; conne
   const go = (ok: boolean) => { if (armed || !ok) answer(ok) }
   return (
     <Dialog title="MCP client wants to run a statement" onClose={() => answer(false)}>
-      <div className="text-ink-2 mb-2">Token <b>{approval.token}</b> on connection <b>{approval.connection}</b></div>
-      <pre>{approval.sql}</pre>
+      <div className="text-ink-2 mb-2">Token <b>{visible(approval.token)}</b> on connection <b>{visible(approval.connection)}</b></div>
+      <pre>{visible(approval.sql)}</pre>
       <div className={ACTIONS}><button autoFocus onClick={() => go(false)}>Deny</button><button className="btn-primary" onClick={() => go(true)}>Approve</button></div>
     </Dialog>
   )
@@ -802,7 +809,7 @@ const ASK_DB = 'manydb-ask-db' // new_session: focus the database picker once th
 
 // Open Anything: tables and other objects, saved queries, databases and the actions the web UI answers (Cancel running queries among them).
 // Open Anything entries that have no key binding; the labels are the terminal's.
-const FEATURES: [string, string][] = [['Pin connection to this tab', 'pin_connection'], ['Schema diff', 'schema_diff'], ['Data diff', 'data_diff'], ['Fake data', 'fake_rows'], ['MCP activity', 'mcp_log'], ['Scheduled queries', 'schedules'], ['Audit log', 'audit_log'], ['Save a notebook report', 'notebook'], ['Clear console', 'clear_console'], ['Item overview', 'show_structure']]
+const FEATURES: [string, string][] = [['Pin connection to this tab', 'pin_connection'], ['Schema diff', 'schema_diff'], ['Data diff', 'data_diff'], ['Fake data', 'fake_rows'], ['MCP activity', 'mcp_log'], ['Scheduled queries', 'schedules'], ['Audit log', 'audit_log'], ['Save a notebook report', 'notebook'], ['Publish this notebook to a shared folder', 'publish_notebook'], ['Shared folders: pull and push', 'shared_folders'], ['Clear console', 'clear_console'], ['Item overview', 'show_structure']]
 // URL operation= spellings and the filter operator they mean
 const OPEN_OPS: Record<string, string> = { eq: '=', equal: '=', equals: '=', ne: '<>', neq: '<>', '!=': '<>', gt: '>', lt: '<', gte: '>=', lte: '<=', contain: 'Contains', contains: 'Contains', like: 'LIKE', in: 'IN', isnull: 'IS NULL', isnotnull: 'IS NOT NULL', startswith: 'Has prefix', endswith: 'Has suffix' }
 
@@ -864,7 +871,7 @@ const ITEM_BTN = 'btn-ghost text-[11px] px-1.5'
 
 // History and saved queries. Click an item to open it in a new tab; the buttons run it, copy it, insert it into the open editor,
 // save it to Queries (history) or rename / delete it. Saved queries group by folder, like the sidebar's objects.
-function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onInsert, onClose }: { kind: 'history' | 'queries'; sid: string; conn: string; dir: string; menus?: Meta['menus']; notify: (m: string) => void; onPlan: (p: Plan) => void; onUse: (t: string, path?: string) => void; onRun: (t: string) => void; onInsert: (t: string) => void; onClose: () => void }) {
+function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onInsert, onPublish, onClose }: { kind: 'history' | 'queries'; sid: string; conn: string; dir: string; menus?: Meta['menus']; notify: (m: string) => void; onPlan: (p: Plan) => void; onUse: (t: string, path?: string) => void; onRun: (t: string) => void; onInsert: (t: string) => void; onPublish: (p: Publishing) => void; onClose: () => void }) {
   const [q, setQ] = useState('')
   const [shut, setShut] = useState<Set<string>>(new Set()) // folders folded in the saved-queries list
   const [sort, setSort] = useState<'name' | 'created' | 'modified'>('name')
@@ -922,10 +929,11 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
         case 'insert': return onInsert(q.SQL)
         case 'rename': return void renameQuery(q)
         case 'move': return void ask('Move to folder (empty for none)', q.Folder).then((f) => { if (f !== null) moveQuery(q, f.trim()) })
+        case 'publish': return onPublish({ title: `Publish ${q.Name}`, name: q.Name, folder: q.Folder, query: q.Path })
         case 'reveal': return void reveal(q.Path)
         case 'delete_item': return void delQuery(q)
       }
-    }, q.Shared && ['rename', 'move', 'delete_item'].includes(it.action) ? 'a shared query is read only' : whyNot(it)])
+    }, q.Shared && ['rename', 'move', 'publish', 'delete_item'].includes(it.action) ? 'a shared query is read only' : whyNot(it)])
   }
   const openMenu = (e: React.MouseEvent | React.KeyboardEvent, m: { h?: { id: string; sql: string }; s?: QRow }) => {
     e.preventDefault(); e.stopPropagation()
