@@ -413,6 +413,18 @@ test.describe('tools added with the new engines', () => {
     await expect(row).toContainText('1 row, value 4')
   })
 
+  test('a test alert is sent only on a click, and a failed delivery shows in the schedule', async ({ page }) => {
+    await connect(page, 'shop')
+    await anything(page, 'Scheduled queries')
+    const row = page.locator('[data-schedule="alerting"]')
+    await expect(row).toContainText('alerts go to nowhere')
+    await expect(row.locator('[data-delivery]')).toHaveCount(0)
+    await expect(page.locator('[data-schedule="many customers"]').getByRole('button', { name: 'Send test' })).toHaveCount(0)
+    await row.getByRole('button', { name: 'Send test' }).click()
+    await expect(row.locator('[data-delivery="nowhere"]')).toContainText('✗ test alert not delivered to nowhere: connection refused (3 tries)', { timeout: 15_000 })
+    await expect(page.getByRole('dialog')).not.toContainText('e2e-secret')
+  })
+
   test('the audit log shows what ran, with failures marked', async ({ page }) => {
     await connect(page, 'shop')
     await runSQL(page, 'select 41 + 1 as audited; select broken_audit')
