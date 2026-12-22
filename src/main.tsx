@@ -18,6 +18,8 @@ import { applyPaneSizes } from './components/shell/Splitter'
 
 applyPaneSizes() // the pane sizes dragged in an earlier visit
 initToken() // must run before the router reads the URL, so the token never stays in the address bar
+// the printed address opened in a tab that shows manydb already changes the fragment only, which loads nothing: start again with its token
+window.addEventListener('hashchange', () => { if (/[#&]token=/.test(location.hash)) location.reload() })
 
 // networkMode: manydb and the database are often on this machine, so a laptop without a network must not put requests on hold
 const qc = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false, networkMode: 'always' }, mutations: { networkMode: 'always' } } })
