@@ -86,11 +86,17 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   const [text, setTextState] = useState(initial)
   const setText = (t: string) => { setTextState(t); onText?.(t) }
   const [showRes, setShowRes] = useState(true)
-  const [msgView, setMsgView] = useState(false)
+  // the message and the chart take the place of the rows, one at a time
+  const [resView, setResView] = useState<'rows' | 'message' | 'chart'>('rows')
+  const msgView = resView === 'message', chart = resView === 'chart'
+  const setMsgView = (on: boolean) => setResView((v) => (on ? 'message' : v === 'message' ? 'rows' : v))
+  const setChart = (on: boolean) => setResView((v) => (on ? 'chart' : v === 'chart' ? 'rows' : v))
   const uid = useId() // ties each result tab to the result panel for screen readers
   const [results, setResults] = useState<ExecItem[]>([])
   const [active, setActive] = useState(0)
   useEffect(() => { setMsgView(false); setChart(false); setJson(false) }, [active]) // the view toggles belong to one result: another tab starts on its rows
+  // a run opens on the statement that failed, and next/previous result move by key: the strip scrolls to the active tab
+  useEffect(() => { document.getElementById(`${uid}-tab-${active}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [active, results.length, uid])
   const [error, setError] = useState('')
   const [running, setRunning] = useState(false)
   const [limit, setLimit] = useState(0)
@@ -108,7 +114,6 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   const root = useRef<HTMLDivElement>(null)
   const savedAs = useRef(savedName ?? '') // the saved query this tab writes to: [editor] auto_save_queries saves on every change
   const lastSaved = useRef(initial)
-  const [chart, setChart] = useState(false)
   const [syntax, setSyntaxState] = useState(() => { try { return localStorage.getItem('manydb-mongo-syntax') === 'command' ? 'command' : 'shell' } catch { return 'shell' } }) // Mongo: shell JavaScript or a command document
   const setSyntax = (v: string) => { setSyntaxState(v); try { localStorage.setItem('manydb-mongo-syntax', v) } catch { /* private mode */ } }
   const [slow, setSlow] = useState(false) // the query ran past [general] query_timeout_secs: keep waiting or cancel
@@ -709,6 +714,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
               : <Grid colRef={colRef} ctx="results" columns={curCols} rows={gridRows} edited={edited} editable={canEdit} selected={sel} onSelect={setSel} onOpen={setCell} focusCell={focusCell}
                   sort={rsort} onSort={onSortCol} onHeaderMenu={(col, x, y) => setHmenu({ col, x, y })} onCellMenu={(x, y) => setCmenu({ x, y })} zebra={!!cfg(meta, 'table', 'alternatingRows', false)} spatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
                   onCursor={(col, r) => setCursor((c) => (c.col === col && JSON.stringify(c.range) === JSON.stringify(r) ? c : { col, range: r }))} onAddRow={canEdit ? addRow : undefined}
+                  empty={<p className="sticky left-0 m-0 py-14 px-8 max-w-[46ch] text-ink-2 text-[15px] leading-normal font-sans">The query returned no rows.</p>}
                   onFind={(d) => (d === 0 || !find ? setFind((f) => f ?? newFind()) : stepRes(d))} />}
             {cell && (() => {
               const r = gridRows.find((x) => x.key === cell.row), ci = cur.columns.findIndex((c) => c.name === cell.col)
@@ -724,23 +730,29 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     <div className="flex-1 min-h-0 flex flex-col" ref={root}>
       <div className="toolbar bg-canvas" role="toolbar" aria-label="Query toolbar">
         {/* [editor] run_default decides what the primary button runs */}
+        <div className="tool-group">
         <button className="btn-primary" disabled={running} onClick={() => run(ed.RunDefault === 'all')} title={ed.RunDefault === 'all' ? 'Run all (Ctrl/Cmd+Shift+Enter)' : 'Run the current statement (Ctrl/Cmd+Enter)'}>Run{ed.RunDefault === 'all' ? ' all' : ''}</button>
         <button disabled={running} onClick={() => run(ed.RunDefault !== 'all')} title={ed.RunDefault === 'all' ? 'Run the current statement (Ctrl/Cmd+Enter)' : 'Run all (Ctrl/Cmd+Shift+Enter)'}>{ed.RunDefault === 'all' ? 'Run current' : 'Run all'}</button>
         <button disabled={!running} onClick={cancel}>Cancel</button>
+        </div>
+        <div className="tool-group">
         {info.caps.Editor === 'mongo' && <Select className="bg-raised border-transparent" title="What the editor holds" aria-label="Mongo syntax" value={syntax} onChange={setSyntax} options={[{ value: 'shell', label: 'Shell JavaScript' }, { value: 'command', label: 'Command document' }]} />}
         {info.caps.Editor === 'sql' && <button onClick={explainNow} title="Explain the statement at the cursor (or the selection) as a tree">Explain</button>}
         {info.pinnable && <button className={pinned ? 'btn-on' : ''} aria-pressed={pinned} onClick={togglePin} title="Keep one connection for this tab, so BEGIN, SET and temp tables carry over">{pinned ? 'Pinned' : 'Pin'}</button>}
         {inTx && <span className="chip self-center" role="status" title="BEGIN without COMMIT or ROLLBACK yet: closing or unpinning the tab rolls it back">transaction open</span>}
         <Select ref={limitBox} className="bg-raised border-transparent" title="row limit" aria-label="Row limit" value={String(limit)} onChange={(v) => setLimit(Number(v))}
           options={info.rowLimit > 0 // the server caps every run at [general] row_limit, so larger choices would not take effect
-            ? [{ value: '0', label: `Limit ${info.rowLimit} (the configured limit)` }, ...['100', '1000', '10000'].filter((n) => Number(n) < info.rowLimit)]
+            ? [{ value: '0', label: `Limit ${info.rowLimit} (default)` }, ...['100', '1000', '10000'].filter((n) => Number(n) < info.rowLimit)]
             : [{ value: '0', label: 'No limit' }, '100', '1000', '10000']} />
+        </div>
         <span className="flex-1 min-w-0" />
+        <div className="tool-group">
         <button onClick={() => reformat('beautify')} title="Beautify SQL (the selection, else the statement at the cursor)">Beautify</button>
         <button onClick={() => reformat('uglify')} title="Uglify SQL (the selection, else the statement at the cursor)">Uglify</button>
         {blockOn && <span className="px-2 border border-rule-2 rounded-[2px] text-[11.5px] text-ink-2" title="Block selection: the arrows grow the rectangle, Esc leaves">block</span>}
         <button onClick={toggleSecond} className={second !== null ? 'btn-on' : ''} aria-pressed={second !== null} title="Stack a second editor under this one">Split down</button>
         <button onClick={save} disabled={!text.trim()}>Save query</button>
+        </div>
       </div>
       <div className={`relative border-b border-rule ${second === null && pane === 0 ? '' : ''}`} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
         <CodeMirror value={text} height={second === null ? `${edH}px` : `${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={(t) => { setText(t); syncFolds() }} onCreateEditor={(v) => { views.current[0] = v; view.current = v; restoreFolds(v) }} basicSetup={setup} />
@@ -755,33 +767,45 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       )}
       {showRes && <>
       {/* the result tabs scroll on their own; the actions beside them never leave the row */}
-      <div className="flex h-8 text-[12px] border-b border-rule bg-canvas font-mono">
-      <div role="tablist" aria-label="Results" className="flex flex-1 min-w-0 overflow-x-auto [scrollbar-width:none]">
+      <div className="@container border-b border-rule bg-canvas text-[12px] font-mono">
+      <div className="flex min-h-8 @max-[640px]:flex-col">
+      <div role="tablist" aria-label="Results" className="flex flex-1 min-w-0 @max-[640px]:flex-none @max-[640px]:h-8 overflow-x-auto [scrollbar-width:none]">
         {results.map((r, i) => (
           <div key={i} role="tab" id={`${uid}-tab-${i}`} aria-controls={`${uid}-panel`} aria-selected={i === active} tabIndex={i === active ? 0 : -1} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActive(i) } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n = (i + (e.key === 'ArrowRight' ? 1 : results.length - 1)) % results.length; setActive(n); (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus() } }} className={`flex items-center gap-1.5 pl-3 pr-2.5 cursor-pointer whitespace-nowrap border-r border-rule ${i === active ? 'text-ink bg-panel shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2 hover:text-ink hover:bg-panel'}`} onClick={() => setActive(i)} title={r.stmt}>
             <span role="img" className={r.error ? 'text-del' : 'text-new'} aria-label={r.error ? 'failed' : 'ok'}>{r.error ? '✗' : '✓'}</span>{pendCount(pends[r.resultId ?? '']) > 0 && <span className="text-edit" title="Pending changes">●</span>}{r.pinned && <span className="text-accent text-[10px]" title="Pinned: stays when you run again">pin</span>}<span className="text-ink-3">{i + 1}</span><span className="max-w-[28ch] truncate">{r.label ?? tabText(r.stmt)}</span>
           </div>
         ))}
       </div>
-      <div className="flex flex-none items-center max-w-[70%] overflow-x-auto [scrollbar-width:none] pl-1.5 border-l border-rule empty:hidden">
-        {cur && <button className={`btn-ghost self-center ${cur.pinned ? 'btn-on' : ''}`} aria-pressed={!!cur.pinned} title="A pinned result tab stays when you run again" onClick={() => setResults((all) => all.map((x, i) => (i === active ? { ...x, pinned: !x.pinned } : x)))}>{cur.pinned ? 'Unpin result' : 'Pin result'}</button>}
-        {canEdit && !chart && !msgView && <>
+      <div className="flex flex-none flex-wrap items-center gap-x-3 max-[760px]:gap-x-1.5 px-1.5 border-l border-rule empty:hidden @max-[640px]:border-l-0 @max-[640px]:border-t @max-[640px]:py-1">
+        {cur && <button className={`btn-ghost ${cur.pinned ? 'btn-on' : ''}`} aria-pressed={!!cur.pinned} title="A pinned result tab stays when you run again" onClick={() => setResults((all) => all.map((x, i) => (i === active ? { ...x, pinned: !x.pinned } : x)))}>{cur.pinned ? 'Unpin result' : 'Pin result'}</button>}
+        {cur && !cur.error && <div className="tool-group">
+          {cur.docs?.length ? <button className="btn-ghost" aria-pressed={json} onClick={() => setJson(!json)}>{json ? 'Rows' : 'JSON'}</button> : null}
+          <button className={`btn-ghost ${msgView ? 'btn-on' : ''}`} aria-pressed={msgView} onClick={() => setMsgView(!msgView)}>Message</button>
+          {cur.hasRows && <button className={`btn-ghost ${chart ? 'btn-on' : ''}`} aria-pressed={chart} onClick={() => setChart(!chart)}>Chart</button>}
+        </div>}
+        {results.some((r) => r.hasRows && !r.error) && <button className="btn-ghost" onClick={exportAll} title="One CSV file per result tab">Export all tabs</button>}
+      </div>
+      </div>
+      </div>
+      {/* editing has a row of its own: beside the tabs it pushed Send changes out of the window */}
+      {canEdit && !chart && !msgView && <div className="toolbar bg-canvas text-[12px] py-1!" role="toolbar" aria-label="Edit the result">
+        <div className="tool-group">
           <button className="btn-ghost" onClick={addRow}>Add row</button>
           <button className="btn-ghost" onClick={duplicate} disabled={!picked.length}>Duplicate {rowsText(picked.length)}</button>
           <button className="btn-ghost" onClick={delRows} disabled={!picked.length}>{keepRows ? 'Keep' : 'Delete'} {rowsText(picked.length)}</button>
           <button className="btn-ghost" onClick={setValue} disabled={!live.length}>Set value</button>
+        </div>
+        <div className="tool-group">
           <button className="btn-ghost" onClick={undo} disabled={!hist.current.some((h) => h.id === rid)}>Undo</button>
           <button className="btn-ghost" onClick={redo} disabled={!undone.current.some((h) => h.id === rid)}>Redo</button>
+        </div>
+        <span className="flex-1" />
+        <div className="tool-group">
           <button className="btn-ghost" onClick={preview} disabled={!pendCount(P)}>Preview SQL</button>
           <button className="btn-ghost" onClick={discard} disabled={!pendCount(P)}>Discard</button>
-          <button className={pendCount(P) ? 'btn-primary' : 'btn-ghost'} onClick={commit} disabled={!pendCount(P)}>Send changes{pendCount(P) ? ` (${pendCount(P)} pending)` : ''}</button>
-        </>}
-        {cur?.docs?.length ? <button className="btn-ghost" aria-pressed={json} onClick={() => setJson(!json)}>{json ? 'Rows' : 'JSON'}</button> : null}
-        {cur && !cur.error && <button className={`btn-ghost ${msgView ? 'btn-on' : ''}`} aria-pressed={msgView} onClick={() => setMsgView(!msgView)}>Message</button>}
-        {cur?.hasRows && !cur.error && <button className={`btn-ghost ${chart ? 'btn-on' : ''}`} aria-pressed={chart} onClick={() => setChart(!chart)}>Chart</button>}
-        {results.some((r) => r.hasRows && !r.error) && <button className="btn-ghost" onClick={exportAll} title="One CSV file per result tab">Export all tabs</button>}
-      </div>
-      </div>
+          <button className={pendCount(P) ? 'btn-primary py-px' : 'btn-ghost'} onClick={commit} disabled={!pendCount(P)}>Send changes{pendCount(P) ? ` (${pendCount(P)} pending)` : ''}</button>
+        </div>
+      </div>}
       {error && <div className="px-3 py-2.5 text-[12.5px] text-del border-b border-rule bg-[color-mix(in_srgb,var(--del)_8%,transparent)]" role="alert">{error}</div>}
       {!results.length && !running && !error && <div className="px-8 py-10 max-w-[52ch] text-ink-2 text-[14px] leading-normal font-sans">
         <p className="m-0">Type a statement and run it. The results show here, one tab per statement.</p>
@@ -837,7 +861,7 @@ function MessageView({ sid, item, notify }: { sid: string; item: ExecItem; notif
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <pre className="flex-1 overflow-auto m-0 px-4 py-3 text-[12px] whitespace-pre-wrap" data-ctx="results">{text}</pre>
-      <div className="toolbar bg-canvas"><button onClick={() => saveBlob(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }), 'message.txt')}>Save as text</button><button onClick={() => copyText(text).then(() => notify('Copied the message'), (e) => notify(String(e)))}>Copy</button></div>
+      <div className="toolbar bg-canvas border-b-0! border-t border-rule"><button onClick={() => saveBlob(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }), 'message.txt')}>Save as text</button><button onClick={() => copyText(text).then(() => notify('Copied the message'), (e) => notify(String(e)))}>Copy</button></div>
     </div>
   )
 }

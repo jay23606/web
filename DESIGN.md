@@ -46,6 +46,9 @@ Concept: the connection's colour runs the room.
   sticks to the bottom of the body, so a form taller than the window keeps Save and Cancel in reach.
 - **Rows of tabs with actions:** the tabs scroll in their own box and the actions sit beside it, never inside the
   scroller (the results strip in `QueryTab.tsx`). An action that can scroll out of sight looks like a missing feature.
+- **Toolbars hold groups:** wrap related buttons in `tool-group`. A group moves to the next line as one (at phone width groups dissolve), and the space
+  between groups is wider than inside them. The filled button never touches its neighbours or the edge of the bar. A
+  toolbar wraps, it never hides an action behind a sideways scroll.
 - **Keys are spelled out:** `Cmd`, `Ctrl`, `Shift`, not ⌘ and ⇧. The mono face has no such glyphs and the fallback is
   too small to read.
 - **Empty lists say so:** a table with no indexes, a panel with no saved queries: one sentence, and the way to add one.
