@@ -435,6 +435,8 @@ test.describe('tools added with the new engines', () => {
     await anything(page, 'Save a notebook report')
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel('Title').fill('City report')
+    // Save report is the filled button, as in every dialog
+    expect(await dialog.getByRole('button', { name: 'Save report' }).evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     const download = page.waitForEvent('download')
     await dialog.getByRole('button', { name: 'Save report' }).click()
     const file = await download
