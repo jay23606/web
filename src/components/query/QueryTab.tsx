@@ -29,7 +29,7 @@ import { cfg } from '../../utils/config'
 import { foldedIndexes, loadHashes, saveHashes, stmtHash } from '../../utils/folds'
 import { ItemMenu } from '../grid/ItemMenu'
 import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfind'
-import { dupVals, editedMap, emptyPend, pendCount, planBody, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
+import { dupVals, editedMap, emptyPend, leftOver, onNewRows, pendCount, planBody, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
 import { CellEditor, type CellTarget } from '../grid/CellEditor'
 import { ExplainDialog } from './ExplainDialog'
 import { completionKeys, completionSource, type Env } from './Completion'
@@ -127,6 +127,8 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   const [pends, setPends] = useState<Record<string, Pend>>({})
   const pendsRef = useRef(pends); pendsRef.current = pends
   const hist = useRef<Step[]>([]), undone = useRef<Step[]>([])
+  const pendsNow = useRef(pends); pendsNow.current = pends
+  const sent = useRef<Pend>(emptyPend()) // the changes the last plan was made from
   const nextId = useRef(1)
   const [plan, setPlan] = useState<Plan | null>(null)
   const busy = useRef(false)
@@ -655,23 +657,38 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   const redo = () => step(undone.current, hist.current, 'Nothing to redo')
   const discard = () => dropPend(rid)
   const makePlan = async (): Promise<Plan | null> => {
+    sent.current = P
     try { return await api<Plan>('POST', `/sessions/${sid}/plan`, planBody(rid, curCols, cur!.cells, P)) } catch (e) { notify(e instanceof Error ? e.message : String(e)); return null }
   }
   // after a commit the statement runs again for the fresh rows (and a fresh resultId); the other result tabs stay
-  const refresh = async (idx: number, item: ExecItem) => {
+  const refresh = async (idx: number, item: ExecItem, added: number) => {
+    const want = Math.max(item.cells.length + added, 1) // the new rows on top of what was loaded
     try {
-      const r = await api<{ results: ExecItem[] }>('POST', `/sessions/${sid}/exec`, { text: item.stmt, limit: Math.max(item.cells.length, 1), vars: {}, tab: pinId, pin: pinned ? pinId : undefined })
+      const r = await api<{ results: ExecItem[] }>('POST', `/sessions/${sid}/exec`, { text: item.stmt, limit: want, vars: {}, tab: pinId, pin: pinned ? pinId : undefined })
       if (!r.results[0] || r.results[0].error) return notify(r.results[0]?.error ?? 'Could not reload the result')
       let next: ExecItem = { ...normItem(r.results[0]), pageSize: item.pageSize }
-      while (next.truncated && next.cells.length < item.cells.length) { // the server caps one run at the row limit: load the rest of a grown result
-        const n = await moreOf(next, item.cells.length - next.cells.length)
+      while (next.truncated && next.cells.length < want) { // the server caps one run at the row limit: load the rest of a grown result
+        const n = await moreOf(next, want - next.cells.length)
         if (!n || n.cells.length <= next.cells.length) break
         next = n
+      }
+      const late = pendsNow.current[item.resultId ?? '']
+      if (pendCount(late)) { // edited while the changes were on their way: the edits move to the same rows of the new result
+        const { p, lost } = onNewRows(late, item.columns, item.cells, next.cells)
+        dropPend(item.resultId ?? '')
+        if (next.resultId) setPends((m) => ({ ...m, [next.resultId!]: p }))
+        if (lost) notify('Changes to rows that moved or are gone were dropped')
       }
       setResults((all) => all.map((x, i) => (i === idx ? { ...next, pinned: x.pinned } : x)))
     } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
-  const applied = () => { const was = active, item = cur!; setPlan(null); discard(); setSel(null); notify('Changes sent'); refresh(was, item) }
+  const applied = () => {
+    const was = active, item = cur!, { p, late } = leftOver(sent.current, pendsNow.current[rid] ?? emptyPend())
+    setPlan(null); dropPend(rid); setSel(null)
+    if (pendCount(p)) setPends((m) => ({ ...m, [rid]: p })) // changed since: still to send
+    notify(late ? 'Changes sent. A new row was changed while it was being sent: that change is not in it' : pendCount(p) ? 'Changes sent, except what you changed since' : 'Changes sent')
+    refresh(was, item, sent.current.inserts.length)
+  }
   const preview = async () => { if (!canEdit || !pendCount(P)) return notify('No pending changes'); const p = await makePlan(); if (p) setPlan(p) }
   const commit = async () => {
     if (!canEdit || !pendCount(P)) return notify('No pending changes')

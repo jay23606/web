@@ -268,6 +268,60 @@ test.describe('editing', () => {
     await expect(page.locator('.cm-content').last()).toContainText('select 42 as kept, 43 as too')
   })
 
+  test('undo steps back in order, and an edit made while the changes are sent stays pending', async ({ page }) => {
+    await connect(page, 'masked')
+    await runSQL(page, "insert or replace into customers (id, name, city) values (60, 'Slow', 'One'), (61, 'Next', 'Two')")
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' }), staged = page.getByRole('region', { name: 'Staged changes' })
+    const set = async (from: string, col: string, to: string) => {
+      await grid.getByRole('gridcell', { name: from, exact: true }).dblclick()
+      const edit = page.getByRole('dialog', { name: `Edit ${col}` })
+      await edit.getByRole('textbox', { name: `Value of ${col}` }).fill(to)
+      await edit.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(grid.getByRole('gridcell', { name: to, exact: true })).toBeVisible()
+    }
+    const act = (action: string) => page.evaluate((a) => { window.dispatchEvent(new CustomEvent('manydb:action', { cancelable: true, detail: { action: a } })) }, action)
+    await set('Two', 'city', 'Two b')
+    await set('One', 'city', 'One b')
+    await set('Two b', 'city', 'Two c')
+    await act('undo') // the last change, although another row's comes later in the list
+    await expect(grid.getByRole('gridcell', { name: 'Two b', exact: true })).toBeVisible()
+    await expect(grid.getByRole('gridcell', { name: 'One b', exact: true })).toBeVisible()
+
+    let go = () => {}
+    const held = new Promise<void>((r) => { go = r })
+    await page.route('**/apply', async (route) => { await held; await route.continue() })
+    await staged.getByRole('button', { name: 'Send changes' }).click()
+    await set('Slow', 'name', 'Late')
+    go()
+    await expect(page.getByText('Changes sent, except what you changed since')).toBeVisible()
+    await expect(staged).toContainText(/1\s*staged change/)
+    await staged.getByRole('button', { name: 'Send changes' }).click()
+    await expect(staged).toHaveCount(0)
+    await act('redo') // nothing that was sent comes back
+    await expect(page.getByText('Nothing to redo')).toBeVisible()
+    await expect(grid.getByRole('gridcell', { name: 'Late', exact: true })).toBeVisible()
+  })
+
+  test('rows are read only while the primary key column is hidden, and the page says why', async ({ page }) => {
+    await connect(page, 'masked')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' }), columns = page.getByRole('button', { name: /^Columns/ })
+    await expect(page.getByRole('button', { name: 'Add row' })).toBeVisible()
+    await columns.click()
+    await page.getByRole('checkbox', { name: 'id', exact: true }).uncheck()
+    await page.keyboard.press('Escape')
+    await expect(page.getByText('read only', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add row' })).toHaveCount(0)
+    await grid.getByRole('gridcell', { name: 'Ann', exact: true }).dblclick()
+    await expect(page.getByRole('status')).toContainText('primary key column id is hidden')
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await columns.click()
+    await page.getByRole('checkbox', { name: 'id', exact: true }).check() // the choice is remembered per table: put it back
+    await expect(page.getByRole('button', { name: 'Add row' })).toBeVisible()
+  })
+
   test('a committed change is undone from the history, with a warning when the row changed since', async ({ page }) => {
     await connect(page, 'masked')
     await runSQL(page, "insert or replace into customers (id, name, city) values (50, 'Undo', 'Before')")
