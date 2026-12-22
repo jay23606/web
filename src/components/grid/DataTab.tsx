@@ -17,7 +17,7 @@ import { ExportDialog } from '../tools/ExportDialog'
 import { ImportDialog } from '../tools/ImportDialog'
 import { PageDialog } from './PageDialog'
 import { SetValueDialog } from './SetValueDialog'
-import { dupVals, rowsText, selectedRows, toggleMarks } from '../../utils/pending'
+import { dupVals, emptyPend, leftOver, pendCount, rowsText, selectedRows, takeStep, toggleMarks, type Pend, type Step } from '../../utils/pending'
 import { SortDialog } from './SortDialog'
 import { TabMenu } from '../shell/TabMenu'
 import { Tree } from './Tree'
@@ -37,7 +37,6 @@ import { JsonView } from './JsonView'
 type Edits = Record<string, Record<string, Val>>
 type Insert = { id: number; vals: Record<string, Val> }
 type View = 'data' | 'structure' | 'json' | 'tree' | 'ddl'
-type Pend = { edits: Edits; deletes: Set<string>; inserts: Insert[] }
 
 export function DataTab({ sid, info, meta, obj, notify, active, initFilters, initView, onFollow, onDirty, onFilters, onSql }: { onSql?: (sql: string) => void; sid: string; info: SessionInfo; meta: Meta; obj: ObjRef; notify: (m: string) => void; active?: boolean; initFilters?: FilterSet; initView?: View; onFollow?: (ref: ObjRef, f: FilterSet) => void; onDirty?: (dirty: boolean) => void; onFilters?: (f: FilterSet) => void }) {
   const base = `/sessions/${sid}`
@@ -91,7 +90,13 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const setView = async (v: View) => { if (v !== view && view === 'structure' && structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; setViewNow(v) }
   useEffect(() => { onFilters?.(filters) }, [filters]) // eslint-disable-line react-hooks/exhaustive-deps
   const noPkTold = useRef(false)
-  const redo = useRef<Pend[]>([])
+  // undo and redo step through the states of the pending changes; now is the state on screen, one object per state
+  const hist = useRef<Step[]>([]), undone = useRef<Step[]>([])
+  const now = useMemo((): Pend => ({ edits, deletes, inserts }), [edits, deletes, inserts])
+  const nowRef = useRef(now); nowRef.current = now
+  const sent = useRef<Pend>(now) // the changes the last plan was made from
+  const setPend = (p: Pend) => { setEdits(p.edits); setDeletes(p.deletes); setInserts(p.inserts) }
+  const record = () => { undone.current = []; if (hist.current.at(-1)?.p !== now) hist.current.push({ id: 't', p: now }) } // before a change; one that touches several rows is one step
   const colRef = useRef(0)
   const cc = () => Math.max(0, Math.min(colRef.current, (rowsQ.data?.columns.length ?? 1) - 1)) // the cursor column, clamped: hiding it leaves colRef past the end
   const nextId = useRef(1)
@@ -162,7 +167,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const pending = Object.keys(edits).length + deletes.size + inserts.length
   useEffect(() => { onDirty?.(pending > 0 || structDirty) }, [pending, structDirty]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
-  const clearPending = () => { setEdits({}); setDeletes(new Set()); setInserts([]); setSelected(null) }
+  const clearPending = () => { hist.current = []; undone.current = []; setPend(emptyPend()); setSelected(null) }
   const guard = async () => pending === 0 || (await confirm('Discard pending changes?', undefined, 'Discard'))
   const reload = async () => { if (await guard()) { clearPending(); setNonce((n) => n + 1) } }
   const change = <T,>(set: (v: T) => void) => async (v: T) => { if (await guard()) { clearPending(); setOffset(0); set(v) } }
@@ -198,6 +203,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     const gone = [...Object.keys(edits), ...deletes].filter((k) => !keyed.hasKey || !keyed.byKey.has(k)).length
     if (!keyed.hasKey) { setEdits({}); setDeletes(new Set()) }
     else { setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k]) => keyed.byKey.has(k)))); setDeletes((d) => new Set([...d].filter((k) => keyed.byKey.has(k)))) }
+    if (gone) { hist.current = []; undone.current = [] }
     if (gone) notify('The table was reloaded: pending changes to rows that moved or are gone were dropped')
   }, [res, stale]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -244,9 +250,14 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }, [res, keyed, edits, deletes, inserts])
 
   const onEdit = (key: string, col: string, v: Val) => {
-    redo.current = []
+    record()
     if (key[0] === 'n') setInserts((l) => l.map((n) => ('n' + n.id === key ? { ...n, vals: { ...n.vals, [col]: v } } : n)))
     else setEdits((e) => ({ ...e, [key]: { ...e[key], [col]: v } }))
+  }
+  const step = (from: Step[], to: Step[], none: string) => {
+    const p = takeStep(from, to, 't', now); if (!p) return notify(none)
+    const here = (k: string) => keyed.byKey.has(k) // a reload may have taken rows of an earlier state away
+    setPend({ edits: Object.fromEntries(Object.entries(p.edits).filter(([k]) => here(k))), deletes: new Set([...p.deletes].filter(here)), inserts: p.inserts })
   }
   const onSort = (col: string, additive: boolean) => change<Sort[]>(setSortChosen)((() => {
     const cur = sort.find((s) => s.Column === col)
@@ -255,18 +266,18 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     return cur.Desc ? rest : [...rest, { Column: col, Desc: true }]
   })())
 
-  const addRow = () => { redo.current = []; const id = nextId.current++; setInserts((l) => [...l, { id, vals: {} }]); setSelected('n' + id); setFocusCell({ row: 'n' + id, col: Math.max(0, res?.columns.findIndex((c) => !c.pk) ?? 0), n: ++focusN.current }) } // the grid scrolls to the new row
+  const addRow = () => { record(); const id = nextId.current++; setInserts((l) => [...l, { id, vals: {} }]); setSelected('n' + id); setFocusCell({ row: 'n' + id, col: Math.max(0, res?.columns.findIndex((c) => !c.pk) ?? 0), n: ++focusN.current }) } // the grid scrolls to the new row
   // the row actions cover the shift-selected rows, else the cursor row
   const picked = selectedRows(rows, cursor.range, selected), keepRows = picked.length > 0 && picked.every((r) => r.state === 'deleted')
   const duplicate = () => {
     if (!picked.length || !res) return
-    redo.current = []
+    record()
     const add = picked.map((r) => ({ id: nextId.current++, vals: dupVals(res.columns, r.cells, editedAll[r.key], show) }))
     setInserts((l) => [...l, ...add]); setSelected('n' + add[0].id)
   }
   const del = () => {
     if (!picked.length) return
-    redo.current = []
+    record()
     const keys = picked.map((r) => r.key)
     setInserts((l) => l.filter((n) => !keys.includes('n' + n.id)))
     setDeletes((d) => toggleMarks(d, keys.filter((k) => k[0] !== 'n')))
@@ -286,10 +297,19 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     inserts: inserts.map((n) => n.vals),
   })
   const makePlan = async (): Promise<Plan | null> => {
+    sent.current = now
     try { return await api<Plan>('POST', `${base}/plan`, body()) } catch (e) { notify(e instanceof Error ? e.message : String(e)); return null }
   }
   // only the grid's own commit sends the staged edits; a plan from a tool (bulk update, column edit, move column) leaves them staged
-  const applied = (own: boolean) => { setPlan(null); if (own) clearPending(); setNonce((n) => n + 1); cols.refetch(); notify(own ? 'Changes sent' : pending > 0 ? 'Change applied. Your staged changes were kept; review them, they were made against the earlier data' : 'Change applied') }
+  const applied = (own: boolean) => {
+    setPlan(null); setNonce((n) => n + 1); cols.refetch()
+    if (own) {
+      const { p, late } = leftOver(sent.current, nowRef.current)
+      clearPending(); setPend(p) // what was changed while the rest was on its way is still to send
+      return notify(late ? 'Changes sent. A new row was changed while it was being sent: that change is not in it' : pendCount(p) ? 'Changes sent, except what you changed since' : 'Changes sent')
+    }
+    notify( pending > 0 ? 'Change applied. Your staged changes were kept; review them, they were made against the earlier data' : 'Change applied')
+  }
   const previewSql = async () => { const p = await makePlan(); if (p) ownPlan(p) }
   const busy = useRef(false) // a second click while the first is still planning or sending would duplicate inserts
   const commit = async () => {
@@ -396,7 +416,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   async function pasteRows() {
     if (!res?.editable) return notify('This table is not editable')
     const lines = await clipRows(); if (!lines.length) return
-    redo.current = []
+    record()
     const made = lines.map((cells) => { const id = nextId.current++; return { id, vals: Object.fromEntries(cells.slice(0, res.columns.length).map((v, i) => [res.columns[i].name, asVal(v)])) } })
     setInserts((l) => [...l, ...made]); setSelected('n' + made[made.length - 1].id)
     notify(`Pasted ${made.length} row${made.length === 1 ? '' : 's'}`)
@@ -465,8 +485,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const keyActions: Record<string, () => void> = {
     reload_tab: reload, filters: () => setShowBar(!showBar), columns: () => colsMenu.current?.toggle(),
     add_row: () => (view === 'structure' ? structCtl.current?.add() : addRow()), duplicate_rows: duplicate, delete_rows: () => (view === 'structure' ? structCtl.current?.del() : del()), commit, preview: previewSql, discard: clearPending,
-    undo: () => { const m = marks[marks.length - 1]; if (m) { redo.current.push({ edits, deletes, inserts }); m.revert() } },
-    redo: () => { const s = redo.current.pop(); if (!s) return notify('Nothing to redo'); setEdits(s.edits); setDeletes(s.deletes); setInserts(s.inserts) },
+    undo: () => step(hist.current, undone.current, 'Nothing to undo'), redo: () => step(undone.current, hist.current, 'Nothing to redo'),
     set_value: () => { if (view === 'structure') return structCtl.current?.toggle(); if (!res?.editable || !selRow || selRow.state === 'deleted') return notify(res?.editable ? 'Select a row first' : 'This result is not editable'); setDlg('setvalue') },
     paste_rows: pasteRows, paste_cells: pasteCells, quick_filter: quickFilter, follow_fk: followFk,
     page_settings: () => setDlg('page'), sort_columns: () => setDlg('sort'),
@@ -591,7 +610,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
                     {m.kind === 'delete' && <del className="text-del decoration-1">remove {m.where}</del>}
                     {m.kind === 'update' && <><span className="text-ink-2">{m.col} on {m.where}:  </span><del className="text-del decoration-1">{clip(m.from ?? 'NULL', 80)}</del> <ins className="text-edit no-underline">{clip(m.to ?? 'NULL', 80)}</ins></>}
                   </span>
-                  <button className="btn-ghost" onClick={m.revert} aria-label={`Undo change to ${m.where}${m.col ? `, column ${m.col}` : ''}`}>Undo</button>
+                  <button className="btn-ghost" onClick={() => { record(); m.revert() }} aria-label={`Undo change to ${m.where}${m.col ? `, column ${m.col}` : ''}`}>Undo</button>
                 </div>
               ))}
             </div>
