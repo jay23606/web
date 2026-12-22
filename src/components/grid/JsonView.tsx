@@ -1,14 +1,14 @@
 // JsonView: documents pretty-printed and coloured (keys, strings, numbers, true/false/null), one block per document.
 // Each document is one escaped HTML string, so a page of hundreds of documents is a few hundred nodes, not tens of thousands.
 import { useMemo } from 'react'
+import { reformat } from '../../utils/jsonText'
 
 const TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g
 
 // Same colours as the Tree view: keys dim, strings green, numbers / true / false / null amber.
 // indent: pretty-print with that many spaces; null keeps the text as it is (grid cells).
 export function colour(doc: string, indent: number | null = 2): string {
-  let text = doc
-  if (indent !== null) { try { text = JSON.stringify(JSON.parse(doc), null, indent) } catch { /* not JSON: shown as it is */ } }
+  const text = indent === null ? doc : reformat(doc, indent) ?? doc // not JSON: shown as it is
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(TOKEN, (m, str, colon) =>
     str ? (colon ? `<span class="text-ink-2">${str}</span>${colon}` : `<span class="text-new">${str}</span>`)
       : `<span class="text-edit">${m}</span>`)
