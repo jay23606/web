@@ -127,6 +127,12 @@ test.describe('SQL editor', () => {
     await expect(page.getByText(/4 rows in \d+ ms/)).toBeVisible()
   })
 
+  test('the editor is set in the data face', async ({ page }) => {
+    await connect(page, 'shop')
+    await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+    expect(await page.locator('.cm-content').last().evaluate((e) => getComputedStyle(e).fontFamily)).toContain('Martian Mono')
+  })
+
   test('several statements give one result tab each, and an error stays with its statement', async ({ page }) => {
     await connect(page, 'shop')
     await runSQL(page, 'select 1 as one; select nope from customers; select 3 as three')
