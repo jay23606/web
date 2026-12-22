@@ -635,7 +635,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
           {res?.editable && !stale && marks.length === 0 && !!res.cells.length && <span className="text-ink-3 mr-3 max-[900px]:hidden" title="Double-click a cell, or select it and press Enter, to change its value. Changes are staged until you send them.">Double-click a cell to edit it</span>}
           {res?.truncated && <span className="chip border-edit text-edit">stopped at the row limit</span>}
           {rowsQ.isFetching && <span className="text-ink-3">Loading…</span>}
-          <label className="flex items-center gap-1.5 text-ink-2">Rows per page <input className="w-[72px] text-right" type="number" min={1} aria-label="Rows per page" defaultValue={limit} key={limit}
+          <label className="flex items-center gap-1.5 text-ink-2">Rows per page <input className="w-[96px] text-right" type="number" min={1} aria-label="Rows per page" defaultValue={limit} key={limit}
             onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} onBlur={(e) => {
               const n = Number(e.target.value)
               if (!Number.isInteger(n) || n < 1) { notify('Rows per page must be a whole number of 1 or more.'); e.target.value = String(limit); return }

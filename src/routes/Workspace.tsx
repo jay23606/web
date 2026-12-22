@@ -295,7 +295,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const tagColor = meta.data.tags?.find((t) => t.name === i.tag)?.color
   // a preset colour is drawn as the theme's colour of that name, so it changes with the theme (themed)
   const accentColor = i.color || tagColor
-  const accent = accentColor ? ({ '--accent': themed(accentColor), '--on-accent': onAccent(themedHex(accentColor) ?? '') } as CSSProperties) : undefined
+  const accent = accentColor ? ({ '--accent': themed(accentColor), '--accent-ink': `color-mix(in srgb, ${themed(accentColor)} var(--accent-share), var(--ink))`, '--on-accent': onAccent(themedHex(accentColor) ?? '') } as CSSProperties) : undefined
   const risky = /^(prod|production|live|staging|stage)/i.test(i.tag || '')
 
   const p = split ? focus : 0 // the focused pane; new tabs open there
@@ -788,7 +788,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
           <button className="btn-ghost flex-none px-1.5 py-0 leading-5 text-inherit" onClick={() => setInfoDlg(true)} title="Connection details">details</button>
           <span className="truncate max-[760px]:hidden">{i.database}{i.schema && i.caps.Schemas ? `.${i.schema}` : ''}</span>
           <span className="flex-1" />
-          <button className={`btn-ghost flex-none px-1.5 py-0 leading-5 ${drawer === 'jobs' ? 'btn-on' : 'text-inherit'}`} aria-pressed={drawer === 'jobs'} title="Background jobs: imports, exports, backups, searches" onClick={() => setDrawer(drawer === 'jobs' ? '' : 'jobs')}>Jobs{jobs.jobs.length ? <span className={`ml-1.5 chip ${jobs.running ? 'border-accent text-accent' : ''}`}>{jobs.running || jobs.jobs.length}</span> : ''}</button>
+          <button className={`btn-ghost flex-none px-1.5 py-0 leading-5 ${drawer === 'jobs' ? 'btn-on' : 'text-inherit'}`} aria-pressed={drawer === 'jobs'} title="Background jobs: imports, exports, backups, searches" onClick={() => setDrawer(drawer === 'jobs' ? '' : 'jobs')}>Jobs{jobs.jobs.length ? <span className={`ml-1.5 chip ${jobs.running ? 'border-accent text-accent-ink' : ''}`}>{jobs.running || jobs.jobs.length}</span> : ''}</button>
         </div>
       )}
       {dropImport && <ImportDialog sid={sid} table={dropImport.obj} file={dropImport.file} notify={notify} onClose={() => setDropImport(null)} onDone={() => { setDropImport(null); qc.invalidateQueries() }} />}

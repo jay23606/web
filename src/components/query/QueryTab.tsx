@@ -154,8 +154,8 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     if (d.autoPinned && !pinnedRef.current) notify('This tab now keeps one connection until COMMIT or ROLLBACK')
     setPinned(!!d.pinned); setInTx(!!d.inTx)
   }
-  // the server rolled the tab's open transaction back (idle for 10 minutes) and refused this request: its error says so and carries the tab's state
-  const txLost = (e: unknown) => { if (e instanceof ApiError && e.body?.transactionLost) txState(e.body) }
+  // an error that may have ended the tab's open transaction (rolled back after 10 idle minutes, or by a save that failed) carries the tab's state
+  const txLost = (e: unknown) => { if (e instanceof ApiError && e.body) txState(e.body) }
   useEffect(() => {
     const gone = () => { if (pinnedRef.current) beacon(`/sessions/${sid}/pin/${pinId}`) } // the server also sweeps pins idle for 10 minutes
     window.addEventListener('pagehide', gone)
@@ -679,7 +679,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const discard = () => dropPend(rid)
   const makePlan = async (): Promise<Plan | null> => {
     sent.current = P
-    try { return await api<Plan>('POST', `/sessions/${sid}/plan`, planBody(rid, curCols, cur!.cells, P)) } catch (e) { notify(e instanceof Error ? e.message : String(e)); return null }
+    try { return await api<Plan>('POST', `/sessions/${sid}/plan`, planBody(rid, curCols, cur!.cells, P)) } catch (e) { txLost(e); notify(e instanceof Error ? e.message : String(e)); return null }
   }
   // after a commit the statement runs again for the fresh rows (and a fresh resultId); the other result tabs stay
   const refresh = async (idx: number, item: ExecItem, added: number) => {
@@ -718,7 +718,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     try {
       const p = await makePlan(); if (!p) return
       if (p.gate.confirm || p.gate.password) return setPlan(p)
-      try { await api('POST', `/sessions/${sid}/apply`, { planId: p.planId, confirmed: true }); applied() } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
+      try { await api('POST', `/sessions/${sid}/apply`, { planId: p.planId, confirmed: true }); applied() } catch (e) { txLost(e); notify(e instanceof Error ? e.message : String(e)) }
     } finally { busy.current = false }
   }
   // find / replace over the result's rows; replace edits through the pending changes, so it is offered only when the result is editable
@@ -802,12 +802,13 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         {info.caps.QueryBuilder && <button onClick={onBuild} title="Pick tables, columns and filters without writing SQL">Query builder</button>}
         <button onClick={() => reformat('beautify')} title="Beautify SQL (the selection, else the statement at the cursor)">Beautify</button>
         <button onClick={() => reformat('uglify')} title="Uglify SQL (the selection, else the statement at the cursor)">Uglify</button>
-        {blockOn && <span className="px-2 border border-rule-2 rounded-[2px] text-[11.5px] text-ink-2" title="Block selection: the arrows grow the rectangle, Esc leaves">block</span>}
         <button onClick={toggleSecond} className={second !== null ? 'btn-on' : ''} aria-pressed={second !== null} title="Stack a second editor under this one">Split down</button>
         <button onClick={save} disabled={!text.trim()}>Save query</button>
         </div>}
       </div>
       {built ? <div className={showRes && (results.length > 0 || running || error) ? 'h-1/2 flex-none border-b border-rule' : 'flex-1 min-h-0'}>{built.above}</div> : <div className={`relative border-b border-rule ${second === null && pane === 0 ? '' : ''}`} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
+        {/* over the editor, not in the toolbar: a chip there pushes the buttons into a second line */}
+        {blockOn && <span className="absolute right-2 top-1 z-[3] px-2 border border-rule-2 rounded-[2px] bg-panel text-[11.5px] text-ink-2 pointer-events-none" role="status">Block selection</span>}
         <CodeMirror value={text} height={second === null ? `${edH}px` : `${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={(t) => { setText(t); syncFolds() }} onCreateEditor={(v) => { views.current[0] = v; view.current = v; restoreFolds(v) }} basicSetup={setup} />
         {second === null && <div role="separator" aria-orientation="horizontal" aria-label="Resize the editor" aria-valuenow={edH} aria-valuemin={80} aria-valuemax={900} tabIndex={0} title="Drag to resize the editor (or focus it and use the up and down arrows)"
           onKeyDown={(e) => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); e.stopPropagation(); const h = Math.max(80, Math.min(900, edH + (e.key === 'ArrowDown' ? 20 : -20))); setEdH(h); try { localStorage.setItem('manydb-editor-h', String(h)) } catch { /* private mode */ } }}
@@ -825,7 +826,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       <div role="tablist" aria-label="Results" className="flex flex-1 min-w-0 @max-[640px]:flex-none @max-[640px]:h-8 overflow-x-auto [scrollbar-width:none]">
         {results.map((r, i) => (
           <div key={i} role="tab" id={`${uid}-tab-${i}`} aria-controls={`${uid}-panel`} aria-selected={i === active} tabIndex={i === active ? 0 : -1} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActive(i) } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n = (i + (e.key === 'ArrowRight' ? 1 : results.length - 1)) % results.length; setActive(n); (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus() } }} className={`flex items-center gap-1.5 pl-3 pr-2.5 cursor-pointer whitespace-nowrap border-r border-rule ${i === active ? 'text-ink bg-panel shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2 hover:text-ink hover:bg-panel'}`} onClick={() => setActive(i)} title={r.stmt}>
-            <span role="img" className={r.error ? 'text-del' : 'text-new'} aria-label={r.error ? 'failed' : 'ok'}>{r.error ? '✗' : '✓'}</span>{pendCount(pends[r.resultId ?? '']) > 0 && <span className="text-edit" title="Pending changes">●</span>}{r.pinned && <span className="text-accent text-[10px]" title="Pinned: stays when you run again">pin</span>}<span className="text-ink-3">{i + 1}</span><span className="max-w-[28ch] truncate">{r.label ?? tabText(r.stmt)}</span>
+            <span role="img" className={r.error ? 'text-del' : 'text-new'} aria-label={r.error ? 'failed' : 'ok'}>{r.error ? '✗' : '✓'}</span>{pendCount(pends[r.resultId ?? '']) > 0 && <span className="text-edit" title="Pending changes">●</span>}{r.pinned && <span className="text-accent-ink text-[10px]" title="Pinned: stays when you run again">pin</span>}<span className="text-ink-3">{i + 1}</span><span className="max-w-[28ch] truncate">{r.label ?? tabText(r.stmt)}</span>
           </div>
         ))}
       </div>
@@ -873,7 +874,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       {explain && <ExplainDialog sid={sid} body={explain} onSql={onSql} notify={notify} onClose={() => setExplain(null)} />}
       {dlg === 'export' && cur && <ExportDialog sid={sid} notify={notify} onClose={() => setDlg('')} source={{ mode: 'query', text: cur.stmt, columns: [], limit, resultId: cur.resultId, loaded: cur.cells.length }} />}
       {dlg === 'setvalue' && cur?.table && live.length > 0 && <SetValueDialog sid={sid} schema={cur.table.schema} col={cur.columns[Math.min(colRef.current, ids.length - 1)].name} dialect={info.caps.Dialect} onClose={() => setDlg('')} onPick={(v) => { const c = cur.columns[Math.min(colRef.current, ids.length - 1)].name; setDlg(''); change((p) => live.reduce((q, r) => setEdit(q, r.key, c, v), p)) }} />}
-      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={applied} />}
+      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={applied} onFailed={txLost} />}
       {dlg === 'copyas' && <CopyAsDialog onClose={() => setDlg('')} onPick={(f) => { setDlg(''); copyRows(f) }} />}
       {dlg === 'cellsas' && <CopyAsDialog onClose={() => setDlg('')} onPick={(f) => { setDlg(''); copyCellsAs(f) }} />}
       {dlg === 'sort' && cur && <SortDialog columns={ids} sort={rsort} onClose={() => setDlg('')} onApply={(v) => { setDlg(''); setRsort(v) }} />}

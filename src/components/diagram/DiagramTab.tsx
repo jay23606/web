@@ -51,7 +51,7 @@ export function DiagramTab({ sid, info, focus, onStructure, onPlan }: { sid: str
               <ul className="m-0 p-0 list-none">
                 {t.columns.map((c) => (
                   <li key={c.name} className="flex gap-2 px-2.5 py-0.5 border-t border-rule">
-                    <span className="w-3 text-accent" aria-label={c.pk ? 'primary key' : fkCols.has(c.name) ? 'foreign key' : undefined}>{c.pk ? '#' : fkCols.has(c.name) ? '→' : ''}</span>
+                    <span className="w-3 text-accent-ink" aria-label={c.pk ? 'primary key' : fkCols.has(c.name) ? 'foreign key' : undefined}>{c.pk ? '#' : fkCols.has(c.name) ? '→' : ''}</span>
                     <span className="flex-1 min-w-0 truncate" title={c.name}>{c.name}</span><span className="text-ink-3 truncate max-w-[10ch]" title={c.type}>{c.type}</span>
                   </li>))}
               </ul>

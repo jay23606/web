@@ -110,7 +110,7 @@ export function GateFields({ gate, label, password, setPassword, onEnter }: { ga
 
 // PlanDialog previews statements the server planned and applies them. The server re-checks the
 // safe-mode gate on apply, so a wrong password or missing confirmation comes back as a 409 here.
-export function PlanDialog({ sid, plan, onClose, onApplied }: { sid: string; plan: Plan; onClose: () => void; onApplied: () => void }) {
+export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: string; plan: Plan; onClose: () => void; onApplied: () => void; onFailed?: (e: unknown) => void }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -121,7 +121,7 @@ export function PlanDialog({ sid, plan, onClose, onApplied }: { sid: string; pla
       onApplied()
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : String(e))
-      setBusy(false)
+      setBusy(false); onFailed?.(e)
     }
   }
   return (

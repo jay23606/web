@@ -42,7 +42,7 @@ export function Palette({ items, onClose, title, placeholder = 'Tables, queries,
       <div ref={list} className="mt-2 max-h-[50vh] overflow-auto font-mono text-[12.5px]" role="listbox">
         {shown.map((it, i) => (
           <div key={it.group + it.label + i} role="option" aria-selected={i === at} className={`flex items-center gap-3 px-2 py-1 rounded-[2px] cursor-pointer ${i === at ? 'bg-raised shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-panel'}`} onMouseEnter={() => setAt(i)} onClick={() => pick(it)}>
-            <span className={`w-20 flex-none text-[11px] ${it.group === 'action' || it.group === 'feature' ? 'text-accent' : 'text-ink-3'}`}>{it.group}</span><span className="flex-1 min-w-0 truncate">{it.label}</span>{it.detail && <span className="text-ink-3 text-[11.5px] truncate max-w-[40%]">{it.detail}</span>}
+            <span className={`w-20 flex-none text-[11px] ${it.group === 'action' || it.group === 'feature' ? 'text-accent-ink' : 'text-ink-3'}`}>{it.group}</span><span className="flex-1 min-w-0 truncate">{it.label}</span>{it.detail && <span className="text-ink-3 text-[11.5px] truncate max-w-[40%]">{it.detail}</span>}
           </div>
         ))}
         {!shown.length && <div role="status" className="p-2 text-ink-2">{empty}</div>}
