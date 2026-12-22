@@ -14,11 +14,15 @@ test('an error of the connection says what to do, any other error stands alone',
   assert.equal(downHint('ERROR: permission denied for table t'), '')
 })
 test('a failed save says what became of the changes', () => {
-  assert.equal(saveFailed('ERROR: check', false), 'Nothing was saved. Your changes are still here.\nERROR: check')
-  assert.match(saveFailed(REFUSED, false), /^Nothing was saved\./)
-  assert.match(saveFailed('unexpected EOF', false), /^The connection broke while saving\. Reload/) // the answer to COMMIT may be what was lost
-  assert.match(saveFailed('ERROR: x', true), /^A part of the changes may have been saved\./)
-  assert.equal(saveFailed('wrong password'), 'wrong password')
+  const failed = (message, body, status = 400) => saveFailed(Object.assign(new Error(message), { status, body }))
+  assert.equal(failed('ERROR: check', { partial: false }), 'Nothing was saved. Your changes are still here.\nERROR: check')
+  assert.match(failed('unexpected EOF', { partial: false, unknown: false }), /^Nothing was saved\./) // the server's word counts, not the text
+  assert.match(failed('timeout', { partial: false, unknown: true }), /^It is not known whether the changes were saved/)
+  assert.match(failed('timeout', { partial: true, unknown: true }), /^It is not known/)
+  assert.match(failed('ERROR: x', { partial: true }), /^A part of the changes may have been saved\./)
+  assert.equal(failed('wrong password', {}, 409), 'wrong password')
+  assert.match(failed('Bad Gateway', {}, 502), /^It is not known/) // a proxy, not manydb
+  assert.match(saveFailed(new TypeError('Failed to fetch')), /^It is not known[^]*Failed to fetch$/)
 })
 test('a text with thousands of lines is told apart', () => {
   assert.equal(manyLines('a\n'.repeat(MANY_LINES)), true)

@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { liveSort, tableStateBody } from '../../utils/tablestate'
-import { api, ApiError, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
+import { api, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { PlanDialog, confirm } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { FilterBar } from './FilterBar'
@@ -337,7 +337,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const send = async () => {
     const p = await makePlan(); if (!p) return
     if (p.gate.confirm || p.gate.password) { ownPlan(p); return }
-    try { await api('POST', `${base}/apply`, { planId: p.planId, confirmed: true }); applied(true) } catch (e) { notify(e instanceof ApiError ? saveFailed(e.message, e.body?.partial) : String(e)) }
+    try { await api('POST', `${base}/apply`, { planId: p.planId, confirmed: true }); applied(true) } catch (e) { notify(saveFailed(e)) }
   }
 
   const total = countQ.data

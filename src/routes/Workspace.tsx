@@ -953,7 +953,7 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
   type QRow = { Path: string; Name: string; Folder: string; SQL: string; Shared?: boolean }
   const [menu, setMenu] = useState<{ x: number; y: number; h?: { id: string; sql: string }; s?: QRow } | null>(null)
   const [dragQ, setDragQ] = useState<string | null>(null) // a saved query being dragged to another folder
-  const hist = useQuery({ queryKey: ['history', conn, q], queryFn: () => api<{ id: string; SQL?: string; sql: string; time: string }[]>('GET', '/history' + qs({ conn, q, limit: 200 })), enabled: kind === 'history', gcTime: 0 })
+  const hist = useQuery({ queryKey: ['history', conn, q], queryFn: () => api<{ id: string; SQL?: string; sql: string; time: string; unknown?: boolean }[]>('GET', '/history' + qs({ conn, q, limit: 200 })), enabled: kind === 'history', gcTime: 0 })
   const saved = useQuery({ queryKey: ['queries'], queryFn: () => api<{ Path: string; Name: string; Folder: string; SQL: string; Shared?: boolean; Modified?: string }[]>('GET', '/queries'), enabled: kind === 'queries', gcTime: 0 })
   const { refetch } = hist
   useEffect(() => { if (kind !== 'history') return; const h = () => { refetch() }; window.addEventListener(RAN, h); return () => window.removeEventListener(RAN, h) }, [kind, refetch]) // the panel stays open next to the editor: show what just ran
@@ -1043,7 +1043,7 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
         {kind === 'history' && hist.data?.length === 0 && <p className="m-0 px-3 py-3 font-sans text-[13px] text-ink-2">{q ? 'No statement in the history matches.' : 'Nothing has run on this connection yet. Statements you run and changes you send are kept here.'}</p>}
         {kind === 'queries' && saved.data && list.length === 0 && <p className="m-0 px-3 py-3 font-sans text-[13px] text-ink-2">No saved queries yet. Use Save query in the editor to keep one, or Import… to add a .sql file.</p>}
         {kind === 'history' && (hist.data ?? []).map((h) => (
-          <div key={h.id} className={HIST} tabIndex={0} onClick={() => onUse(h.sql)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(h.sql); else menuKey(e, { h: { id: h.id, sql: h.sql } }) } }} onContextMenu={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><pre className={HIST_PRE}>{h.sql}</pre><div className="text-ink-2 text-[11.5px]">{new Date(h.time).toLocaleString()}</div>
+          <div key={h.id} className={HIST} tabIndex={0} onClick={() => onUse(h.sql)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(h.sql); else menuKey(e, { h: { id: h.id, sql: h.sql } }) } }} onContextMenu={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><pre className={HIST_PRE}>{h.sql}</pre><div className="text-ink-2 text-[11.5px]">{new Date(h.time).toLocaleString()}{h.unknown && <span title="The server did not confirm this commit: look at the rows to see whether it was saved"> · may or may not be saved</span>}</div>
             <div className="flex flex-wrap gap-0.5 mt-1" onClick={(e) => e.stopPropagation()}>
               <button className={ITEM_BTN} onClick={() => onRun(h.sql)}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label="Actions for this statement" onClick={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><Icon n="more" /></button><button className={`${ITEM_BTN} btn-danger`} onClick={() => delHistory(h.id)}>Delete</button>
             </div></div>

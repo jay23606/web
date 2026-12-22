@@ -121,7 +121,7 @@ export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: s
       await api('POST', `/sessions/${sid}/apply`, { planId: plan.planId, confirmed: true, password })
       onApplied()
     } catch (e) {
-      setErr(e instanceof ApiError ? saveFailed(e.message, e.body?.partial) : String(e))
+      setErr(saveFailed(e))
       setBusy(false); onFailed?.(e)
     }
   }

@@ -5,7 +5,7 @@ import { api, qs } from '../../utils/api'
 import { Dialog } from '../shell/Dialogs'
 import { CARD, CARDS, TH, TD } from '../shell/ui'
 
-export type AuditEntry = { time: string; ui: string; user: string; connection: string; database?: string; action: string; statement: string; ok: boolean; error?: string; ms: number; rows?: number }
+export type AuditEntry = { time: string; ui: string; user: string; connection: string; database?: string; action: string; statement: string; ok: boolean; unknown?: boolean; error?: string; ms: number; rows?: number }
 
 export function AuditDialog({ connection, onClose }: { connection: string; onClose: () => void }) {
   const [all, setAll] = useState(false), [filter, setFilter] = useState('')
@@ -33,7 +33,7 @@ export function AuditDialog({ connection, onClose }: { connection: string; onClo
                   <tr key={i} className={CARD} data-ok={e.ok}>
                     <td className={`${TD} whitespace-nowrap`}>{!isNaN(Date.parse(e.time)) ? new Date(e.time).toLocaleString() : e.time}</td>
                     <td className={TD}>{e.ui}</td><td className={TD}>{e.user}</td><td className={TD}>{e.connection}</td>
-                    <td className={`${TD} whitespace-pre-wrap [overflow-wrap:anywhere]`}>{e.statement}{!e.ok && <div className="text-del">{e.error}</div>}</td>
+                    <td className={`${TD} whitespace-pre-wrap [overflow-wrap:anywhere]`}>{e.statement}{!e.ok && <div className={e.unknown ? 'text-ink-2' : 'text-del'}>{e.error}</div>}</td>
                   </tr>))}</tbody>
               </table>
             </div>
