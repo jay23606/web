@@ -235,6 +235,39 @@ test.describe('editing', () => {
     await expect(grid.getByRole('gridcell', { name: 'Ann', exact: true })).toBeVisible()
   })
 
+  test('leaving the workspace asks about staged changes, and typed SQL survives leaving and a reload', async ({ page }) => {
+    await connect(page, 'locked')
+    const url = page.url()
+    await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+    await page.locator('.cm-content').last().click()
+    await page.keyboard.insertText('select 42 as kept')
+    await page.reload() // right after typing
+    await expect(page.locator('.cm-content').last()).toContainText('select 42 as kept')
+    await page.locator('.cm-content').last().click()
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.insertText(', 43 as too')
+
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' })
+    await grid.getByRole('gridcell', { name: 'Bob', exact: true }).dblclick()
+    const edit = page.getByRole('dialog', { name: 'Edit name' })
+    await edit.getByRole('textbox', { name: 'Value of name' }).fill('Bobby')
+    await edit.getByRole('button', { name: 'Save', exact: true }).click()
+    const ask = page.getByRole('dialog', { name: 'Leave without sending the changes?' })
+    await page.goBack().catch(() => {}) // the navigation is refused
+    await ask.getByRole('button', { name: 'Stay' }).click()
+    await expect(ask).toHaveCount(0)
+    expect(page.url()).toBe(url)
+    await expect(grid.getByRole('gridcell', { name: 'Bobby', exact: true })).toBeVisible()
+
+    await page.goBack().catch(() => {})
+    await ask.getByRole('button', { name: 'Discard and leave' }).click()
+    await expect(page.getByText('4 connections')).toBeVisible()
+    await page.getByRole('button', { name: 'Resume' }).first().click()
+    await page.getByRole('tab', { name: /Query 1/ }).click()
+    await expect(page.locator('.cm-content').last()).toContainText('select 42 as kept, 43 as too')
+  })
+
   test('a committed change is undone from the history, with a warning when the row changed since', async ({ page }) => {
     await connect(page, 'masked')
     await runSQL(page, "insert or replace into customers (id, name, city) values (50, 'Undo', 'Before')")
