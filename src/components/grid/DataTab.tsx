@@ -313,9 +313,9 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   // prefix-key actions, answered only while this tab is the visible one
   const selRow = rows.find((r) => r.key === selected)
   const shown = (r: GridRow) => res!.columns.map((_, i) => show(editedAll[r.key]?.[res!.columns[i].name], r.cells[i]))
-  const copyRows = (f: CopyFormat) => { // the selected row, else every row on the page
+  const copyRows = (f: CopyFormat) => { // the selected rows, else every row on the page
     if (!res) return
-    const list = selRow ? [selRow] : rows.filter((r) => r.state !== 'new')
+    const list = picked.length ? picked : rows.filter((r) => r.state !== 'new')
     copyText(formatRows(f, res.columns, list.map(shown), meta.config.csv, info.caps.Dialect, obj.Name)).then(() => notify(`Copied ${list.length} row${list.length === 1 ? '' : 's'}`), (e) => notify(String(e)))
   }
   const range = cursor.range

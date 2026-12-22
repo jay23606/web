@@ -198,6 +198,18 @@ test.describe('SQL editor', () => {
   })
 })
 
+test('two result columns of one name: opening a cell and sorting use the column that was clicked', async ({ page }) => {
+  await connect(page, 'shop')
+  await runSQL(page, "select 3 as id, 1 as id, 'x' as n union all select 1, 2, 'y'")
+  const grid = page.getByRole('grid', { name: 'Query result' }).last(), cell = (r: number, c: number) => grid.locator('[data-rk]').nth(r).locator(`[data-c="${c}"]`)
+  await grid.getByRole('columnheader').nth(1).click()
+  await expect(grid.getByRole('columnheader').nth(1)).toHaveAttribute('aria-sort', 'ascending')
+  await expect(grid.getByRole('columnheader').nth(0)).not.toHaveAttribute('aria-sort')
+  await expect(cell(0, 0)).toHaveText('3')
+  await cell(0, 1).dblclick()
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Value of id' })).toHaveValue('1')
+})
+
 test.describe('editing', () => {
   test('a cell edit is pending until it is sent, and can be previewed as SQL', async ({ page }) => {
     await connect(page, 'locked') // its own file: edits here do not disturb the other specs

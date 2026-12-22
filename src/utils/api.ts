@@ -177,7 +177,7 @@ export type Column = { Name: string; Type: string; Nullable: boolean; Default: s
 export type Filter = { Column: string; Op: string; Value: string; Enabled: boolean }
 export type FilterSet = { Filters: Filter[]; Or: boolean }
 export type Sort = { Column: string; Desc: boolean }
-export type ResultCol = { name: string; type: string; pk?: boolean }
+export type ResultCol = { name: string; type: string; pk?: boolean; id?: string } // id: tells two result columns of one name apart (columnIds)
 export type ResultData = {
   resultId?: string; columns: ResultCol[]; cells: (string | null)[][]; docs?: string[]; affected: number
   hasRows: boolean; message?: string; durationMs: number; truncated: boolean; editable: boolean

@@ -48,6 +48,7 @@ const AUTO_MIN = 64, AUTO_MAX = 360, SAMPLE = 200
 
 // numeric columns sit flush right, like a ledger; the type names are the drivers' own
 const NUMERIC = /^(small|big|tiny|medium|u)?int|^int\d|numeric|decimal|float|double|real|money|serial|^number|^dec\b|^fixed|^uint/i
+const idOf = (c: ResultCol) => c.id ?? c.name
 export const isNumeric = (type: string) => NUMERIC.test(type)
 
 // one character of the data face, measured once (Martian Mono at 80% width is narrower than a generic monospace guess)
@@ -118,7 +119,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
     else if (colRef && colRef.current > Math.max(0, columns.length - 1)) colRef.current = Math.max(0, columns.length - 1)
   }, [columns.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const defs = useMemo<ColumnDef<GridRow>[]>(
-    () => columns.map((c, i) => ({ id: c.name, header: c.name, accessorFn: (r) => r.cells[i] })),
+    () => columns.map((c, i) => ({ id: idOf(c), header: c.name, accessorFn: (r) => r.cells[i] })),
     [columns],
   )
   const table = useReactTable({ data: rows, columns: defs, getCoreRowModel: getCoreRowModel(), manualSorting: true })
@@ -127,7 +128,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
   // widths: a drag wins, then a saved width, then one sized from the first rows (computed once per column set, so paging does not shift the columns)
   const colKey = columns.map((c) => `${c.name}\0${c.type}`).join('\n') // each page brings a new columns array: key on what it holds
   const auto = useMemo(() => columns.map((c, i) => autoWidth(c, i, rows)), [colKey]) // eslint-disable-line react-hooks/exhaustive-deps
-  const colW = columns.map((c, i) => (drag?.name === c.name ? drag.px : widths?.[c.name] ?? auto[i] ?? COL_W))
+  const colW = columns.map((c, i) => (drag?.name === idOf(c) ? drag.px : widths?.[idOf(c)] ?? auto[i] ?? COL_W))
   const numeric = useMemo(() => columns.map((c) => isNumeric(c.type)), [columns])
   const lefts = colW.reduce<number[]>((a, _w, i) => (a.push(i ? a[i - 1] + colW[i - 1] : 0), a), [])
   const width = 48 + colW.reduce((a, b) => a + b, 0)
@@ -180,7 +181,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
     const top = scroller.current?.getBoundingClientRect().top ?? 0
     if (e.clientY - top <= ROW_H + 2) onAddColumn?.(); else onAddRow?.()
   }
-  const open = (row: GridRow, c: number, ro = false) => columns[c] && onOpen?.({ row: row.key, col: columns[c].name, readOnly: ro || !editable || row.state === 'deleted' })
+  const open = (row: GridRow, c: number, ro = false) => columns[c] && onOpen?.({ row: row.key, col: idOf(columns[c]), readOnly: ro || !editable || row.state === 'deleted' })
   const onKey = (e: React.KeyboardEvent) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return // defaultPrevented: the keymap already dispatched it
     const idx = curRow
@@ -247,7 +248,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
                 const kind = specialOf(ed, val, isNew)
                 const wkt = spatial && val ? cellWkt(val) : null
                 return (
-                  <div key={c.name} data-c={i} role="gridcell" aria-selected={sel && col === i} className={`${CELL} ${numeric[i] ? 'text-right' : ''} ${del ? `text-del line-through decoration-1 ${DEL_BG}` : kind ? 'text-ink-3 italic' : ''} ${
+                  <div key={idOf(c)} data-c={i} role="gridcell" aria-selected={sel && col === i} className={`${CELL} ${numeric[i] ? 'text-right' : ''} ${del ? `text-del line-through decoration-1 ${DEL_BG}` : kind ? 'text-ink-3 italic' : ''} ${
                       ed !== undefined ? MOD_BG : sel || inRange(v.index, i) ? SEL_BG : isNew ? NEW_BG : band || 'group-hover:bg-panel'} ${
                       sel && col === i ? CUR : ed !== undefined ? 'shadow-[inset_0_-2px_0_var(--edit)]' : ''}`} style={{ width: colW[i] }}
                     title={clip(ed !== undefined ? `was: ${row.cells[i] ?? 'NULL'}` : (wkt ?? val ?? 'NULL'), 2000)}
