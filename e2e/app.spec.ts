@@ -887,6 +887,23 @@ test.describe('keyboard', () => {
     await page.keyboard.press('e')
     await expect(page.getByRole('toolbar', { name: 'Query toolbar' })).toBeVisible()
   })
+
+  test('focus left and right reach the object list and the grid, and a menu gives the focus back', async ({ page }) => {
+    await connect(page, 'shop')
+    await item(page, 'orders').click()
+    const grid = page.getByRole('grid', { name: 'Table data' })
+    await expect(grid).toHaveAttribute('aria-rowcount', '3')
+    await grid.focus()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Shift+F10')
+    await expect(page.getByRole('menu', { name: 'Cell menu' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(grid).toBeFocused()
+    await page.keyboard.press('Control+h')
+    await expect(page.locator('[data-sb-item][aria-current=true]').first()).toBeFocused() // not the handle that resizes the sidebar
+    await page.keyboard.press('Control+l')
+    await expect(grid).toBeFocused()
+  })
 })
 
 test.describe('tools added with the new engines', () => {
