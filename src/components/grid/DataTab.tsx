@@ -25,7 +25,7 @@ import { match } from '../shell/Palette'
 import { Layer, MENU, at as place } from '../shell/Layer'
 import { BulkUpdateDialog } from '../tools/BulkUpdateDialog'
 import { ColumnDialog, planMoveColumn } from '../tools/ColumnDialogs'
-import { clipCell, copyText, formatRows, parseTabs, plainText, type CopyFormat } from '../../utils/copy'
+import { copyText, formatRows, plainText, readClip, type CopyFormat } from '../../utils/copy'
 import { cellsAs, columnText, rectOf, rectSize } from '../../utils/selection'
 import { cannot } from '../shell/Logo'
 import { columnDef, columnTip, listOf, menuItems } from '../../utils/contextmenu'
@@ -357,7 +357,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       return copyText(text).then(() => notify(`Copied ${(range.r1 - range.r0 + 1) * (range.c1 - range.c0 + 1)} cells`), (e) => notify(String(e)))
     }
     const v = shown(selRow)[cc()]
-    copyText(clipCell(v)).then(() => notify('Copied the cell'), (e) => notify(String(e)))
+    copyText(plainText([[v]])).then(() => notify('Copied the cell'), (e) => notify(String(e)))
   }
   const cellValue = (r: GridRow, ci: number) => show(editedAll[r.key]?.[res!.columns[ci].name], r.cells[ci])
   // copy_cells_as: the selected rectangle (else the cursor cell) in one of the seven formats; copy_column: every value of a column, one per line
@@ -415,7 +415,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     setCell({ row: row.key, col: res.columns[c].name, readOnly: !res.editable || stale || row.state === 'deleted' })
   }
   const clipRows = async () => { // clipboard text -> rows of cells
-    try { return parseTabs(await navigator.clipboard.readText()) } catch { notify('The browser did not allow reading the clipboard'); return [] }
+    try { return readClip(await navigator.clipboard.readText()) } catch { notify('The browser did not allow reading the clipboard'); return [] }
   }
   const asVal = (v: string | null): Val => (v === null ? { $: 'null' } : v)
   async function pasteRows() {
