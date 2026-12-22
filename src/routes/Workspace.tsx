@@ -281,8 +281,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   // the same object already open in this pane is shown; otherwise the current table tab is replaced when it has no pending changes.
   // Tabs with changes, editors and other pages are kept, and newTab (sidebar "Open in new tab") always adds.
   const openObj = (o: ObjRef, record = true, view?: 'structure' | 'ddl', newTab = false) => {
-    if (!['table', 'view', 'matview'].includes(o.Kind)) { // functions, procedures, sequences and types open their definition in an editor, as Show DDL does
-      api<{ text: string }>('GET', `/sessions/${sid}/object/ddl` + qs({ schema: o.Schema, name: o.Name, kind: o.Kind })).then((r) => newQuery(r.text), (e) => notify(e instanceof Error ? e.message : String(e)))
+    if (!['table', 'view', 'matview'].includes(o.Kind)) { // functions and procedures open as an edit script, sequences and types as their DDL, like the terminal
+      const what = o.Kind === 'function' || o.Kind === 'procedure' ? 'definition' : 'ddl'
+      api<{ text: string }>('GET', `/sessions/${sid}/object/${what}` + qs({ schema: o.Schema, name: o.Name, kind: o.Kind })).then((r) => newQuery(r.text), (e) => notify(e instanceof Error ? e.message : String(e)))
       return
     }
     if (record) { // cap 50, a new open drops the forward trail
