@@ -345,7 +345,8 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     v.dispatch({ selection: EditorSelection.create(v.state.selection.ranges.map((r) => v.state.wordAt(r.head) ?? r), v.state.selection.mainIndex) })
   }
   const focusPane = (k: number) => { const v = views.current[k]; if (v) { view.current = v; setPane(k); v.focus() } }
-  const toggleSecond = () => {
+  const toggleSecond = async () => {
+    if (second?.trim() && !(await confirm('Close the lower editor?', 'Its text is dropped.', 'Close editor'))) return
     if (second === null) { setSecond(''); setTimeout(() => focusPane(1), 50) } else { setSecond(null); views.current[1] = null; view.current = views.current[0]; setPane(0); views.current[0]?.focus() }
   }
   const stepFind = (f: (v: EditorView) => boolean) => {
@@ -382,7 +383,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   }
   const saveSqlAs = async () => {
     const name = await ask('Save SQL as', 'query.sql'); if (!name) return
-    saveBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), /\.\w+$/.test(name) ? name : name + '.sql')
+    saveBlob(new Blob([lower ? second : text], { type: 'text/plain;charset=utf-8' }), /\.\w+$/.test(name) ? name : name + '.sql')
   }
   // the selection if there is one, else the whole text
   const target = () => {
@@ -534,12 +535,15 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       savedAs.current = name; lastSaved.current = text; onSaved?.(name); return true
     } catch (e) { notify(String(e)); return false }
   }
+  // saving from the lower editor of a split stores its text, and leaves the query this tab writes to alone
+  const lower = pane === 1 && second !== null
+  const writeLower = (name: string) => postQuery('/queries', { Name: name, SQL: second }).then(() => true, (e) => { notify(String(e)); return false })
   const save = async () => {
-    const name = await ask('Save query as', savedAs.current || undefined); if (!name) return false
-    const ok = await writeAs(name); if (ok) notify('Saved to Queries')
+    const name = await ask('Save query as', (!lower && savedAs.current) || undefined); if (!name) return false
+    const ok = await (lower ? writeLower(name) : writeAs(name)); if (ok) notify('Saved to Queries')
     return ok
   }
-  const writeQuery = async () => { if (!savedAs.current) return save(); const ok = await writeAs(savedAs.current); if (ok) notify('Saved to Queries'); return ok }
+  const writeQuery = async () => { if (lower || !savedAs.current) return save(); const ok = await writeAs(savedAs.current); if (ok) notify('Saved to Queries'); return ok }
   const autoSave = !!cfg(meta, 'editor', 'autoSaveQueries', false)
   useEffect(() => {
     if (!autoSave || !savedAs.current || text === lastSaved.current) return

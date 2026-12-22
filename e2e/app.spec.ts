@@ -67,6 +67,29 @@ test.describe('connections page', () => {
   })
 })
 
+test('a split editor: Save query stores the editor with the cursor, and closing asks before text is dropped', async ({ page }) => {
+  await connect(page, 'shop')
+  await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+  await page.locator('.cm-content').last().click()
+  await page.keyboard.insertText('select 1 as upper_one')
+  const bar = page.getByRole('toolbar', { name: 'Query toolbar' }).last(), split = bar.getByRole('button', { name: 'Split down' })
+  await split.click()
+  await page.locator('.cm-content').last().click()
+  await page.keyboard.insertText('select 2 as lower_two')
+  await bar.getByRole('button', { name: 'Save query' }).click()
+  const saved = page.waitForRequest((r) => r.url().endsWith('/queries') && r.method() === 'POST')
+  await page.getByRole('dialog').getByRole('textbox').fill('from the lower editor')
+  await page.keyboard.press('Enter')
+  expect((await saved).postDataJSON()).toMatchObject({ Name: 'from the lower editor', SQL: 'select 2 as lower_two' })
+  await split.click()
+  await page.getByRole('dialog', { name: 'Close the lower editor?' }).getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByText('lower_two')).toBeVisible()
+  await split.click()
+  await page.getByRole('dialog', { name: 'Close the lower editor?' }).getByRole('button', { name: 'Close editor' }).click()
+  await expect(page.getByText('lower_two')).toHaveCount(0)
+  await expect(page.getByText('upper_one')).toBeVisible()
+})
+
 test.describe('browsing', () => {
   test('the sidebar lists tables and views, and a table opens in the grid', async ({ page }) => {
     await connect(page, 'shop')
