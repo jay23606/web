@@ -82,9 +82,10 @@ const CUR = 'shadow-[inset_0_0_0_2px_var(--sel-cell,var(--cell-selection,var(--a
 export function prettyJson(v: string, indent = 2): string {
   const t = v.trim()
   if (t.length < 2 || (t[0] !== '{' && t[0] !== '[')) return v
-  try { return JSON.stringify(JSON.parse(t), null, indent) } catch { return v }
+  return reformat(t, indent) ?? v
 }
 import { colour, isJsonDoc } from './JsonView'
+import { reformat } from '../../utils/jsonText'
 const prettyCell = (v: string) => { const one = prettyJson(v, 1).replace(/\n\s*/g, ' '); return one.length <= 20 ? one : v }
 
 // cellText: a JSON value in a cell is coloured like the Tree view; anything else is plain text

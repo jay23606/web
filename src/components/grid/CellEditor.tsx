@@ -4,19 +4,21 @@ import { Dialog, ask } from '../shell/Dialogs'
 import { Tree } from './Tree'
 import { colour } from './JsonView'
 import { base64Of, openInWindow, sniff } from '../../utils/binary'
+import { reformat } from '../../utils/jsonText'
+import { keepBreaks } from '../../utils/lineBreaks'
 import { draw, geomOf, wkt } from '../../utils/wkb'
 
 export type CellTarget = { row: string; col: string; readOnly?: boolean }
 
 const pretty = (t: string) => {
   const s = t.trim()
-  if (s.length > 1 && (s[0] === '{' || s[0] === '[')) { try { return JSON.stringify(JSON.parse(s), null, 2) } catch { /* not JSON */ } }
-  return t
+  return (s.length > 1 && (s[0] === '{' || s[0] === '[') ? reformat(s, 2) : null) ?? t
 }
 
 // Binary cells arrive as \x<hex> (db.FormatValue); everything else is text.
 const isBin = (v: string | null) => v !== null && /^\\x([0-9a-f]{2})*$/i.test(v)
 const hexOf = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(' ')
+const utf8 = (b: Uint8Array) => { try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(b) } catch { return null } } // null = not text
 const bytesOf = (hex: string) => { const h = hex.replace(/\s+/g, ''); return /^([0-9a-f]{2})*$/i.test(h) ? Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16)) : null }
 
 // CellEditor is the popover for one cell: long text and JSON documents do not fit in a grid cell.
@@ -30,6 +32,8 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
   const orig = value === null ? new Uint8Array() : origBin ? bytesOf(value!.slice(2))! : new TextEncoder().encode(value)
   const start = value === null ? '' : origBin ? '' : pretty(value)
   const [text, setText] = useState(start)
+  const [base, setBase] = useState(start) // what the text box started from (the value, a loaded file, edited hex): it knows the line breaks
+  const typed = keepBreaks(base, text)
   const [jsonLike] = useState(() => /^\s*[{[]/.test(start)) // decided on open, so the colours stay while a bracket is half typed
   const layer = useRef<HTMLDivElement>(null)
   const media = useMemo(() => (origBin && imagePreview ? sniff(orig) : null), [value, imagePreview]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -46,33 +50,41 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
   const isJson = !bin && jsonLike // the toolbar is decided on open too: its buttons must not come and go under the pointer while JSON is typed
   const [hex, setHex] = useState(hexOf(orig))
   const hexBytes = bytesOf(hex)
-  const badHex = mode === 'hex' && !hexBytes
+  const badHex = mode !== 'hex' ? '' : !hexBytes ? 'Hex needs pairs of 0-9 a-f.' : !bin && utf8(hexBytes) === null ? 'These bytes are not UTF-8 text, and this cell holds text.' : ''
   const hexDirty = hex !== hexOf(orig) || forceBin
   const decoded = (b: Uint8Array) => new TextDecoder().decode(b) // invalid sequences become U+FFFD
-  const minify = (t: string) => { try { return JSON.stringify(JSON.parse(t)) } catch { return t } }
-  const save = (move?: 1 | -1) => {
-    if (mode === 'hex') {
-      if (!hexBytes) return
-      if (!hexDirty) return onDone(undefined, move)
-      return onDone(bin ? '\\x' + Array.from(hexBytes, (x) => x.toString(16).padStart(2, '0')).join('') : new TextDecoder().decode(hexBytes), move)
-    }
-    onDone(text === start ? undefined : text, move)
+  const minify = (t: string) => reformat(t, 0) ?? t
+  // a text cell has one value behind both views: what was typed in one is there in the other
+  const view = (to: typeof mode) => {
+    if (badHex) return
+    if (!bin && to === 'hex' && mode !== 'hex') setHex(typed === start ? hexOf(orig) : hexOf(new TextEncoder().encode(typed)))
+    if (!bin && mode === 'hex' && to !== 'hex') { const t = hexDirty ? utf8(hexBytes!)! : start; if (t !== typed) { setText(t); setBase(t) } }
+    setMode(to)
   }
-  const preview = origBin // a decoded view of bytes: read-only
-  const shown = mode === 'hex' ? hex : mode === 'base64' ? base64Of(hexBytes ?? orig) : mode === 'wkt' ? (geo ? wkt(geo) : '') : preview ? decoded(orig) : text
+  const save = (move?: 1 | -1) => {
+    if (mode === 'hex' || bin) { // bytes are edited as hex; the other views of them only show
+      if (badHex || !hexBytes) return
+      if (!hexDirty) return onDone(undefined, move)
+      return onDone(bin ? '\\x' + Array.from(hexBytes, (x) => x.toString(16).padStart(2, '0')).join('') : utf8(hexBytes)!, move)
+    }
+    onDone(typed === start ? undefined : typed, move)
+  }
+  const preview = bin // a decoded view of bytes: read-only
+  const shown = mode === 'hex' ? hex : mode === 'base64' ? base64Of(hexBytes ?? orig) : mode === 'wkt' ? (geo ? wkt(geo) : '') : preview ? decoded(hexBytes ?? orig) : text
   const coloured = mode === 'text' && jsonLike && shown.length < 200000 // JSON is drawn in colour behind the text box, which keeps the typing
   const readOnlyView = !!readOnly || mode === 'base64' || mode === 'wkt' || (mode === 'text' && preview)
   const toHex = (b: Uint8Array) => hexOf(b)
   const load = async (f?: File) => { // "Load from file": text replaces the text, anything else becomes bytes
     if (!f) return
     const b = new Uint8Array(await f.arrayBuffer())
-    try { setText(new TextDecoder('utf-8', { fatal: true }).decode(b)); setMode('text'); setForceBin(false) } catch {
+    const t = utf8(b)
+    if (t !== null && !origBin) { setText(t); setBase(t); setMode('text'); setForceBin(false) } else {
       if (b.length > 8 << 20) return
       setForceBin(true); setHex(toHex(b)); setMode('hex')
     }
   }
   const saveFile = async () => {
-    const bytes = mode === 'hex' ? hexBytes : bin ? orig : new TextEncoder().encode(text)
+    const bytes = mode === 'hex' || bin ? hexBytes : new TextEncoder().encode(typed)
     if (!bytes) return
     const n = await ask('Save as', bin || mode === 'hex' ? 'cell.bin' : isJson ? 'cell.json' : 'cell.txt')
     if (n) saveBlob(new Blob([bytes as BlobPart]), n)
@@ -82,13 +94,13 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
       {value === null && <p className="text-ink-2" style={{ margin: '0 0 6px' }}>This cell is NULL.</p>}
       <div className="flex items-center gap-2 mb-2 flex-wrap">
         <div role="group" aria-label="View" className="flex gap-1">
-          <button aria-pressed={mode === 'text'} className={mode === 'text' ? 'btn-on' : ''} onClick={() => setMode('text')}>{isJson ? 'Raw' : 'Text'}</button>
-          {isJson && <button aria-pressed={mode === 'tree'} className={mode === 'tree' ? 'btn-on' : ''} onClick={() => setMode('tree')}>Tree</button>}
-          <button aria-pressed={mode === 'hex'} className={mode === 'hex' ? 'btn-on' : ''} onClick={() => setMode('hex')}>Hex</button>
-          {bin && <button aria-pressed={mode === 'base64'} className={mode === 'base64' ? 'btn-on' : ''} onClick={() => setMode('base64')}>Base64</button>}
-          {media?.kind === 'image' && <button aria-pressed={mode === 'image'} className={mode === 'image' ? 'btn-on' : ''} onClick={() => setMode('image')}>Image</button>}
-          {geo && <button aria-pressed={mode === 'wkt'} className={mode === 'wkt' ? 'btn-on' : ''} onClick={() => setMode('wkt')}>WKT</button>}
-          {drawing && <button aria-pressed={mode === 'map'} className={mode === 'map' ? 'btn-on' : ''} onClick={() => setMode('map')}>Map</button>}
+          <button aria-pressed={mode === 'text'} className={mode === 'text' ? 'btn-on' : ''} onClick={() => view('text')}>{isJson ? 'Raw' : 'Text'}</button>
+          {isJson && <button aria-pressed={mode === 'tree'} className={mode === 'tree' ? 'btn-on' : ''} onClick={() => view('tree')}>Tree</button>}
+          <button aria-pressed={mode === 'hex'} className={mode === 'hex' ? 'btn-on' : ''} onClick={() => view('hex')}>Hex</button>
+          {bin && <button aria-pressed={mode === 'base64'} className={mode === 'base64' ? 'btn-on' : ''} onClick={() => view('base64')}>Base64</button>}
+          {media?.kind === 'image' && <button aria-pressed={mode === 'image'} className={mode === 'image' ? 'btn-on' : ''} onClick={() => view('image')}>Image</button>}
+          {geo && <button aria-pressed={mode === 'wkt'} className={mode === 'wkt' ? 'btn-on' : ''} onClick={() => view('wkt')}>WKT</button>}
+          {drawing && <button aria-pressed={mode === 'map'} className={mode === 'map' ? 'btn-on' : ''} onClick={() => view('map')}>Map</button>}
         </div>
         {media?.kind === 'pdf' && <button onClick={openPdf}>Open in viewer</button>}
         {mode === 'text' && isJson && !readOnly && <div role="group" aria-label="JSON" className="flex gap-1">
@@ -115,7 +127,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
                 else if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !readOnlyView && !badHex) { e.preventDefault(); save(e.shiftKey ? -1 : 1) }
               }} />
             </div>}
-      {badHex && <div role="alert" className="text-del">Hex needs pairs of 0-9 a-f.</div>}
+      {badHex && <div role="alert" className="text-del">{badHex}</div>}
       <div className="mt-[18px] flex flex-col gap-2">
         <div className="flex items-center gap-2 flex-wrap">
           <button onClick={saveFile}>Save to file…</button>
@@ -131,7 +143,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
           </>}
           <span className="flex-1" />
           <button onClick={() => onDone(undefined)}>{readOnly ? 'Close' : 'Cancel'}</button>
-          {!readOnly && <button className="btn-primary" disabled={badHex} onClick={() => save()} title="Ctrl+Enter, Tab saves and moves to the next cell">Save</button>}
+          {!readOnly && <button className="btn-primary" disabled={!!badHex} onClick={() => save()} title="Ctrl+Enter, Tab saves and moves to the next cell">Save</button>}
         </div>
       </div>
     </Dialog>
