@@ -288,7 +288,10 @@ const ENGINE: Record<string, EngineForm> = {
     options: 'dataset=analytics ;; location=EU ;; credentials=~/keys/reader.json', noUser: true,
     note: "With no token, BigQuery signs in with options.credentials, then GOOGLE_APPLICATION_CREDENTIALS, then gcloud's application-default login. Every statement is a billed query job.",
   },
-  libsql: { password: ['Auth token', 'empty when the server asks for none'], noUser: true },
+  libsql: {
+    password: ['Auth token', 'empty when the server asks for none'], noUser: true,
+    note: 'A server on another machine is reached over https, because the token travels with every request. Set the SSL mode to disable for plain http.',
+  },
   turso: {
     host: ['Host', 'name-org.turso.io'], password: ['Database token', 'from turso db tokens create'], noUser: true, noPort: true,
     note: 'The host is the one in the URL that turso db show prints. A token made with --read-only cannot change anything.',
