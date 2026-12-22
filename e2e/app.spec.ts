@@ -205,6 +205,33 @@ test.describe('editing', () => {
     await expect(grid.getByRole('gridcell', { name: 'Ann', exact: true })).toBeVisible()
   })
 
+  test('a committed change is undone from the history, with a warning when the row changed since', async ({ page }) => {
+    await connect(page, 'masked')
+    await runSQL(page, "insert or replace into customers (id, name, city) values (50, 'Undo', 'Before')")
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' })
+    await grid.getByRole('gridcell', { name: 'Before', exact: true }).dblclick()
+    const edit = page.getByRole('dialog', { name: 'Edit city' })
+    await edit.getByRole('textbox', { name: 'Value of city' }).fill('After')
+    await edit.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('region', { name: 'Staged changes' }).getByRole('button', { name: 'Send changes' }).click()
+    await expect(grid.getByRole('gridcell', { name: 'After', exact: true })).toBeVisible()
+    await runSQL(page, "update customers set city = 'Newer' where id = 50")
+
+    await page.getByRole('button', { name: 'History', exact: true }).first().click()
+    const entry = page.locator('[tabindex="0"]', { has: page.locator('pre', { hasText: /^UPDATE "customers" SET "city" = 'After'/ }) }).first()
+    await entry.getByRole('button', { name: 'Actions for this statement' }).click()
+    await page.getByRole('menuitem', { name: 'Undo this commit…' }).click()
+    const plan = page.getByRole('dialog')
+    await expect(plan.getByRole('list', { name: 'Warnings' })).toContainText('has changed since the commit (city)')
+    await expect(plan).toContainText(`SET "city" = 'Before'`)
+    await plan.getByRole('button', { name: 'Send changes' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await item(page, 'customers').click()
+    await expect(grid.getByRole('gridcell', { name: 'Before', exact: true })).toBeVisible()
+    await runSQL(page, 'delete from customers where id = 50')
+  })
+
   test('sending a change asks first in alert mode, then writes it', async ({ page }) => {
     await connect(page, 'locked')
     await runSQL(page, "update customers set city = 'Rome' where id = 4") // an earlier run of this test may have changed it

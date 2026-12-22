@@ -224,7 +224,7 @@ export async function watchJob(sid: string, id: string, onSnap: (j: Job) => void
   return j
 }
 export type Gate = { confirm: boolean; password: boolean }
-export type Plan = { planId: string; statements: { display: string; readOnly: boolean }[]; gate: Gate; transactions: boolean; levelLabel: string }
+export type Plan = { planId: string; statements: { display: string; readOnly: boolean }[]; gate: Gate; transactions: boolean; levelLabel: string; warnings?: string[] }
 export type Special = { $: 'null' | 'default' | 'empty' } | { $expr: string; $advanced?: 'true' }
 export type Val = string | null | Special
 
