@@ -220,6 +220,28 @@ test.describe('SQL editor', () => {
     await expect(page.getByRole('grid', { name: 'Query result' })).toBeVisible()
   })
 
+  test('a saved query opened again keeps its name and is written back, and the open history shows a run', async ({ page }) => {
+    await connect(page, 'frozen')
+    await runSQL(page, 'select 41 as before')
+    await page.getByRole('button', { name: 'Save query', exact: true }).click()
+    await page.getByRole('dialog').getByRole('textbox').fill('reports/tied')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('tab', { name: 'tied' })).toHaveCount(1)
+
+    await anything(page, 'tied')
+    await expect(page.getByRole('tab', { name: 'tied' })).toHaveCount(2)
+    const put = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/queries/reports/tied.sql'))
+    await page.locator('.cm-content:visible').click()
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.insertText(', 42 as after')
+    expect((await put).postDataJSON().SQL).toBe('select 41 as before, 42 as after')
+
+    await page.getByRole('button', { name: 'History', exact: true }).click()
+    await expect(page.locator('pre', { hasText: 'select 41 as before' })).toBeVisible()
+    await page.getByRole('button', { name: 'Run all', exact: true }).filter({ visible: true }).click()
+    await expect(page.locator('pre', { hasText: '42 as after' })).toBeVisible()
+  })
+
   test('a run scrolls to the tab of the statement that failed', async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 700 })
     await connect(page, 'shop')
@@ -296,6 +318,19 @@ test.describe('query builder', () => {
     await expect(res.getByRole('gridcell', { name: 'Ann' })).toBeVisible()
     await expect(res.getByRole('row')).toHaveCount(1)
     await expect(res.getByRole('gridcell', { name: '2', exact: true })).toBeVisible() // Ann's two orders above 6
+
+    // saving works from the builder too (by its shortcut, there is no button), and the tab stays tied to what it saved
+    await page.evaluate(() => { window.dispatchEvent(new CustomEvent('manydb:action', { cancelable: true, detail: { action: 'add_to_queries' } })) })
+    const made = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/queries'))
+    await page.getByRole('dialog').getByRole('textbox').fill('built')
+    await page.keyboard.press('Enter')
+    expect((await made).postDataJSON().SQL).toContain('"orders"."total" > 6')
+    await expect(page.getByText('Saved to Queries')).toBeVisible()
+    const put = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/queries/built.sql'))
+    await page.getByLabel('Filter value').fill('7')
+    expect((await put).postDataJSON().SQL).toContain('"orders"."total" > 7')
+    await page.getByLabel('Filter value').fill('6')
+
     await page.getByRole('button', { name: 'Open in editor' }).click()
     await expect(page.locator('.cm-content:visible').last()).toContainText('GROUP BY "customers"."name"')
 

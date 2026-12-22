@@ -41,7 +41,7 @@ export function SchedulesDialog({ connection, onClose }: { connection: string; o
   }
   const d = q.data
   return (
-    <Dialog title="Scheduled queries" onClose={onClose}>
+    <Dialog title="Scheduled queries" onClose={onClose} wide>
       {q.error && <div className="text-del" role="alert">{q.error.message}</div>}
       {d?.error && <div className="text-del" role="alert">The [[schedule]] entries in config.toml are not valid: {d.error}</div>}
       {d && !d.configured && !d.error && (
@@ -60,12 +60,12 @@ export function SchedulesDialog({ connection, onClose }: { connection: string; o
               const st = stateOf(s)
               return (
                 <tr key={s.name} data-schedule={s.name} data-state={st}>
-                  <td className={`${TD} max-w-[44ch]`}><b className="font-medium text-ink">{s.name}</b><div className="text-ink-3">on {s.connection} every {s.every}{s.alert && `, alert when ${s.alert}`}</div><div className="text-ink-2 whitespace-pre-wrap break-words">{s.query}</div>
+                  <td className={`${TD} min-w-[26ch] max-w-[52ch]`}><b className="font-medium text-ink">{s.name}</b><div className="text-ink-3">on {s.connection} every {s.every}{s.alert && `, alert when ${s.alert}`}</div><div className="text-ink-2 whitespace-pre-wrap break-words">{s.query}</div>
                     {!!s.targets?.length && <div className="text-ink-3">alerts go to {s.targets.join(', ')}</div>}
                     {s.deliveries?.map((x) => <div key={x.target} data-delivery={x.target} title={when(x.time)} className={`break-words ${x.error ? 'text-del' : 'text-ink-2'}`}>{deliveryText(x)}</div>)}</td>
                   <td className={`${TD} whitespace-nowrap ${st === 'alert' || st === 'error' ? 'text-del' : ''}`}>{LABEL[st]}{st === 'alert' && s.since && <div className="text-ink-3">since {when(s.since)}</div>}</td>
                   <td className={`${TD} whitespace-nowrap`}>{when(s.last?.time)}</td>
-                  <td className={`${TD} max-w-[30ch] break-words`}>{s.last?.error ? <span className="text-del">{s.last.error}</span> : s.last ? `${s.last.rows} row${s.last.rows === 1 ? '' : 's'}${s.last.value !== '' ? `, value ${s.last.value}` : ''}` : ''}</td>
+                  <td className={`${TD} min-w-[12ch] max-w-[30ch] break-words`}>{s.last?.error ? <span className="text-del">{s.last.error}</span> : s.last ? `${s.last.rows} row${s.last.rows === 1 ? '' : 's'}${s.last.value !== '' ? `, value ${s.last.value}` : ''}` : ''}</td>
                   <td className={TD}><div className="flex flex-col items-start gap-1">
                     <button className="whitespace-nowrap" disabled={!!busy || s.running} onClick={() => run(s.name)}>{busy === s.name ? 'Running…' : 'Run now'}</button>
                     {!!s.targets?.length && <button className="whitespace-nowrap" title="Send a test alert to where this schedule's alerts go" disabled={!!busy} onClick={() => test(s.name)}>{busy === s.name + ' test' ? 'Sending…' : 'Send test'}</button>}
