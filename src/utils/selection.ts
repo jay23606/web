@@ -22,3 +22,15 @@ export function columnText(n: number, c: number, cell: (r: number, c: number) =>
   for (let r = 0; r < n; r++) out.push(cell(r, c) ?? 'NULL')
   return out.join('\n')
 }
+
+// columnIds names each result column once: a join returns two "id" columns, the second is "id (2)". The grid, its sort and
+// its menus address columns by these, so an action never lands on the first column of that name.
+export function columnIds(names: string[]): string[] {
+  const used = new Set(names), seen = new Set<string>()
+  return names.map((n) => {
+    let id = n
+    for (let k = 2; seen.has(id); k++) if (!used.has(`${n} (${k})`)) id = `${n} (${k})`
+    seen.add(id)
+    return id
+  })
+}

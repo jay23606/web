@@ -541,8 +541,11 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (open === sid) return
     try { const r = await openSession(name); nav({ to: '/s/$sessionId', params: { sessionId: r.id } }) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
-  // cancelling on PostgreSQL / MySQL also opens the process list, to see what is still running on the server
-  const afterCancel = () => { if ((i.caps.Dialect === 'postgres' || i.caps.Dialect === 'mysql') && i.caps.ProcessList) setTool('procs') }
+  // cancelling on PostgreSQL / MySQL also opens the process list when the server still runs something
+  const afterCancel = async () => {
+    if ((i.caps.Dialect !== 'postgres' && i.caps.Dialect !== 'mysql') || !i.caps.ProcessList) return
+    try { if ((await api<{ processes: unknown[] | null }>('GET', `/sessions/${sid}/processes`)).processes?.length) setTool((t) => t || 'procs') } catch { /* nobody asked for the list */ }
+  }
   const cancelQueries = () => { const n = cancelInflight(); if (n) afterCancel(); return notify(n ? `Cancelled ${n} running quer${n === 1 ? 'y' : 'ies'}` : 'No queries are running') }
   const bindings = meta.data.keymap.bindings
   // the top bar's buttons: [web] toolbar names them in order (action names, plus history and saved_queries); unset = the built-in set
@@ -654,12 +657,12 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     <div className="flex flex-col h-full overflow-x-clip" style={accent} data-zen={zen || undefined}>
       <Favicon color={accentColor} />
       {risky && <div className="h-[3px] flex-none bg-accent" role="note" aria-label={`${i.tag} database`} title={`${i.tag}: this is not a scratch database`} />}
-      <div className="relative flex items-center gap-3 h-10 text-[12px] pr-2.5 bg-panel border-b border-rule font-mono max-[760px]:h-auto max-[760px]:min-h-10 max-[760px]:flex-wrap max-[760px]:gap-x-2.5 max-[760px]:gap-y-1.5 max-[760px]:pr-2">
+      <div className="relative flex items-center gap-3 h-10 text-[12px] pr-2.5 bg-panel border-b border-rule font-mono max-[760px]:gap-2 max-[760px]:pr-2">
         <h1 className="sr-only">manydb</h1>
-        <div className="self-stretch flex items-center gap-2.5 px-3.5 bg-accent text-on-accent font-semibold text-[13px] whitespace-nowrap max-[760px]:self-auto max-[760px]:h-10">
-          <button className={`${BADGE_GHOST} hover:bg-transparent! hidden max-[760px]:inline-block`} onClick={() => setSide(!side)} aria-expanded={side}>Objects</button>
-          <button ref={swBtn} className={`${BADGE_GHOST} flex items-center gap-2 -mx-1.5 font-semibold text-[14px] hover:bg-[rgb(255_255_255/0.16)]! aria-expanded:bg-[rgb(255_255_255/0.16)]!`} onClick={() => setSwitcher(!switcher)} aria-expanded={switcher} aria-haspopup="menu" title="Switch connection">
-            <Logo driver={i.driver} size={16} className="text-inherit opacity-85" />{i.name}<Icon n="caret" size={12} className="opacity-80" />
+        <div className="self-stretch flex items-center gap-2.5 px-3.5 bg-accent text-on-accent font-semibold text-[13px] whitespace-nowrap max-[760px]:min-w-0">
+          <button className={`${BADGE_GHOST} hover:bg-transparent! hidden flex-none max-[760px]:inline-block`} onClick={() => setSide(!side)} aria-expanded={side}>Objects</button>
+          <button ref={swBtn} className={`${BADGE_GHOST} flex items-center gap-2 min-w-0 -mx-1.5 font-semibold text-[14px] hover:bg-[rgb(255_255_255/0.16)]! aria-expanded:bg-[rgb(255_255_255/0.16)]!`} onClick={() => setSwitcher(!switcher)} aria-expanded={switcher} aria-haspopup="menu" title={`${i.name}: switch connection`}>
+            <Logo driver={i.driver} size={16} className="text-inherit opacity-85 flex-none" /><span className="truncate">{i.name}</span><Icon n="caret" size={12} className="opacity-80 flex-none" />
           </button>
         </div>
         {switcher && (
@@ -687,11 +690,11 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
           </Layer>
         )}
         <span className="font-mono text-[11.5px] text-ink-2 truncate min-w-0 shrink max-[760px]:hidden">{i.serverInfo}{i.encoding ? `, ${i.encoding}` : ''}</span>
-        <button className="chip hover:text-ink hover:border-ink-3 cursor-pointer" title="Safe mode decides what needs confirmation before it is sent. Click to change it." onClick={() => setSafeDlg(true)}>{i.levelLabel}</button>
-        {i.readOnly && <span className="chip border-del text-del" title="This connection refuses every statement that changes data">read only</span>}
+        <button className="chip flex-none hover:text-ink hover:border-ink-3 cursor-pointer" title="Safe mode decides what needs confirmation before it is sent. Click to change it." onClick={() => setSafeDlg(true)}>{i.levelLabel}</button>
+        {i.readOnly && <span className="chip flex-none border-del text-del" title="This connection refuses every statement that changes data">read only</span>}
         {(dbs.data?.databases.length ?? 0) > 1 && (
-          <div className="relative">
-            <button ref={dbBtn} className="flex items-center gap-1.5 px-2 py-0.5 font-medium text-[14px] border-transparent hover:border-rule-2 aria-expanded:border-rule-2" onClick={() => setDbMenu(!dbMenu)} aria-expanded={dbMenu} aria-haspopup="menu" title={`Switch ${i.caps.DatabaseNoun || 'database'}`}>{i.database}<Icon n="caret" size={12} className="opacity-80" /></button>
+          <div className="relative max-[760px]:min-w-0">
+            <button ref={dbBtn} className="max-w-full flex items-center gap-1.5 px-2 py-0.5 font-medium text-[14px] border-transparent hover:border-rule-2 aria-expanded:border-rule-2" onClick={() => setDbMenu(!dbMenu)} aria-expanded={dbMenu} aria-haspopup="menu" title={`Switch ${i.caps.DatabaseNoun || 'database'}`}><span className="truncate">{i.database}</span><Icon n="caret" size={12} className="opacity-80" /></button>
             {dbMenu && (
               <Layer onClose={() => setDbMenu(false)}>
                 <div className={SWITCHER} style={dbBtn.current ? place(dbBtn.current.getBoundingClientRect(), { width: 260, height: 420 }) : { left: 0, top: 40 }} role="menu" aria-label={i.caps.DatabaseNoun || 'Databases'} onKeyDown={menuKeys}>
@@ -718,11 +721,11 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
         <Sidebar key={i.database} open={side} collapsed={collapsed || zen} sid={sid} info={i} meta={meta.data} onOpen={openObj} onQueryText={newQuery} onPlan={setPlan} notify={notify} onDiagram={(o) => openPage('diagram', o)} current={(() => { const t = tabs.find((x) => x.id === active); return t?.kind === 'table' ? t.obj : undefined })()} />
         <div className={`flex-1 min-w-0 grid bg-canvas grid-rows-[auto_minmax(0,1fr)] ${split ? 'grid-cols-2 max-[760px]:grid-cols-1 max-[760px]:grid-rows-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]' : 'grid-cols-1'}`}>
           {(split ? [0, 1] : [0]).map((pn) => (
-            <div key={pn} className={`flex h-8 min-w-0 text-[12px] border-b border-rule overflow-x-auto [scrollbar-width:none] bg-[var(--tabs-bg,var(--canvas))] font-mono border-t-2 ${split && pn === focus ? 'border-t-accent' : 'border-t-transparent'} ${pn ? 'col-start-2 row-start-1 border-l border-l-rule max-[760px]:col-start-1 max-[760px]:row-start-3' : 'col-start-1 row-start-1'}`} onMouseDownCapture={() => setFocus(pn)} onDoubleClick={(e) => { if (e.target === e.currentTarget) { setFocus(pn); act.current('new_tab') } }} role="tablist" data-tabbar aria-label={split ? `Tabs, pane ${pn + 1}` : 'Tabs'}>
+            <div key={pn} className={`flex h-8 min-w-0 text-[12px] border-b border-rule overflow-x-auto scroll-pr-9 [scrollbar-width:none] bg-[var(--tabs-bg,var(--canvas))] font-mono border-t-2 ${split && pn === focus ? 'border-t-accent' : 'border-t-transparent'} ${pn ? 'col-start-2 row-start-1 border-l border-l-rule max-[760px]:col-start-1 max-[760px]:row-start-3' : 'col-start-1 row-start-1'}`} onMouseDownCapture={() => setFocus(pn)} onDoubleClick={(e) => { if (e.target === e.currentTarget) { setFocus(pn); act.current('new_tab') } }} role="tablist" data-tabbar aria-label={split ? `Tabs, pane ${pn + 1}` : 'Tabs'}>
               {tabs.filter((t) => t.pane === pn).map((t) => (
                 <div key={t.id} role="tab" aria-selected={t.id === actives[pn]} tabIndex={t.id === actives[pn] ? 0 : -1} draggable
                   title={t.kind === 'table' ? (t.obj.Schema ? `${t.obj.Schema}.${t.obj.Name}` : t.obj.Name) : t.name}
-                  className={`group flex flex-none w-[184px] max-[760px]:w-[132px] items-center gap-1 pl-3.5 pr-1.5 cursor-pointer whitespace-nowrap border-r border-rule hover:text-ink hover:bg-panel ${t.id === actives[pn] ? 'text-ink bg-[var(--tab-active-bg,var(--panel))] shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2'} ${dragTab === t.id ? 'opacity-40' : ''}`}
+                  className={`group flex flex-none w-[184px] items-center gap-1 pl-3.5 pr-1.5 cursor-pointer whitespace-nowrap border-r border-rule hover:text-ink hover:bg-panel ${t.id === actives[pn] ? 'max-[760px]:w-[168px] text-ink bg-[var(--tab-active-bg,var(--panel))] shadow-[inset_0_-2px_0_var(--accent)]' : 'max-[760px]:w-[132px] text-ink-2'} ${dragTab === t.id ? 'opacity-40' : ''}`}
                   onClick={() => setActive(pn, t.id)} onContextMenu={(e) => { e.preventDefault(); setTmenu({ x: e.clientX, y: e.clientY, id: t.id }) }}
                   onKeyDown={(e) => { // keyboard: Enter shows the tab, shift+F10 / the menu key opens its menu, alt+arrows move it
                     if (e.target !== e.currentTarget) return
@@ -735,8 +738,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
                   onDragOver={(e) => { if (dragTab !== null && dragTab !== t.id) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }}
                   onDrop={(e) => { if (dragTab === null) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); reorder(dragTab, t.id, e.clientX > r.left + r.width / 2); setDragTab(null) }}>
                   <span className="flex-1 min-w-0 truncate mr-1">{t.kind === 'table' && t.obj.Schema && t.obj.Schema !== i.schema && <span className="text-ink-3 text-[11px]">{t.obj.Schema}.</span>}{tabLabel(t)}</span>
-                  <button className={`btn-ghost btn-icon flex-none ${t.id === actives[pn] ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`} aria-label={`Menu of ${tabText(t)}`} aria-haspopup="menu" onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setTmenu({ x: r.left, y: r.bottom, id: t.id }) }}><Icon n="caret" /></button>
-                  <button className={`btn-ghost btn-icon flex-none ${dirtyIds.has(t.id) ? 'text-edit hover:text-ink' : t.id === actives[pn] ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`} aria-label={dirtyIds.has(t.id) ? `Close ${tabText(t)} (has unsent changes)` : `Close ${tabText(t)}`} title={dirtyIds.has(t.id) ? 'Unsent changes. Click to close.' : 'Close'} onClick={(e) => { e.stopPropagation(); close(t.id) }}>{dirtyIds.has(t.id) ? <><span className="group-hover:hidden [button:hover_&]:hidden">●</span><span className="hidden group-hover:inline-flex"><Icon n="x" /></span></> : <Icon n="x" />}</button>
+                  <button className={`btn-ghost btn-icon flex-none ${t.id === actives[pn] ? '' : TAB_BTN}`} aria-label={`Menu of ${tabText(t)}`} aria-haspopup="menu" onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setTmenu({ x: r.left, y: r.bottom, id: t.id }) }}><Icon n="caret" /></button>
+                  <button className={`btn-ghost btn-icon flex-none ${dirtyIds.has(t.id) ? 'text-edit hover:text-ink' : t.id === actives[pn] ? '' : TAB_BTN}`} aria-label={dirtyIds.has(t.id) ? `Close ${tabText(t)} (has unsent changes)` : `Close ${tabText(t)}`} title={dirtyIds.has(t.id) ? 'Unsent changes. Click to close.' : 'Close'} onClick={(e) => { e.stopPropagation(); close(t.id) }}>{dirtyIds.has(t.id) ? <><span className="group-hover:hidden [button:hover_&]:hidden">●</span><span className="hidden group-hover:inline-flex"><Icon n="x" /></span></> : <Icon n="x" />}</button>
                 </div>
               ))}
               <button className="btn-ghost btn-icon self-center ml-1 flex-none sticky right-0 bg-[var(--tabs-bg,var(--canvas))] text-ink-3 hover:text-ink" aria-label="New query tab" title={`New query (${shortcutOf('new_query_tab')})`} onClick={() => { setFocus(pn); newQuery() }}><Icon n="plus" /></button>
@@ -769,11 +772,11 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {consoleOn && !zen && <ConsolePane conn={i.name} items={meta.data.menus?.console} notify={notify} onClose={() => setConsoleOn(false)} />}
       {!zen && (
         <div className="flex items-center gap-3 h-6 flex-none px-3 border-t border-rule bg-panel font-mono text-[11.5px] text-ink-2" role="contentinfo" aria-label="Status">
-          <button className="btn-ghost px-1.5 py-0 leading-5 text-inherit" title="Reconnect: closes this connection and opens it again, keeping the tabs" onClick={() => act.current('reconnect')}><span className="text-new" aria-hidden>●</span> {i.name}</button>
-          <button className="btn-ghost px-1.5 py-0 leading-5 text-inherit" onClick={() => setInfoDlg(true)} title="Connection details">details</button>
+          <button className="btn-ghost px-1.5 py-0 leading-5 text-inherit min-w-0 truncate" title="Reconnect: closes this connection and opens it again, keeping the tabs" onClick={() => act.current('reconnect')}><span className="text-new" aria-hidden>●</span> {i.name}</button>
+          <button className="btn-ghost flex-none px-1.5 py-0 leading-5 text-inherit" onClick={() => setInfoDlg(true)} title="Connection details">details</button>
           <span className="truncate max-[760px]:hidden">{i.database}{i.schema && i.caps.Schemas ? `.${i.schema}` : ''}</span>
           <span className="flex-1" />
-          <button className={`btn-ghost px-1.5 py-0 leading-5 ${drawer === 'jobs' ? 'btn-on' : 'text-inherit'}`} aria-pressed={drawer === 'jobs'} title="Background jobs: imports, exports, backups, searches" onClick={() => setDrawer(drawer === 'jobs' ? '' : 'jobs')}>Jobs{jobs.jobs.length ? <span className={`ml-1.5 chip ${jobs.running ? 'border-accent text-accent' : ''}`}>{jobs.running || jobs.jobs.length}</span> : ''}</button>
+          <button className={`btn-ghost flex-none px-1.5 py-0 leading-5 ${drawer === 'jobs' ? 'btn-on' : 'text-inherit'}`} aria-pressed={drawer === 'jobs'} title="Background jobs: imports, exports, backups, searches" onClick={() => setDrawer(drawer === 'jobs' ? '' : 'jobs')}>Jobs{jobs.jobs.length ? <span className={`ml-1.5 chip ${jobs.running ? 'border-accent text-accent' : ''}`}>{jobs.running || jobs.jobs.length}</span> : ''}</button>
         </div>
       )}
       {dropImport && <ImportDialog sid={sid} table={dropImport.obj} file={dropImport.file} notify={notify} onClose={() => setDropImport(null)} onDone={() => { setDropImport(null); qc.invalidateQueries() }} />}
@@ -810,7 +813,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {tool === 'procs' && <ProcessDialog sid={sid} info={i} notify={notify} onClose={() => setTool('')} />}
       {help && <Help km={km!} onClose={() => setHelp(false)} />}
       {toast && (
-        <div className="fixed bottom-[18px] left-1/2 -translate-x-1/2 flex items-center gap-2.5 bg-[var(--notification-bg,var(--ink))] text-canvas py-1.5 pr-2 pl-4 rounded-[2px] z-[60] font-mono font-medium max-w-[min(720px,90vw)] shadow-pop motion-safe:animate-rise" role="status">
+        // above the status bar and a tab's footer, so its row count, paging and Load more stay in reach
+        <div className="fixed bottom-[68px] max-[760px]:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2.5 bg-[var(--notification-bg,var(--ink))] text-canvas py-1.5 pr-2 pl-4 rounded-[2px] z-[60] font-mono font-medium max-w-[min(720px,90vw)] shadow-pop motion-safe:animate-rise" role="status">
           <span className="flex-1 min-w-0 truncate">{clip(toast.split('\n')[0], 140)}</span>
           {(toast.length > 140 || toast.includes('\n')) && <button className={TOAST_GHOST} onClick={() => setDetails(toast)}>Details</button>}
           <button className={TOAST_GHOST} onClick={() => setToast('')} aria-label="Dismiss"><Icon n="x" /></button>
@@ -838,7 +842,7 @@ function ApprovalDialog({ approval, answer }: { approval: { token: string; conne
 const PROGRESS = "relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-accent/20 after:absolute after:inset-0 after:w-2/5 after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60"
 const EMPTY = 'px-8 py-14 max-w-[46ch] text-ink-2 text-[15px] leading-normal'
 const START_H1 = "m-0 text-[36px] leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-[32px] after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none"
-const BADGE_GHOST = 'btn-ghost text-inherit! opacity-75 hover:opacity-100 hover:border-transparent!'
+const BADGE_GHOST = 'btn-ghost text-inherit! hover:border-transparent!'
 const SWITCHER = `${MENU} w-max min-w-[240px] max-w-[min(480px,calc(100vw-24px))] m-0`
 // the top bar's buttons that stay on narrower windows (the rest move into the ⋯ menu below 980px; everything does below 760px)
 const KEEP = new Set(['new_query_tab', 'open_anything', 'help'])
@@ -846,6 +850,8 @@ const SW_ITEM = 'menu-item'
 const WK_ROW = 'flex gap-2 items-center whitespace-nowrap min-w-0' // min-w-0 lets a long description truncate instead of overflowing the column
 const TOAST_GHOST = 'btn-ghost text-inherit! opacity-80 flex-none hover:opacity-100 hover:bg-[rgb(128_128_128/0.25)]!'
 const ACTIONS = 'flex justify-end gap-2 mt-[18px]'
+// the menu and close buttons of a tab that is not open show under the pointer; on a phone, where nothing hovers, their room goes to the tab's name
+const TAB_BTN = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-[760px]:hidden'
 const HIST = 'group/h px-3 py-2.5 border-b border-rule cursor-pointer hover:bg-panel'
 const HIST_PRE = 'm-0 mb-1 whitespace-pre-wrap [word-break:break-word] text-[11.5px] max-h-[5em] overflow-hidden'
 
