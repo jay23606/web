@@ -11,6 +11,7 @@ import { StructureEditor } from '../grid/StructureEditor'
 import { buildKeyTree, flattenKeys, isFuzzy, matchName } from '../../utils/matchname'
 import { copyText } from '../../utils/copy'
 import { filterMenu, whyNot, type MenuItem } from '../../utils/menus'
+import { cannot } from '../shell/Logo'
 import { createTemplate } from '../../utils/templates'
 import { Icon } from '../shell/Icon'
 import { Splitter } from '../shell/Splitter'
@@ -117,7 +118,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
     if (typed !== o.Name) return notify(`Type "${o.Name}" to confirm; nothing changed.`)
     const opts: Record<string, string> = {}
     // dependents exist only on SQL engines; the answer goes into the preview, which still asks before anything is sent
-    if (info.caps.Editor === 'sql' && await confirm(`Also ${op === 'drop' ? 'drop' : 'truncate'} everything that depends on ${o.Name}?`, undefined, op === 'drop' ? 'Drop with dependents' : 'Truncate with dependents', op === 'drop' ? 'Drop only this' : 'Truncate only this')) opts.cascade = 'true'
+    if (info.caps.Editor === 'sql' && !info.caps.NoDesign && await confirm(`Also ${op === 'drop' ? 'drop' : 'truncate'} everything that depends on ${o.Name}?`, undefined, op === 'drop' ? 'Drop with dependents' : 'Truncate with dependents', op === 'drop' ? 'Drop only this' : 'Truncate only this')) opts.cascade = 'true'
     if (op === 'truncate' && info.caps.Dialect === 'postgres' && await confirm('Also reset the sequences of the table (restart identity)?', undefined, 'Reset the sequences', 'Keep the sequences')) opts.restart_identity = 'true'
     admin(op, o, opts)
   }
@@ -145,12 +146,13 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   const schemaOps = info.caps.Schemas && info.caps.Dialect === 'postgres'
   onAction.current = (a) => {
     switch (a) {
-      case 'new_database': setCreate('database'); return true // the database picker's menu asks for it
+      case 'new_database': if (info.caps.NoDatabases) notify(cannot(info.driver, `create a ${info.caps.DatabaseNoun || 'database'}`)); else setCreate('database'); return true // the database picker's menu asks for it
       case 'sidebar_search': filterBox.current?.focus(); filterBox.current?.select(); return true
       case 'new_schema': if (schemaOps) newSchema(); else notify(info.caps.Schemas ? 'A schema is a database here: use New database' : `${info.driver} has no schemas`); return true
       case 'mark': if (last.current) toggleMark(last.current); else notify('Click an item in the list first'); return true
       case 'truncate': case 'delete_item':
-        if (marked.size) bulk(a === 'truncate' ? 'truncate' : 'drop')
+        if (info.caps.NoDrop) notify(cannot(info.driver, 'drop or truncate tables'))
+        else if (marked.size) bulk(a === 'truncate' ? 'truncate' : 'drop')
         else if (!last.current) notify('Click an item in the list first')
         else if (a === 'truncate' && last.current.Kind !== 'table') notify('Only tables can be truncated')
         else dropOrTruncate(a === 'truncate' ? 'truncate' : 'drop', last.current)
@@ -170,7 +172,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
 
   const copyName = (o: ObjRef) => copyText(o.Schema ? `${o.Schema}.${o.Name}` : o.Name).then(() => notify('Copied the name'), (e) => notify(String(e)))
   const askNewTable = async () => {
-    if (info.caps.Editor !== 'sql') return notify(`${info.driver} has no table designer: create it with a query`)
+    if (info.caps.Editor !== 'sql' || info.caps.NoDesign) return notify(info.caps.NoDesign ? cannot(info.driver, 'design tables') : `${info.driver} has no table designer: create it with a query`)
     const n = await ask('New table name'); if (n?.trim()) setNewTable(n.trim())
   }
   const fireOpen = (o: DbObject, d: Record<string, unknown>) => window.dispatchEvent(new CustomEvent('manydb:open', { cancelable: true, detail: { obj: o, ...d } }))
@@ -239,6 +241,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
     const f = e.dataTransfer.files?.[0]
     if (!f) return
     e.preventDefault()
+    if (info.caps.NoEdit) return notify(cannot(info.driver, 'import rows'))
     if (!/\.(csv|tsv|json|sql)$/i.test(f.name)) return notify('Drop a CSV, JSON or SQL file')
     setTool({ kind: 'import', obj: o, file: f })
   }
@@ -299,7 +302,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
         {empty && <div className="px-3 py-6 text-[12.5px] text-ink-2 font-sans leading-normal">{filter ? <>Nothing matches <b className="font-medium text-ink">{filter}</b>.</> : 'Nothing here yet.'}</div>}
         {marked.size > 0 && <div className="flex flex-wrap items-center gap-1 px-3 py-1.5 text-[12px] text-ink-2 border-b border-rule bg-panel shadow-[inset_3px_0_0_var(--accent)]" role="toolbar" aria-label="Marked items"><span className="flex-1 text-ink"><b className="font-semibold">{marked.size}</b> marked</span>
           <button className="btn-ghost" onClick={() => setMany(marks.filter((o) => o.Kind === 'table'))}>Export…</button><button className="btn-ghost" onClick={() => setAddTo(marks)}>Group…</button>
-          {!info.readOnly && <><button className="btn-ghost btn-danger" onClick={() => bulk('truncate')}>Truncate…</button><button className="btn-ghost btn-danger" onClick={() => bulk('drop')}>Drop…</button></>}<button className="btn-ghost" onClick={() => setMarked(new Map())}>Clear</button></div>}
+          {!info.readOnly && !info.caps.NoDrop && <><button className="btn-ghost btn-danger" onClick={() => bulk('truncate')}>Truncate…</button><button className="btn-ghost btn-danger" onClick={() => bulk('drop')}>Drop…</button></>}<button className="btn-ghost" onClick={() => setMarked(new Map())}>Clear</button></div>}
         {!filter && pinned.length > 0 && <>{head('pinned', 'Pinned', pinned.length)}{isOpen('pinned') && pinned.map((o) => item(o, true))}</>}
         {!filter && sb.ShowRecent !== false && recent.length > 0 && <>{head('recent', 'Recent', recent.length)}{isOpen('recent') && recent.map((o) => item(o, true))}</>}
         {groups.map((g) => {

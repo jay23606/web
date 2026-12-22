@@ -24,6 +24,7 @@ import { FindBar, newFind, type FindState } from '../grid/GridFind'
 import { SetValueDialog } from '../grid/SetValueDialog'
 import { SortDialog } from '../grid/SortDialog'
 import { cellsAs, columnText, columnIds, rectOf, rectSize } from '../../utils/selection'
+import { cannot } from '../shell/Logo'
 import { listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
 import { foldedIndexes, loadHashes, saveHashes, stmtHash } from '../../utils/folds'
@@ -416,6 +417,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   }
   const explainNow = () => {
     const v = view.current; if (!v) return
+    if (info.caps.Explain === 'none') return notify(cannot(info.driver, 'explain a statement'))
     const sel = v.state.selection.main
     if (!sel.empty) return setExplain({ Text: v.state.sliceDoc(sel.from, sel.to) })
     const doc = v.state.doc.toString()
@@ -770,7 +772,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
         </div>
         <div className="tool-group">
         {info.caps.Editor === 'mongo' && <Select className="bg-raised border-transparent" title="What the editor holds" aria-label="Mongo syntax" value={syntax} onChange={setSyntax} options={[{ value: 'shell', label: 'Shell JavaScript' }, { value: 'command', label: 'Command document' }]} />}
-        {info.caps.Editor === 'sql' && <button onClick={explainNow} title="Explain the statement at the cursor (or the selection) as a tree">Explain</button>}
+        {info.caps.Editor === 'sql' && info.caps.Explain !== 'none' && <button onClick={explainNow} title="Explain the statement at the cursor (or the selection) as a tree">Explain</button>}
         {info.pinnable && <button className={pinned ? 'btn-on' : ''} aria-pressed={pinned} onClick={togglePin} title="Keep one connection for this tab, so BEGIN, SET and temp tables carry over">{pinned ? 'Pinned' : 'Pin'}</button>}
         {inTx && <span className="chip self-center" role="status" title="BEGIN without COMMIT or ROLLBACK yet: closing or unpinning the tab rolls it back">transaction open</span>}
         <Select ref={limitBox} className="bg-raised border-transparent" title="row limit" aria-label="Row limit" value={String(limit)} onChange={(v) => setLimit(Number(v))}
@@ -859,7 +861,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       {dlg === 'sort' && cur && <SortDialog columns={ids} sort={rsort} onClose={() => setDlg('')} onApply={(v) => { setDlg(''); setRsort(v) }} />}
       {hmenu && <ItemMenu x={hmenu.x} y={hmenu.y} label={`Column ${hmenu.col}`} onClose={() => setHmenu(null)} onPick={(it) => colAct(it.action, hmenu.col)}
         items={menuItems(listOf(meta.menus, 'header'), {}).map((it) => (it.action === 'filter_column' ? { ...it, disabled: true, why: 'Filters belong to table tabs: add a WHERE to the query' } : it.action === 'hide_column' || it.action === 'show_all_columns' ? { ...it, disabled: true, why: 'Hiding columns applies to table tabs: select fewer columns in the query' } : it))} />}
-      {cmenu && <ItemMenu x={cmenu.x} y={cmenu.y} label="Result cell menu" onClose={() => setCmenu(null)} items={menuItems(listOf(meta.menus, 'result'), { editable: canEdit })}
+      {cmenu && <ItemMenu x={cmenu.x} y={cmenu.y} label="Result cell menu" onClose={() => setCmenu(null)} items={menuItems(listOf(meta.menus, 'result'), { editable: canEdit, caps: info.caps })}
         onPick={(it) => { const f = cellActs()[it.action]; if (f) f(); else notify(`${it.label}: not available here`) }} />}
       {slow && (
         <Dialog title={`The server is taking too long (over ${timeoutSecs}s)`} onClose={() => { setSlow(false); setSlowTick((n) => n + 1) }}>

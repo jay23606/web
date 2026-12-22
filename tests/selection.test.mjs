@@ -41,3 +41,9 @@ test('#86: columnIds tells columns of one name apart and never takes a name that
   assert.deepEqual(columnIds(['id', 'id', 'id']), ['id', 'id (2)', 'id (3)'])
   assert.deepEqual(columnIds(['id', 'id', 'id (2)', '', '']), ['id', 'id (3)', 'id (2)', '', ' (2)'])
 })
+
+test('INSERT escapes a backslash where the engine reads one as an escape', () => {
+  const one = [{ name: 'note', type: 'text' }], v = () => "a\\'b", r = { r0: 0, r1: 0, c0: 0, c1: 0 }
+  assert.ok(cellsAs('INSERT Statement', r, one, v, csv, 'influxql', 't').includes("'a\\\\''b'"))
+  assert.ok(cellsAs('INSERT Statement', r, one, v, csv, 'athena', 't').includes("'a\\''b'"))
+})
