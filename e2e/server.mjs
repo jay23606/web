@@ -38,7 +38,9 @@ const gitEnv = { ...process.env, HOME: root, XDG_CONFIG_HOME: join(root, 'config
 execFileSync('git', ['init', '-q', '--bare', join(root, 'team.git')], { env: gitEnv })
 execFileSync('git', ['clone', '-q', join(root, 'team.git'), team], { env: gitEnv, stdio: 'ignore' })
 writeFileSync(join(cfg, 'config.toml'), `[general]\nauto_update = false\nlog_original_values = true\n\n[security]\naudit = true\naudit_file = ${toml(join(data, 'audit.log'))}\n\n[queries]\nshared_dirs = [${toml(team)}]\n\n` +
-  `[[schedule]]\nname = "many customers"\nconnection = "shop"\nquery = "SELECT count(*) FROM customers"\nevery = "1h"\nalert = "> 2"\n`, { mode: 0o600 })
+  `[[schedule]]\nname = "many customers"\nconnection = "shop"\nquery = "SELECT count(*) FROM customers"\nevery = "1h"\nalert = "> 2"\n` +
+  // port 1 on this machine: nothing listens, so a delivery fails without leaving it
+  `\n[[alert_target]]\nname = "nowhere"\ntype = "webhook"\nurl = "http://127.0.0.1:1/e2e-secret"\n\n[[schedule]]\nname = "alerting"\nconnection = "shop"\nquery = "SELECT 1"\nevery = "1h"\ntargets = ["nowhere"]\n`, { mode: 0o600 })
 
 const child = spawn(bin, ['--frontend', '--listen', `127.0.0.1:${port}`], {
   stdio: 'inherit',
