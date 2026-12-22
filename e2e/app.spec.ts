@@ -833,6 +833,50 @@ test.describe('layout', () => {
   })
 })
 
+test.describe('the password of a safe mode', () => {
+  test('is sent with Enter, and is not kept after Cancel', async ({ page }) => {
+    await connect(page, 'shop')
+    const sent: string[] = []
+    let ends = '' // how the next confirmed run ends
+    // SQLite has no password: the server's refusal is played here, as Safe Mode 1 gives it on a server engine
+    await page.route('**/exec', async (r) => {
+      const { password } = r.request().postDataJSON()
+      if (password !== undefined) sent.push(password)
+      if (password === 'right' && ends === 'no answer') return r.abort()
+      if (password === 'right' && ends === 'error') return r.fulfill({ status: 400, json: { error: 'no statement at the cursor' } })
+      if (password === 'right' && ends === 'cancel') return // never answered
+      if (password === 'right') return r.continue()
+      await r.fulfill({ status: 409, json: { error: password ? 'wrong password' : 'Safe Mode 1: enter the database password', gate: { confirm: true, password: true }, level: 'Safe Mode 1', statements: ['select 5 as five'] } })
+    })
+    await runSQL(page, 'select 5 as five')
+    const box = page.getByLabel('Database password')
+    await box.fill('half-typed')
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('toolbar', { name: 'Query toolbar' }).getByRole('button', { name: 'Run all' }).click()
+    await expect(box).toHaveValue('')
+    await expect(page.getByRole('dialog').getByText('Safe Mode 1: enter')).toHaveCount(0) // nothing was tried yet, so nothing is wrong yet
+    await box.fill('right')
+    await box.press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('grid', { name: 'Query result' }).getByRole('gridcell', { name: '5' })).toBeVisible()
+    expect(sent).toEqual(['right'])
+    // nor after a run that was confirmed and then did not finish: no answer, an error, or Cancel in the toolbar
+    const toolbar = page.getByRole('toolbar', { name: 'Query toolbar' }), run = toolbar.getByRole('button', { name: 'Run all' })
+    for (const end of ['no answer', 'error', 'cancel']) {
+      ends = end
+      await run.click()
+      await expect(box).toHaveValue('')
+      await box.fill('right')
+      await box.press('Enter')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      if (end === 'cancel') await toolbar.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(page.getByRole('alert')).toBeVisible()
+    }
+    await run.click()
+    await expect(box).toHaveValue('')
+  })
+})
+
 test.describe('keyboard', () => {
   test('the prefix key opens the key-binding list, and Escape closes it', async ({ page }) => {
     await connect(page, 'shop')
