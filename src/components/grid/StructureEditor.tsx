@@ -14,7 +14,7 @@ export type StructureCtl = { current: { add: () => void; del: () => void; toggle
 
 type Props = {
   sid: string; caps: SessionInfo['caps']; obj: ObjRef; notify: (m: string) => void
-  onPlan: (p: Plan) => void
+  onPlan: (p: Plan, renamed?: string) => void // renamed: the table's new name, when the plan gives it one
   columns?: Column[]; total?: { n: number; exact: boolean }; section?: string; selected?: string; onSelect?: (n: string) => void
   creating?: boolean // a new table: starts with one id column and posts old = null
   nonce?: number // changes after a plan was applied, so the draft reloads from the server
@@ -91,10 +91,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
     try {
       const p = await api<Plan>('POST', `/sessions/${sid}/structure/plan`, { old: creating ? null : oldDef(obj.Schema, base), new: nd })
       if (!p.statements?.length) notify('No structure changes')
-      else {
-        onPlan(p)
-        if (!creating && nd.Name !== base.name) notify(`After the rename, reopen the table as ${nd.Name} from the sidebar`)
-      }
+      else onPlan(p, !creating && nd.Name !== base.name ? nd.Name : undefined)
     } catch (e) { setErr(msg(e)) } finally { setBusy(false) }
   }
 
@@ -135,7 +132,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
       <datalist id={`types-${sid}`}>{sorted(types).map((t) => <option key={t} value={t} />)}</datalist>
       <datalist id={`defaults-${sid}`}>{DEFAULTS.map((t) => <option key={t} value={t} />)}</datalist>
       <datalist id={`tables-${sid}`}>{tables.map((t) => <option key={t} value={t} />)}</datalist>
-      <div className="flex flex-wrap items-center gap-2 mb-3 sticky top-0 z-[2] bg-canvas py-1">
+      <div className="flex flex-wrap items-center gap-2 mb-3 sticky -top-3 z-[2] bg-canvas py-1">
         <button className="btn-primary" disabled={busy || (!changed)} onClick={preview}>{busy ? 'Planning…' : creating ? 'Preview CREATE' : 'Preview changes'}</button>
         {!creating && <button disabled={!changed} onClick={() => { setD(base); setErr('') }}>Discard</button>}
         <button onClick={() => setCopyAs(true)} title="Copy the column rows in CSV, JSON, Markdown and other formats">Copy as…</button>
