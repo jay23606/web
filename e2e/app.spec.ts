@@ -502,4 +502,64 @@ test.describe('tools added with the new engines', () => {
     await runSQL(page, 'select count(*) as n from customers')
     await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell', { name: '4' })).toBeVisible()
   })
+  test('schema diff saves an up and a down file, with the statement that loses data marked', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, 'create table if not exists mig_only_here (id integer primary key, note text)')
+    await expect(page.getByRole('tablist', { name: 'Results' }).getByRole('tab')).toHaveCount(1)
+    await anything(page, 'Schema diff')
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('button', { name: 'Migration files…' })).toBeDisabled() // no connection picked yet
+    await dialog.getByRole('button', { name: 'In connection' }).click()
+    await page.getByText('masked', { exact: true }).last().click()
+    await dialog.getByRole('button', { name: 'Migration files…' }).click()
+    await expect(dialog.getByText('only mig_only_here would go, and dropping tables is off')).toBeVisible()
+    await dialog.getByRole('checkbox').check()
+    await dialog.getByRole('button', { name: 'Migration files…' }).click()
+    await expect(dialog.getByLabel('Up script', { exact: true }).last()).toContainText('-- LOSES DATA: table "mig_only_here" goes with its rows')
+    await dialog.getByRole('tab', { name: 'Down script' }).click()
+    await expect(dialog.getByLabel('Down script', { exact: true }).last()).toContainText('-- COMES BACK EMPTY: table "mig_only_here"')
+    await dialog.getByLabel('Name').fill('Drop the probe')
+    await dialog.getByRole('button', { name: 'Save files' }).click()
+    await expect(dialog.getByText('000001_drop_the_probe.up.sql')).toBeVisible()
+    await expect(dialog.getByText('000001_drop_the_probe.down.sql')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
+    await runSQL(page, "select count(*) as n from pragma_table_info('mig_only_here'); drop table mig_only_here") // nothing was sent: both columns are still there
+    await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell', { name: '2' })).toBeVisible()
+  })
+
+
+  test('a query and a board are published into a shared folder, and pushed only after a look at what goes', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, '-- the weekly count\nSELECT count(*) AS n FROM customers')
+    await anything(page, 'Publish this notebook to a shared folder')
+    const pub = page.getByRole('dialog', { name: 'Publish this notebook' })
+    await pub.getByLabel('Name', { exact: true }).fill('weekly')
+    await pub.getByRole('button', { name: 'Publish', exact: true }).click()
+    await expect(page.getByText('Published weekly in team; open Shared folders to push it')).toBeVisible()
+
+    await page.evaluate(async () => {
+      const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') }
+      await fetch('/api/boards', { method: 'POST', headers, body: JSON.stringify({ Name: 'Customers', Query: 'SELECT city, count(*) AS n FROM customers GROUP BY city', Kind: 'bar', X: 'city', Y: 'n' }) })
+    })
+    await anything(page, 'Metrics')
+    await page.getByRole('button', { name: 'Publish…' }).click()
+    await page.getByRole('dialog', { name: 'Publish board Customers' }).getByRole('button', { name: 'Publish', exact: true }).click()
+    await page.getByRole('button', { name: 'Board', exact: true }).click()
+    await page.getByRole('menuitemradio', { name: 'team/Customers' }).click()
+    await expect(page.getByRole('button', { name: 'Rename…' })).toBeDisabled() // a shared board is read-only
+    await expect(page.getByText('Oslo', { exact: true })).toBeVisible() // and runs
+
+    await anything(page, 'Shared folders: pull and push')
+    const dlg = page.getByRole('dialog', { name: 'Shared folders' })
+    await expect(dlg.getByText('2 published files to push')).toBeVisible()
+    await dlg.getByRole('button', { name: 'Push…' }).click()
+    const look = page.getByRole('dialog', { name: 'Push team?' })
+    await expect(look.getByText('boards/Customers.toml').first()).toBeVisible()
+    await expect(look.getByLabel('What will be committed')).toContainText('+-- the weekly count')
+    await look.getByLabel('Message').fill('first share')
+    await look.getByRole('button', { name: 'Commit and push' }).click()
+    await expect(dlg.getByText('nothing to push')).toBeVisible()
+    await dlg.getByRole('button', { name: 'Pull' }).click()
+    await expect(page.getByText('team is up to date')).toBeVisible()
+  })
 })
