@@ -94,13 +94,13 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
       {value === null && <p className="text-ink-2" style={{ margin: '0 0 6px' }}>This cell is NULL.</p>}
       <div className="flex items-center gap-2 mb-2 flex-wrap">
         <div role="group" aria-label="View" className="flex gap-1">
-          <button aria-pressed={mode === 'text'} className={mode === 'text' ? 'btn-on' : ''} onClick={() => view('text')}>{isJson ? 'Raw' : 'Text'}</button>
-          {isJson && <button aria-pressed={mode === 'tree'} className={mode === 'tree' ? 'btn-on' : ''} onClick={() => view('tree')}>Tree</button>}
+          <button disabled={!!badHex} aria-pressed={mode === 'text'} className={mode === 'text' ? 'btn-on' : ''} onClick={() => view('text')}>{isJson ? 'Raw' : 'Text'}</button>
+          {isJson && <button disabled={!!badHex} aria-pressed={mode === 'tree'} className={mode === 'tree' ? 'btn-on' : ''} onClick={() => view('tree')}>Tree</button>}
           <button aria-pressed={mode === 'hex'} className={mode === 'hex' ? 'btn-on' : ''} onClick={() => view('hex')}>Hex</button>
-          {bin && <button aria-pressed={mode === 'base64'} className={mode === 'base64' ? 'btn-on' : ''} onClick={() => view('base64')}>Base64</button>}
-          {media?.kind === 'image' && <button aria-pressed={mode === 'image'} className={mode === 'image' ? 'btn-on' : ''} onClick={() => view('image')}>Image</button>}
-          {geo && <button aria-pressed={mode === 'wkt'} className={mode === 'wkt' ? 'btn-on' : ''} onClick={() => view('wkt')}>WKT</button>}
-          {drawing && <button aria-pressed={mode === 'map'} className={mode === 'map' ? 'btn-on' : ''} onClick={() => view('map')}>Map</button>}
+          {bin && <button disabled={!!badHex} aria-pressed={mode === 'base64'} className={mode === 'base64' ? 'btn-on' : ''} onClick={() => view('base64')}>Base64</button>}
+          {media?.kind === 'image' && <button disabled={!!badHex} aria-pressed={mode === 'image'} className={mode === 'image' ? 'btn-on' : ''} onClick={() => view('image')}>Image</button>}
+          {geo && <button disabled={!!badHex} aria-pressed={mode === 'wkt'} className={mode === 'wkt' ? 'btn-on' : ''} onClick={() => view('wkt')}>WKT</button>}
+          {drawing && <button disabled={!!badHex} aria-pressed={mode === 'map'} className={mode === 'map' ? 'btn-on' : ''} onClick={() => view('map')}>Map</button>}
         </div>
         {media?.kind === 'pdf' && <button onClick={openPdf}>Open in viewer</button>}
         {mode === 'text' && isJson && !readOnly && <div role="group" aria-label="JSON" className="flex gap-1">
@@ -133,7 +133,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
           <button onClick={saveFile}>Save to file…</button>
           <button onClick={() => openInWindow(col, mode === 'tree' ? text : shown)} title="Show this value in a window of its own">Open in window</button>
         {!readOnly && <label className="inline-flex"><input type="file" className="sr-only peer" aria-label="Load from file" onChange={(e) => { load(e.target.files?.[0]); e.target.value = '' }} /><span className="border border-rule-2 rounded-[2px] px-2.5 py-[3px] leading-5 font-mono [font-stretch:80%] cursor-pointer hover:bg-raised peer-focus-visible:outline">Load from file…</span></label>}
-          {!readOnly && <span className="ml-auto whitespace-nowrap text-ink-2 font-mono text-[12px]">{mode === 'hex' ? `${hexBytes?.length ?? 0} bytes` : `${shown.length} characters`}</span>}
+          {!readOnly && <span className="ml-auto whitespace-nowrap text-ink-2 font-mono text-[12px]">{mode === 'hex' || bin ? `${hexBytes?.length ?? 0} bytes` : `${shown.length} characters`}</span>}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {!readOnly && <>
