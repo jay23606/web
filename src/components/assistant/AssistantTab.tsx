@@ -1,7 +1,7 @@
 // AI assistant tab, with the saved-chat history drawer.
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, type Chat, type ChatSummary, type Meta } from '../../utils/api'
+import { api, stream, type Chat, type ChatSummary, type Meta } from '../../utils/api'
 import { copyText } from '../../utils/copy'
 import { confirm } from '../shell/Dialogs'
 import { chatTitle } from '../../utils/chats'
@@ -33,7 +33,9 @@ export function AssistantTab({ sid, onRun, notify }: { sid: string; onRun: (sql:
   const loadModels = async () => { try { setModels((await api<{ models: string[] }>('GET', '/assistant/models' + (provider ? `?provider=${encodeURIComponent(provider)}` : ''))).models) } catch (e) { setErr(msg(e)) } }
   const pick = (v: string) => { setProvider(v); setModels([]); setModel('') } // a model name belongs to its provider
   const ctrl = useRef<AbortController | null>(null)
+  const [draft, setDraft] = useState('') // the part of the answer that has arrived
   const end = useRef<HTMLDivElement>(null)
+  const stick = useRef(true) // the view follows the answer until the user scrolls up
   const root = useRef<HTMLDivElement>(null)
   const [chatId, setChatId] = useState('') // '' until the first exchange is saved
   const [hist, setHist] = useState(false) // the history drawer
@@ -67,7 +69,8 @@ export function AssistantTab({ sid, onRun, notify }: { sid: string; onRun: (sql:
     window.addEventListener('manydb:action', h)
     return () => window.removeEventListener('manydb:action', h)
   }, [])
-  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [msgs.length, busy])
+  useEffect(() => { stick.current = true; end.current?.scrollIntoView?.({ block: 'end' }) }, [msgs.length, busy])
+  useEffect(() => { if (stick.current) end.current?.scrollIntoView?.({ block: 'end' }) }, [draft])
   useEffect(() => () => ctrl.current?.abort(), [])
   const send = async () => {
     const t = text.trim(); if (!t || busy) return
@@ -76,16 +79,25 @@ export function AssistantTab({ sid, onRun, notify }: { sid: string; onRun: (sql:
   // resend: everything after that user message is dropped and the model answers again
   const resend = (i: number) => { if (!busy) chat(msgs.slice(0, i + 1)) }
   const chat = async (next: Msg[]) => {
-    setMsgs(next); setBusy(true); setErr('')
+    setMsgs(next); setBusy(true); setErr(''); setDraft('')
     const mine = ctrl.current = new AbortController()
+    let got = '', done: { reply: string; blocks: Block[]; error?: string } | undefined
+    const keep = (content: string, blocks?: Block[]) => { const all: Msg[] = [...next, { role: 'assistant', content, blocks }]; setMsgs(all); save(all) }
     try {
-      const r = await api<{ reply: string; blocks: Block[] }>('POST', `/sessions/${sid}/assistant`, { messages: next.map(({ role, content }) => ({ role, content })), model: model || undefined, provider: provider || undefined }, mine.signal)
-      const all: Msg[] = [...next, { role: 'assistant', content: r.reply, blocks: r.blocks }]
-      setMsgs(all); save(all)
+      await stream('POST', `/sessions/${sid}/assistant/stream`, { messages: next.map(({ role, content }) => ({ role, content })), model: model || undefined, provider: provider || undefined }, (name, data) => {
+        if (ctrl.current !== mine) return
+        if (name === 'text') setDraft(got += data.text); else if (name === 'done') done = data
+      }, mine.signal)
+      if (ctrl.current !== mine) return
+      const error = done ? done.error : 'The connection closed before the answer was complete', reply = done?.reply ?? got
+      if (error && !reply.trim()) throw new Error(error)
+      keep(reply, done?.blocks)
+      if (error) setErr(`${error}. The answer so far is kept.`)
     } catch (e) {
       if (ctrl.current !== mine) return // the chat was replaced meanwhile
-      if (e instanceof DOMException && e.name === 'AbortError') setErr('Stopped.'); else setErr(msg(e))
-    } finally { setBusy(false) }
+      const why = e instanceof DOMException && e.name === 'AbortError' ? 'Stopped.' : msg(e)
+      if (got.trim()) { keep(got); setErr(`${why} The answer so far is kept.`) } else setErr(why)
+    } finally { setBusy(false); setDraft('') }
   }
   const run = async (m: Msg, sql: string) => {
     const b = m.blocks?.find((x) => x.sql === sql)
@@ -99,7 +111,7 @@ export function AssistantTab({ sid, onRun, notify }: { sid: string; onRun: (sql:
         <button onClick={clearChat} disabled={!msgs.length} title="Empty this chat">Clear chat</button>
         <button onClick={() => setHist(true)} aria-haspopup="dialog">History…</button>
       </div>
-      <div className="flex-1 min-h-0 overflow-auto p-3 flex flex-col gap-3 font-mono text-[12.5px]">
+      <div className="flex-1 min-h-0 overflow-auto p-3 flex flex-col gap-3 font-mono text-[12.5px]" onScroll={(e) => { const s = e.currentTarget; stick.current = s.scrollHeight - s.scrollTop - s.clientHeight < 40 }}>
         {msgs.length === 0 && <div className="max-w-[56ch] text-ink-2 text-[15px] leading-normal">Ask about this database. Write @table to send that table&apos;s definition along, for example: how many orders per day in @orders.</div>}
         {msgs.map((m, i) => (
           <div key={i} className={`group max-w-[90ch] ${m.role === 'user' ? 'self-end bg-raised px-3 py-2 rounded-[2px]' : ''}`}>
@@ -118,7 +130,8 @@ export function AssistantTab({ sid, onRun, notify }: { sid: string; onRun: (sql:
               <button className="btn-ghost" disabled={busy} onClick={() => setMsgs(msgs.filter((_, j) => j !== i))}>Delete</button>
             </div>
           </div>))}
-        {busy && <div className="text-ink-2">Thinking…</div>}
+        {busy && draft && <div className="max-w-[90ch]">{parts(draft).map((p, j) => p.code ? <pre key={j} className="my-2 p-2.5 overflow-auto text-[12px] whitespace-pre-wrap border border-rule bg-panel rounded-[2px]">{p.text}</pre> : <p key={j} className="m-0 whitespace-pre-wrap">{p.text}</p>)}</div>}
+        {busy && <div className="text-ink-2">{draft ? 'Answering…' : 'Thinking…'}</div>}
         {err && <div className="text-del">{err}</div>}
         <div ref={end} />
       </div>
