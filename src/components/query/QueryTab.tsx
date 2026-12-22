@@ -7,19 +7,19 @@ import { EditorSelection, EditorState, Prec } from '@codemirror/state'
 import { LanguageSupport, foldEffect, foldedRanges, unfoldEffect } from '@codemirror/language'
 import { EditorView as View, crosshairCursor, highlightWhitespace, keymap, rectangularSelection, type EditorView } from '@codemirror/view'
 import { SearchQuery, findNext, findPrevious, getSearchQuery, openSearchPanel, selectNextOccurrence, selectSelectionMatches, setSearchQuery } from '@codemirror/search'
-import { autocompletion, closeCompletion, startCompletion } from '@codemirror/autocomplete'
+import { autocompletion, closeCompletion } from '@codemirror/autocomplete'
 import { selectAll, toggleBlockComment, toggleComment } from '@codemirror/commands'
 import { Vim, vim } from '@replit/codemirror-vim'
 import { api, ApiError, beacon, download, postQuery, qs, saveBlob, stream, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { contextOf } from '../../utils/keys'
-import { copyText, formatRows, type CopyFormat } from '../../utils/copy'
+import { clipCell, copyText, formatRows, type CopyFormat } from '../../utils/copy'
 import { ChartView } from './Chart'
 import { CopyAsDialog } from './CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
 import { VariablesDialog } from './VariablesDialog'
 import { Dialog, GateFields, PlanDialog, ask, confirm } from '../shell/Dialogs'
 import { Select, type SelectHandle } from '../shell/Select'
-import { Grid, isNumeric, show, type GridRow, type Range } from '../grid/Grid'
+import { Grid, show, type GridRow, type Range } from '../grid/Grid'
 import { FindBar, newFind, type FindState } from '../grid/GridFind'
 import { SetValueDialog } from '../grid/SetValueDialog'
 import { SortDialog } from '../grid/SortDialog'
@@ -32,9 +32,9 @@ import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfi
 import { dupVals, editedMap, emptyPend, leftOver, onNewRows, pendCount, planBody, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
 import { CellEditor, type CellTarget } from '../grid/CellEditor'
 import { ExplainDialog } from './ExplainDialog'
-import { completionKeys, completionSource, type Env } from './Completion'
+import { completionKeys, completionSource, openCompletion, preselect, type Env } from './Completion'
 import { cmTheme } from './cmtheme'
-import { normItem, stmtAt } from '../../utils/results'
+import { compareValues, normItem, stmtAt } from '../../utils/results'
 import { visible } from '../../utils/visible'
 
 // parameter values are remembered per session, so running a statement again pre-fills the dialog
@@ -194,7 +194,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       if (limit < 0 || (limit || info.rowLimit || -1) > 1000) items = await runStream(req, mine.signal, keep)
       else { const r = await api<{ results: ExecItem[]; pinned?: boolean; inTx?: boolean; autoPinned?: boolean }>('POST', `/sessions/${sid}/exec`, req, mine.signal); txState(r); items = r.results.map(normItem) }
       const at = items.findIndex((x) => x.error)
-      setResults([...keep, ...items]); setJson(false); setChart(false); setFind(null); setFocusCell(null); setActive(items.length ? keep.length + Math.max(0, at) : Math.max(0, keep.length - 1)); setPassword('')
+      setResults([...keep, ...items]); setJson(false); setChart(false); setFind(null); setFocusCell(null); setSel(null); setActive(items.length ? keep.length + Math.max(0, at) : Math.max(0, keep.length - 1)); setPassword('')
       if (!items.length) setError('Nothing ran. Type a statement first.')
     } catch (e) {
       txLost(e)
@@ -213,7 +213,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     const show = (force = false) => { if (force || performance.now() - last > 120) { last = performance.now(); setResults([...keep, ...items.map((x) => ({ ...x }))]) } }
     try {
       await stream('POST', `/sessions/${sid}/exec/stream`, req, (ev, d) => {
-        if (ev === 'columns') { items[d.i] = { stmt: d.stmt, label: d.label || undefined, columns: d.columns ?? [], cells: [], affected: 0, hasRows: true, durationMs: 0, truncated: false, editable: false }; if (d.i === 0) setActive(keep.length); show(true) }
+        if (ev === 'columns') { items[d.i] = { stmt: d.stmt, label: d.label || undefined, columns: d.columns ?? [], cells: [], affected: 0, hasRows: true, durationMs: 0, truncated: false, editable: false }; if (d.i === 0) { setActive(keep.length); setSel(null) } show(true) }
         else if (ev === 'rows') { items[d.i].cells.push(...d.cells); show() }
         else if (ev === 'done') {
           const it = items[d.i] ?? { stmt: d.stmt, columns: [], cells: [], affected: 0, hasRows: false, durationMs: 0, truncated: false, editable: false }
@@ -309,7 +309,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       upper_case: () => mapSel((t) => t.toUpperCase()), lower_case: () => mapSel((t) => t.toLowerCase()),
       capitalize: () => mapSel((t) => t.toLowerCase().replace(/(^|[^\p{L}\p{N}_])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())),
       use_selection_find: useSelectionFind, jump_to_selection: () => { const v = view.current; if (v) { v.focus(); v.dispatch({ effects: View.scrollIntoView(v.state.selection.main.head, { y: 'center' }) }) } },
-      complete: () => { if (view.current) { view.current.focus(); startCompletion(view.current) } },
+      complete: () => { if (view.current) { view.current.focus(); openCompletion(view.current) } },
       save_sql_as: saveSqlAs,
       add_to_queries: () => { if (text.trim()) void save() }, set_limit: () => limitBox.current?.open(),
       beautify: () => reformat('beautify'), uglify: () => reformat('uglify'), variables: askVars,
@@ -460,21 +460,18 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   }
   const copyRows = (f: CopyFormat) => {
     if (!cur?.hasRows) return
-    // the selected rows, else every row, as shown: in the order of the sort, with staged values
-    const rows = (picked.length ? picked : sortedRows).map((r) => cur.columns.map((_, c) => cellVal(r, c)))
+    const rows = (picked.length ? picked : gridRows.filter((r) => r.state !== 'new')).map(shownRow) // the selected rows, else all of them, in the order on screen
     copyText(formatRows(f, cur.columns, rows, meta.config.csv, info.caps.Dialect, cur.table?.name)).then(() => notify(`Copied ${rows.length} row${rows.length === 1 ? '' : 's'}`), (e) => notify(String(e)))
   }
-  // the selected row's cells: a fetched row, or an added one with its staged values (one not typed yet is NULL)
-  const selCells = (): (string | null)[] | undefined => {
-    if (!cur || !sel) return
-    if (sel[0] === 'r') return cur.cells[Number(sel.slice(1))]
-    const n = sel[0] === 'n' ? P.inserts.find((x) => 'n' + x.id === sel) : undefined
-    return n && cur.columns.map((c) => show(n.vals[c.name], null))
-  }
+  const shownRow = (r: GridRow) => cur!.columns.map((c, i) => show(edited[r.key]?.[c.name], r.state === 'new' ? null : r.cells[i])) // with the staged values (an added row's cell not typed yet is NULL)
   const copyCell = () => {
-    const row = cur?.hasRows ? selCells() : undefined
+    const row = cur?.hasRows ? gridRows.find((r) => r.key === sel) : undefined, range = cursor.range
     if (!row) return notify('Select a row first')
-    copyText(row[colRef.current] ?? 'NULL').then(() => notify('Copied the cell'), (e) => notify(String(e)))
+    if (range) { // the rectangle, tab separated, as in the table tab
+      const text = gridRows.slice(range.r0, range.r1 + 1).map((r) => shownRow(r).slice(range.c0, range.c1 + 1).map(clipCell).join('\t')).join('\n')
+      return copyText(text).then(() => notify(`Copied ${(range.r1 - range.r0 + 1) * (range.c1 - range.c0 + 1)} cells`), (e) => notify(String(e)))
+    }
+    copyText(clipCell(shownRow(row)[colRef.current] ?? null)).then(() => notify('Copied the cell'), (e) => notify(String(e)))
   }
 
   // copy_cells_as / copy_column and the header menu for result grids
@@ -529,7 +526,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   const exportAll = async () => {
     const list = results.flatMap((r, i) => (r.hasRows && !r.error ? [[r, i] as const] : []))
     for (const [r, i] of list) {
-      try { const f = await download(`/sessions/${sid}/export`, { mode: 'query', format: 'csv', gzip: false, columns: [], text: r.stmt, limit }); saveBlob(f.blob, `result-${i + 1}.csv`) } catch (e) { return notify(e instanceof Error ? e.message : String(e)) }
+      try { const f = await download(`/sessions/${sid}/export`, { mode: 'query', format: 'csv', gzip: false, columns: [], text: r.stmt, limit, resultId: r.resultId, loaded: r.cells.length }); saveBlob(f.blob, `result-${i + 1}.csv`) } catch (e) { return notify(e instanceof Error ? e.message : String(e)) }
     }
     notify(`Exported ${list.length} result tab${list.length === 1 ? '' : 's'}`)
   }
@@ -581,9 +578,10 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   }
   const completion = useMemo(() => {
     const src = completionSource(() => envRef.current)
+    const completeKey = String(cfg(meta, 'editor', 'completeKey', 'enter_or_tab'))
     return [
-      autocompletion({ defaultKeymap: false, activateOnTyping: cfg<boolean>(meta, 'editor', 'autocomplete', true) !== false }),
-      completionKeys(String(cfg(meta, 'editor', 'completeKey', 'enter_or_tab'))),
+      autocompletion({ defaultKeymap: false, selectOnOpen: preselect(completeKey), activateOnTyping: cfg<boolean>(meta, 'editor', 'autocomplete', true) !== false }),
+      completionKeys(completeKey),
       // closeOnBlur skips a completion still loading (async objects), which then opened over Run's result or a dialog;
       // closeCompletion also drops the pending query. A click into the popup itself keeps it.
       View.domEventHandlers({ blur: (e, v) => { if (!(e.relatedTarget instanceof Element && e.relatedTarget.closest('.cm-tooltip-autocomplete'))) closeCompletion(v); return false } }),
@@ -618,18 +616,16 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   const ids = useMemo(() => columnIds((cur?.columns ?? []).map((c) => c.name)), [cur?.columns])
   const curCols = useMemo(() => (cur?.columns ?? []).map((c, i) => ({ ...c, id: ids[i], pk: cur!.table ? cur!.table.pk.includes(c.name) : c.pk })), [cur?.columns, cur?.table]) // eslint-disable-line react-hooks/exhaustive-deps
   const edited = useMemo(() => editedMap(P), [pends, rid]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setRsort([]) }, [active])
-  // header menu sort: the loaded rows are sorted here (NULL first, numbers by value); keys stay 'r<original index>', so pending changes keep their rows
+  useEffect(() => { setRsort([]); setSel(null) }, [active]) // a sort and a selected row belong to one result
+  // header menu sort: the loaded rows are sorted here (NULL first, numbers by value, whatever the column is declared as); keys stay 'r<original index>', so pending changes keep their rows
   const sortedRows = useMemo((): GridRow[] => {
     if (!cur) return []
     const rows = (cur.cells ?? []).map((cells, i): GridRow => ({ key: 'r' + i, cells, state: P.deletes.has('r' + i) ? 'deleted' : 'clean' }))
     if (!rsort.length) return rows
     const idx = rsort.map((x) => ({ i: ids.indexOf(x.Column), desc: x.Desc })).filter((x) => x.i >= 0)
-    const num = idx.map((x) => isNumeric(cur.columns[x.i].type))
     return rows.sort((a, b) => {
       for (let k = 0; k < idx.length; k++) {
-        const x = a.cells[idx[k].i], y = b.cells[idx[k].i]
-        const d = x === y ? 0 : x === null ? -1 : y === null ? 1 : num[k] && !isNaN(Number(x)) && !isNaN(Number(y)) ? Number(x) - Number(y) : x.localeCompare(y, undefined, { numeric: true })
+        const d = compareValues(a.cells[idx[k].i], b.cells[idx[k].i])
         if (d) return idx[k].desc ? -d : d
       }
       return 0
@@ -856,7 +852,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
         onFormat={async (f) => (await api<{ params: string[] }>('POST', '/params', { Text: vars.body.text, Dialect: info.caps.Dialect, ParamFormat: f, Current: vars.body.current, Offset: vars.body.offset })).params}
         onRun={(v, f) => { savedVars[sid] = { ...savedVars[sid], ...v }; const b = vars.body; setVars(null); send({ ...b, vars: v, paramFormat: f }) }} />}
       {explain && <ExplainDialog sid={sid} body={explain} onSql={onSql} notify={notify} onClose={() => setExplain(null)} />}
-      {dlg === 'export' && cur && <ExportDialog sid={sid} notify={notify} onClose={() => setDlg('')} source={{ mode: 'query', text: cur.stmt, columns: [], limit }} />}
+      {dlg === 'export' && cur && <ExportDialog sid={sid} notify={notify} onClose={() => setDlg('')} source={{ mode: 'query', text: cur.stmt, columns: [], limit, resultId: cur.resultId, loaded: cur.cells.length }} />}
       {dlg === 'setvalue' && cur?.table && live.length > 0 && <SetValueDialog sid={sid} schema={cur.table.schema} col={cur.columns[Math.min(colRef.current, ids.length - 1)].name} dialect={info.caps.Dialect} onClose={() => setDlg('')} onPick={(v) => { const c = cur.columns[Math.min(colRef.current, ids.length - 1)].name; setDlg(''); change((p) => live.reduce((q, r) => setEdit(q, r.key, c, v), p)) }} />}
       {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={applied} />}
       {dlg === 'copyas' && <CopyAsDialog onClose={() => setDlg('')} onPick={(f) => { setDlg(''); copyRows(f) }} />}

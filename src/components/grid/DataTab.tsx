@@ -25,7 +25,7 @@ import { match } from '../shell/Palette'
 import { Layer, MENU, at as place } from '../shell/Layer'
 import { BulkUpdateDialog } from '../tools/BulkUpdateDialog'
 import { ColumnDialog, planMoveColumn } from '../tools/ColumnDialogs'
-import { copyText, formatRows, type CopyFormat } from '../../utils/copy'
+import { clipCell, copyText, formatRows, unclipCell, type CopyFormat } from '../../utils/copy'
 import { cellsAs, columnText, rectOf, rectSize } from '../../utils/selection'
 import { columnDef, columnTip, listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
@@ -85,6 +85,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const sortChosen = useRef(false) // [table] default_sort fills `sort` on open; only a sort the user picked is saved
   const setSortChosen = (v: Sort[]) => { sortChosen.current = true; setSort(v) }
   const [expFilters, setExpFilters] = useState<FilterSet | null>(null) // "Export filtered rows": the bar's filters, all rows
+  const openExport = (f: FilterSet | null = null) => { setExpFilters(f); setDlg('export') } // null: the page as it is on screen
   const structCtl: StructureCtl = useRef(null)
   const [structDirty, setStructDirty] = useState(false)
   // leaving the structure view drops the editor's draft, so unsent structure changes are asked about first
@@ -351,11 +352,11 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const copyCell = () => {
     if (!res || !selRow) return notify('Select a row first')
     if (range) { // the rectangle, tab separated like Copy rows
-      const text = rows.slice(range.r0, range.r1 + 1).map((r) => shown(r).slice(range.c0, range.c1 + 1).map((v) => v ?? 'NULL').join('\t')).join('\n')
+      const text = rows.slice(range.r0, range.r1 + 1).map((r) => shown(r).slice(range.c0, range.c1 + 1).map(clipCell).join('\t')).join('\n')
       return copyText(text).then(() => notify(`Copied ${(range.r1 - range.r0 + 1) * (range.c1 - range.c0 + 1)} cells`), (e) => notify(String(e)))
     }
     const v = shown(selRow)[cc()]
-    copyText(v ?? 'NULL').then(() => notify('Copied the cell'), (e) => notify(String(e)))
+    copyText(clipCell(v)).then(() => notify('Copied the cell'), (e) => notify(String(e)))
   }
   const cellValue = (r: GridRow, ci: number) => show(editedAll[r.key]?.[res!.columns[ci].name], r.cells[ci])
   // copy_cells_as: the selected rectangle (else the cursor cell) in one of the seven formats; copy_column: every value of a column, one per line
@@ -416,7 +417,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       const t = (await navigator.clipboard.readText()).replace(/\r\n/g, '\n').replace(/\n+$/, '') // every trailing blank line, or each becomes an empty row
       if (!t) return []
       // tab separated only (what Copy rows produces and spreadsheets paste): a comma in a name must not split it
-      return t.split('\n').map((l) => l.split('\t').map((v) => (v === 'NULL' ? null : v)))
+      return t.split('\n').map((l) => l.split('\t').map((v) => (v === 'NULL' ? null : unclipCell(v))))
     } catch { notify('The browser did not allow reading the clipboard'); return [] }
   }
   const asVal = (v: string | null): Val => (v === null ? { $: 'null' } : v)
@@ -514,7 +515,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       if (obj.Kind !== 'table') return notify('Only a table can be altered')
       setColForm(c)
     },
-    export: () => setDlg('export'), import: () => (obj.Kind === 'table' ? setDlg('import') : notify('Only tables can be imported into')),
+    export: () => openExport(), import: () => (obj.Kind === 'table' ? setDlg('import') : notify('Only tables can be imported into')),
     copy_rows: () => copyRows('Plain'), copy_rows_as: () => setDlg('copyas'), copy_cells: copyCell, copy_cells_as: () => (selRow ? setDlg('cellsas') : notify('Select a cell first')), copy_column: () => copyColumn(),
     column_menu: () => { if (view === 'data' && res) headerAt(cc()) },
     quick_look: () => { if (selRow) setCell({ row: selRow.key, col: res!.columns[cc()]?.name ?? res!.columns[0].name, readOnly: true }) },
@@ -541,7 +542,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         {view === 'data' && <ColumnsMenu all={colNames} hidden={hidden} onChange={change<string[]>(setHidden)} ref={colsMenu} />}
         <Select className="bg-raised border-transparent" aria-label="View" value={view} onChange={(v) => setView(v as View)} options={[{ value: 'data', label: 'Data' }, { value: 'structure', label: 'Structure' }, { value: 'ddl', label: 'DDL' }, ...(info.caps.Document ? [{ value: 'json', label: 'JSON' }, { value: 'tree', label: 'Tree' }] : [])]} />
         {view === 'data' && <button onClick={openFind} title="Find in the loaded rows (/)">Find</button>}
-        <button onClick={() => { setExpFilters(null); setDlg('export') }} title="Export this table">Export</button>
+        <button onClick={() => openExport()} title="Export this table">Export</button>
         <button className="btn-icon" aria-label="More actions" aria-haspopup="menu" title="Import, bulk update, sorting, paging, copying" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 2 }) }}><Icon n="more" /></button>
         </div>
         <span className="flex-1 min-w-0" />
@@ -563,7 +564,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         ['Copy rows', () => copyRows('Plain')],
         ['Copy rows as…', () => setDlg('copyas')],
       ] as ([string, () => void] | null)[]).filter((x): x is [string, () => void] => !!x)} />}
-      {showBar && view === 'data' && <FilterBar menu={meta.menus?.filter_bar} key={JSON.stringify(filters)} sid={sid} obj={obj} value={filters} columns={meta.config.table.FilterColumnSort === 'name' ? [...colNames].sort((a, b) => a.localeCompare(b)) : colNames} operators={ops} onApply={change<FilterSet>(setFilters)} onExport={(f) => { setExpFilters(f); setDlg('export') }} active={active} defaults={{ column: cfg<string>(meta, 'table', 'filterDefaultColumn', ''), operator: cfg<string>(meta, 'table', 'filterDefaultOperator', '') }} pk={cols.data?.find((c) => c.PK)?.Name} />}
+      {showBar && view === 'data' && <FilterBar menu={meta.menus?.filter_bar} key={JSON.stringify(filters)} sid={sid} obj={obj} value={filters} columns={meta.config.table.FilterColumnSort === 'name' ? [...colNames].sort((a, b) => a.localeCompare(b)) : colNames} operators={ops} onApply={change<FilterSet>(setFilters)} onExport={openExport} active={active} defaults={{ column: cfg<string>(meta, 'table', 'filterDefaultColumn', ''), operator: cfg<string>(meta, 'table', 'filterDefaultOperator', '') }} pk={cols.data?.find((c) => c.PK)?.Name} />}
       {find && view === 'data' && res && <FindBar value={find} columns={colNames2} editable={!!res.editable && !stale} onChange={setFind} onStep={stepFind} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
       {(rowsQ.isFetching || cols.isLoading) && <div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] after:absolute after:inset-0 after:w-[40%] after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Loading rows" />}
       {!res && !rowsQ.error && <div className="p-2.5 text-[12.5px] text-ink-2">Loading rows…</div>}

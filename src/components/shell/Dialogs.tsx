@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, api, type Gate, type Plan } from '../../utils/api'
 import { openInWindow } from '../../utils/binary'
 import { enterSubmits } from '../../utils/forms'
-import { askSecret, confirm, enterAnswers, isDanger, setPromptHost, typedOk, type PromptReq } from '../../utils/prompts'
+import { askSecret, enterAnswers, isDanger, setPromptHost, typedOk, type PromptReq } from '../../utils/prompts'
 import { visible } from '../../utils/visible'
 import { layersOpen, useReturnFocus } from './Layer'
 import { Icon } from './Icon'
@@ -11,12 +11,7 @@ export { ask, askMatch, askSecret, confirm } from '../../utils/prompts'
 
 // openSession opens a saved connection. A password = "ask" connection answers 422 passwordRequired: the password is asked for here and the call retried.
 export async function openSession(name: string): Promise<{ id: string }> {
-  const open = async (body: Record<string, string>) => {
-    const r = await api<{ id: string; bootstrapErrors?: string[] }>('POST', '/sessions', body)
-    // the terminal's "Bootstrap command failed (the connection is still open)" dialog; shortcut: a confirm box with the text, OK or Cancel both go on
-    if (r.bootstrapErrors?.length) await confirm('Bootstrap command failed (the connection is still open)', r.bootstrapErrors.join('\n'), 'OK')
-    return r
-  }
+  const open = (body: Record<string, string>) => api<{ id: string }>('POST', '/sessions', body)
   try { return await open({ Name: name }) } catch (e) {
     if (!(e instanceof ApiError && e.status === 422 && e.body.passwordRequired)) throw e
     const pw = await askSecret(`Password for ${name}`)

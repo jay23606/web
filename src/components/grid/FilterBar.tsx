@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Select } from '../shell/Select'
 import { forThisTab } from '../../utils/links'
 import { api, recentKey, type Filter, type FilterSet, type ObjRef } from '../../utils/api'
+import { cleaned as clean, noValue, RAW } from '../../utils/filters'
 import { copyText } from '../../utils/copy'
 import { Icon } from '../shell/Icon'
 
 const ANY = ''
-const RAW = '\x00raw'
 
 // FilterBar edits a draft and pushes it up on Apply, so typing does not refetch on every key.
 export function FilterBar({ sid, obj, value, columns, operators, onApply, onExport, active, defaults, pk, menu }: { menu?: { label: string; action: string }[]; active?: boolean; defaults?: Defaults; pk?: string; sid: string; obj: ObjRef; value: FilterSet; columns: string[]; operators: string[]; onApply: (f: FilterSet) => void; onExport?: (f: FilterSet) => void }) {
@@ -17,7 +17,6 @@ export function FilterBar({ sid, obj, value, columns, operators, onApply, onExpo
   const rows = useRef<HTMLDivElement>(null)
   const row = useRef(0) // the filter row last focused: add-as-copy copies it
   const set = (i: number, p: Partial<Filter>) => setDraft({ ...draft, Filters: draft.Filters.map((f, j) => (j === i ? { ...f, ...p } : f)) })
-  const noValue = (op: string) => op === 'IS NULL' || op === 'IS NOT NULL'
   const [sql, setSql] = useState<{ text: string; err?: boolean } | null>(null) // filter_sql: the WHERE the filters make
   const showSql = async () => {
     try { setSql({ text: (await api<{ where: string }>('POST', `/sessions/${sid}/filters/sql`, { Ref: obj, Filters: cleaned() })).where }) } catch (e) { setSql({ text: e instanceof Error ? e.message : String(e), err: true }) }
@@ -46,7 +45,7 @@ export function FilterBar({ sid, obj, value, columns, operators, onApply, onExpo
     window.addEventListener('manydb:filter-column', onCol)
     return () => { window.removeEventListener('manydb:action', h); window.removeEventListener('manydb:filter-column', onCol) }
   })
-  const cleaned = (): FilterSet => ({ ...draft, Filters: draft.Filters.filter((f) => f.Column === RAW ? f.Value.trim() : f.Value || noValue(f.Op)) })
+  const cleaned = () => clean(draft, fresh())
   const apply = () => onApply(cleaned())
   // add a filter as a copy of the current one (the TUI's M-n); clear all filters and export the filtered rows are bar actions too (M-c, M-e)
   const addCopy = () => setDraft((d) => { const at = Math.min(row.current, d.Filters.length - 1); return at < 0 ? { ...d, Filters: [fresh()] } : { ...d, Filters: [...d.Filters.slice(0, at + 1), { ...d.Filters[at] }, ...d.Filters.slice(at + 1)] } })

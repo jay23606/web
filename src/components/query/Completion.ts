@@ -1,9 +1,9 @@
 // Editor completion for the query tab. It follows queryTab.complete in internal/ui/tab_query.go: the same candidates
 // (objects, the columns of the tables the statement reads, `alias.` / `schema.` qualifiers, saved-query keywords, keywords)
 // and the same ranking (fuzzy subsequence score, +20 for a prefix match, best 50).
-import { acceptCompletion, closeCompletion, moveCompletionSelection, startCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
+import { acceptCompletion, closeCompletion, completionStatus, moveCompletionSelection, selectedCompletionIndex, setSelectedCompletion, startCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { Prec } from '@codemirror/state'
-import { keymap } from '@codemirror/view'
+import { EditorView, keymap } from '@codemirror/view'
 import type { DbObject } from '../../utils/api'
 
 // same rule as fuzzy() in internal/ui/util.go
@@ -152,11 +152,26 @@ export function completionSource(env: () => Env) {
   }
 }
 
-// [editor] complete_key: enter_or_tab | enter | tab accept the highlighted entry. Used with autocompletion({ defaultKeymap: false }).
-export const completionKeys = (completeKey: string) => Prec.highest(keymap.of([
-  { key: 'Ctrl-Space', run: startCompletion }, { key: 'Escape', run: closeCompletion },
+// openCompletion opens the list on request (Ctrl-Space, the complete action): its first entry is highlighted, so Enter takes it.
+const asked = new WeakSet<EditorView>()
+export const openCompletion = (v: EditorView) => { asked.add(v); return startCompletion(v) }
+const highlightAsked = EditorView.updateListener.of((u) => {
+  if (!asked.has(u.view)) return
+  if (u.docChanged) { asked.delete(u.view); return }
+  if (completionStatus(u.state) !== 'active') return
+  asked.delete(u.view)
+  queueMicrotask(() => { if (completionStatus(u.view.state) === 'active' && selectedCompletionIndex(u.view.state) === null) u.view.dispatch({ effects: setSelectedCompletion(0) }) })
+})
+
+// preselect: is the first entry highlighted as the list opens? Not with enter_or_tab: there Enter takes an entry picked with the arrows and
+// otherwise breaks the line, so the word just typed (an alias, a column) stays. Tab takes the first entry. The terminal does the same.
+export const preselect = (completeKey: string) => completeKey !== 'enter_or_tab'
+
+// [editor] complete_key: enter_or_tab | enter | tab accept the highlighted entry. Used with autocompletion({ defaultKeymap: false, selectOnOpen: preselect(key) }).
+export const completionKeys = (completeKey: string) => [highlightAsked, Prec.highest(keymap.of([
+  { key: 'Ctrl-Space', run: openCompletion }, { key: 'Escape', run: closeCompletion },
   { key: 'ArrowDown', run: moveCompletionSelection(true) }, { key: 'ArrowUp', run: moveCompletionSelection(false) },
   { key: 'PageDown', run: moveCompletionSelection(true, 'page') }, { key: 'PageUp', run: moveCompletionSelection(false, 'page') },
   ...(completeKey !== 'tab' ? [{ key: 'Enter', run: acceptCompletion }] : []),
-  ...(completeKey !== 'enter' ? [{ key: 'Tab', run: acceptCompletion }] : []),
-]))
+  ...(completeKey !== 'enter' ? [{ key: 'Tab', run: (v: EditorView) => acceptCompletion(v) || (completionStatus(v.state) === 'active' && moveCompletionSelection(true)(v) && acceptCompletion(v)) }] : []),
+]))]
