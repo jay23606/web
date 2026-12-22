@@ -25,7 +25,7 @@ const HAND = '\x00hand'
 const id = (table: string, name: string) => `${table}\x00${name}`
 const SQL_VIEW = [sqlLang({ dialect: StandardSQL }), EditorState.readOnly.of(true), EditorView.lineWrapping, EditorView.contentAttributes.of({ 'aria-label': 'SQL of the query', tabindex: '0' })]
 
-export function BuilderTab({ sid, info, meta, tabKey, first, initial, onQuery, shown, notify, onSql, onCancel, onDirty, onTx, onClose }: { sid: string; info: SessionInfo; meta: Meta; tabKey: string; first?: ObjRef; initial?: Query; onQuery: (q: Query) => void; shown?: boolean; notify: (m: string) => void; onSql: (text: string) => void; onCancel?: () => void; onDirty?: (dirty: boolean) => void; onTx?: (open: boolean) => void; onClose?: () => void }) {
+export function BuilderTab({ sid, info, meta, tabKey, first, initial, onQuery, shown, notify, onSql, onCancel, onDirty, onTx, onClose }: { sid: string; info: SessionInfo; meta: Meta; tabKey: string; first?: ObjRef; initial?: Query; onQuery: (q: Query) => void; shown?: boolean; notify: (m: string) => void; onSql: (text: string) => void; onCancel?: () => void; onDirty?: (dirty: boolean, lost?: number) => void; onTx?: (open: boolean) => void; onClose?: () => void }) {
   const [q, setQ] = useState<Query>(initial ?? emptyQuery)
   const now = useRef(q); now.current = q
   const [settled, setSettled] = useState(q) // the query the shown SQL is written for: a moment behind the typing

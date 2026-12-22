@@ -1,0 +1,18 @@
+// The unsent changes of table tabs on their way to the session a reconnect opens. In memory only: they hold row values.
+import type { FilterSet, Sort } from './api'
+import type { Pend } from './pending'
+
+// Carried is what a table tab needs to show the same page again, the changes being keyed by the primary keys on it.
+export type Carried = { pend: Pend; filters: FilterSet; sort: Sort[]; offset: number; limit: number }
+
+const held = new Map<string, Carried>()
+let n = 0
+export function hold(c: Carried): string { const id = `c${++n}`; held.set(id, c); return id }
+export const carriedOf = (id: string | undefined): Carried | undefined => (id ? held.get(id) : undefined)
+export const letGo = (id: string) => { held.delete(id) }
+
+// reconnectText is what the question before a reconnect says: lost counts the unsent changes that belong to a result or a draft of the old session.
+export function reconnectText(kept: number, lost: number, openTx: boolean): string {
+  const some = (k: number) => `${k} unsent change${k === 1 ? '' : 's'}`
+  return ['The open tabs stay.', kept ? `${some(kept)} in table tabs ${kept === 1 ? 'is' : 'are'} kept.` : '', lost ? `${some(lost)} in query results or a table structure will be lost.` : '', openTx ? 'An open transaction is rolled back.' : ''].filter(Boolean).join(' ')
+}

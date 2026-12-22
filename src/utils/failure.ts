@@ -12,12 +12,15 @@ export function downHint(detail: string): string {
 
 // saveFailed says what became of the changes that were sent, from the error of /apply. The server knows: unknown = no answer to the
 // commit, partial = a part may have been applied. An error without an answer of manydb itself (it stopped, a proxy gave up) says as little.
+type SaveError = { status?: number; body?: { unknown?: boolean; partial?: boolean }; message?: string }
+const unanswered = ({ status, body }: SaveError) => status === undefined || !!body?.unknown || (body?.partial === undefined && status >= 500)
+export const mayHaveSaved = (e: unknown) => unanswered(e as SaveError) || !!(e as SaveError).body?.partial
 export function saveFailed(e: unknown): string {
-  const { status, body, message } = e as { status?: number; body?: { unknown?: boolean; partial?: boolean }; message?: string }
+  const { body, message } = e as SaveError
   const text = message ?? String(e)
-  if (status === undefined || body?.unknown || (body?.partial === undefined && status >= 500)) return 'It is not known whether the changes were saved: no answer came. Reload and check before you send them again. They are still here.\n' + text
+  if (unanswered(e as SaveError)) return 'It is not known whether the changes were saved: no answer came. They are still here. Compare them with the data before you send them again.\n' + text
   if (body?.partial === undefined) return text // never reached the database (a refused plan, a wrong safe mode password)
-  if (body.partial) return 'A part of the changes may have been saved. Reload and check before you send them again.\n' + text
+  if (body.partial) return 'A part of the changes may have been saved. Compare the data before you send them again.\n' + text
   return 'Nothing was saved. Your changes are still here.\n' + text
 }
 

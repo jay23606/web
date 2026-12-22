@@ -45,6 +45,8 @@ import { Layer, MENU, at as place, menuKeys } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
 import { Machine, canon, contextOf, display, inTextField, keysLocked, moveFocus } from '../utils/keys'
+import { hold, reconnectText, type Carried } from '../utils/carry'
+import { pendCount } from '../utils/pending'
 import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessions, remember, saveTabs } from '../utils/workspaces'
 import { Icon } from '../components/shell/Icon'
 import { Favicon } from '../components/shell/Mark'
@@ -73,7 +75,7 @@ export const SUPPORTED = new Set(['help', 'new_query_tab', 'new_tab', 'close_tab
 // plugin shortcuts are bindings named plugin:<plugin name> (config.KeymapWith); the web runs them through POST /plugins/run
 const supported = (a: string) => SUPPORTED.has(a) || a.startsWith('plugin:')
 
-type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl' } | { kind: 'query'; n: number; text: string; autorun?: boolean; saved?: SavedRef } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' | 'assistant' } | { kind: 'builder'; first?: ObjRef; query?: Query }
+type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl'; carry?: string } | { kind: 'query'; n: number; text: string; autorun?: boolean; saved?: SavedRef } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' | 'assistant' } | { kind: 'builder'; first?: ObjRef; query?: Query }
 type Tab = Body & { id: number; pane: number; name?: string } // pane 0 = left group, 1 = right group; name is a rename
 const PAGES = { builder: 'Query builder', diagram: 'Diagram', metrics: 'Metrics', assistant: 'Assistant' }
 const tabText = (t: Tab): string => (t.name ? t.name : t.kind === 'table' ? t.obj.Name : t.kind === 'query' ? `Query ${t.n}` : String(PAGES[t.kind])) // tabLabel as plain text, for accessible names
@@ -178,7 +180,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     saveReady.current = true; openedTarget.current = true
   }, [info.data, meta.data])
   // keep the browser tab's copy current: tabs and editor text (read from texts), also when the page is reloaded or left right after a change
-  const persistTabs = useRef<() => void>(() => {})
+  const persistTabs = useRef<(carry?: Record<number, string>) => void>(() => {})
   const draft = useRef(saver(() => { if (restored.current && !ended.current) persistTabs.current() }, 300)), ended = useRef(false) // ended: the session was closed, its copy is gone
   useEffect(() => { if (restored.current) draft.current.touch() }, [tabs, actives, split])
   useEffect(() => {
@@ -228,7 +230,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const dirty = useRef<Record<number, boolean>>({}) // table tabs with pending edits, reported by DataTab
   const liveFilters = useRef<Record<number, FilterSet>>({}) // each table tab's applied filters, reported by DataTab (Copy link)
   const [dirtyIds, setDirtyIds] = useState<Set<number>>(new Set())
-  const markDirty = (id: number, d: boolean) => { if (!!dirty.current[id] === d) return; dirty.current[id] = d; setDirtyIds((x) => { const n = new Set(x); d ? n.add(id) : n.delete(id); return n }) }
+  const lost = useRef<Record<number, number>>({}) // unsent changes per tab that a reconnect cannot keep
+  const holds = useRef<Record<number, () => Carried | null>>({}) // and how to get at the ones it can (table tabs)
+  const markDirty = (id: number, d: boolean, n = 0) => { lost.current[id] = n; if (!!dirty.current[id] === d) return; dirty.current[id] = d; setDirtyIds((x) => { const n = new Set(x); d ? n.add(id) : n.delete(id); return n }) }
   const [mobileMenu, setMobileMenu] = useState<{ x: number; y: number } | null>(null) // the top bar's ⋯ menu on phones
   const txOpen = useRef<Record<number, boolean>>({}) // query tabs holding an open transaction, reported by QueryTab
   const okToDrop = async (ts: Tab[], leaving = false) =>
@@ -292,8 +296,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     const list: { kind: string; name?: string; text?: string }[] = tabs.flatMap((t): { kind: string; name?: string; text?: string }[] => (t.kind === 'query' ? [{ kind: 'sql', text: texts.current[t.id] ?? t.text }] : t.kind === 'table' ? [{ kind: 'table', name: recentKey(t.obj) }] : []))
     api('PUT', '/state/tabs' + qs({ conn: i.name }), autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list).catch(() => {})
   }
-  persistTabs.current = () => saveTabs(sid, {
-    tabs: tabs.map((t) => ({ ...t, id: undefined, ...(t.kind === 'query' ? { text: texts.current[t.id] ?? t.text, autorun: false } : t.kind === 'builder' ? { query: built.current[t.id] ?? t.query } : {}) })),
+  persistTabs.current = (carry = {}) => saveTabs(sid, {
+    tabs: tabs.map((t) => ({ ...t, id: undefined, carry: carry[t.id], ...(t.kind === 'query' ? { text: texts.current[t.id] ?? t.text, autorun: false } : t.kind === 'builder' ? { query: built.current[t.id] ?? t.query } : {}) })),
     active: [Math.max(0, tabs.findIndex((t) => t.id === actives[0])), Math.max(0, tabs.findIndex((t) => t.id === actives[1]))], split,
   })
   remember(i.name, sid); noteWorkspace(i.name, i.database); markReopened()
@@ -403,7 +407,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const reconnect = async () => { // a fresh session for the same connection; the old one is closed once the new one is up
     try {
       const r = await openSession(i.name)
-      persistTabs.current(); const sv = loadTabs(sid); if (sv) saveTabs(r.id, sv) // the new session starts with the tabs this one had
+      persistTabs.current(Object.fromEntries(tabs.flatMap((t) => { const c = holds.current[t.id]?.(); return c ? [[t.id, hold(c)]] : [] })))
+      const sv = loadTabs(sid); if (sv) saveTabs(r.id, sv) // the new session starts with the tabs this one had
       await api('DELETE', `/sessions/${sid}`).catch(() => {})
       ended.current = true; forget(sid); qc.clear(); nav({ to: '/s/$sessionId', params: { sessionId: r.id } })
     } catch (e) { notify(`Could not reconnect: ${e instanceof Error ? e.message : e}`) }
@@ -596,7 +601,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (action.startsWith('plugin:')) return pluginRun.current(action.slice(7))
     switch (action) {
       case 'help': return setHelp(true)
-      case 'reconnect': return void confirm(`Reconnect to ${i.name}? Unsent changes in open tabs are lost.`, undefined, 'Reconnect').then((ok) => { if (ok) reconnect() })
+      case 'reconnect': return void confirm(`Reconnect to ${i.name}?`, reconnectText(tabs.reduce((n, t) => n + pendCount(holds.current[t.id]?.()?.pend), 0), tabs.reduce((n, t) => n + (lost.current[t.id] ?? 0), 0), tabs.some((t) => txOpen.current[t.id])), 'Reconnect').then((ok) => { if (ok) reconnect() })
       case 'safe_mode': return setSafeDlg(true)
       case 'toggle_console': return zen ? notify(`The panels are hidden: ${shortcutOf('toggle_panels')} brings them back`) : setConsoleOn((c) => !c)
       case 'open_anything': return setPalette(true)
@@ -780,10 +785,10 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
             return (
               <div key={t.id} className={`min-h-0 min-w-0 flex flex-col row-start-2 ${t.pane ? 'col-start-2 border-l border-rule max-[760px]:col-start-1 max-[760px]:row-start-4' : 'col-start-1'}`} hidden={!shownHere} onMouseDownCapture={() => setFocus(t.pane)}
                 onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => dropFile(t, e)}>
-                {t.kind === 'table' ? <DataTab sid={sid} info={i} meta={meta.data!} obj={t.obj} initFilters={t.filters} initView={t.view} notify={notify} active={live} onFollow={openHit} onDirty={(d) => markDirty(t.id, d)} onFilters={(f) => { liveFilters.current[t.id] = f }} onSql={newQuery} onRenamed={(n) => renamedObj(t.obj, n)} />
-                  : t.kind === 'query' ? <QueryTab onSql={newQuery} onBuild={() => openBuilder()} sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/tab${t.n}`} initial={t.text} autorun={t.autorun} notify={notify} shown={live} onCancel={afterCancel} onText={(x) => { texts.current[t.id] = x; schedule(); draft.current.touch() }} onDirty={(d) => markDirty(t.id, d)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)}
+                {t.kind === 'table' ? <DataTab sid={sid} info={i} meta={meta.data!} obj={t.obj} initFilters={t.filters} initView={t.view} carry={t.carry} onHold={(get) => { holds.current[t.id] = get }} notify={notify} active={live} onFollow={openHit} onDirty={(d, n) => markDirty(t.id, d, n)} onFilters={(f) => { liveFilters.current[t.id] = f }} onSql={newQuery} onRenamed={(n) => renamedObj(t.obj, n)} />
+                  : t.kind === 'query' ? <QueryTab onSql={newQuery} onBuild={() => openBuilder()} sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/tab${t.n}`} initial={t.text} autorun={t.autorun} notify={notify} shown={live} onCancel={afterCancel} onText={(x) => { texts.current[t.id] = x; schedule(); draft.current.touch() }} onDirty={(d, n) => markDirty(t.id, d, n)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)}
                     saved={t.saved} onSaved={(q) => setTabs((l) => l.map((x) => (x.id === t.id ? { ...x, name: q?.Name ?? x.name, saved: q } as Tab : x)))} />
-                  : t.kind === 'builder' ? <BuilderTab sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/builder${t.id}`} first={t.first} initial={t.query} onQuery={(q) => { built.current[t.id] = q; draft.current.touch() }} shown={live} notify={notify} onSql={newQuery} onCancel={afterCancel} onDirty={(d) => markDirty(t.id, d)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)} />
+                  : t.kind === 'builder' ? <BuilderTab sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/builder${t.id}`} first={t.first} initial={t.query} onQuery={(q) => { built.current[t.id] = q; draft.current.touch() }} shown={live} notify={notify} onSql={newQuery} onCancel={afterCancel} onDirty={(d, n) => markDirty(t.id, d, n)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)} />
                   : t.kind === 'diagram' ? <DiagramTab sid={sid} info={i} focus={t.focus} onStructure={(r) => openObj(r, true, 'structure')} onPlan={setPlan} />
                   : t.kind === 'metrics' ? <MetricsTab sid={sid} info={i} shown={shownHere} others={openSessions()} notify={notify} />
                   : <AssistantTab sid={sid} notify={notify} onRun={(q) => newQuery(q, true)} />}

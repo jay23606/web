@@ -574,6 +574,30 @@ test.describe('editing', () => {
     await expect(more).toBeFocused() // a menu gives the focus back
   })
 
+  test('an unanswered save reads the rows again and keeps the changes, a reconnect keeps them too', async ({ page }) => {
+    await connect(page, 'shop')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' }).locator('visible=true'), staged = page.getByRole('region', { name: 'Staged changes' })
+    await grid.getByRole('gridcell', { name: 'Oslo', exact: true }).first().dblclick()
+    await page.getByRole('textbox', { name: 'Value of city' }).fill('Carried')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.route('**/apply', (r) => r.fulfill({ status: 400, json: { error: 'commit: unexpected EOF', partial: false, unknown: true } }))
+    const again = page.waitForRequest('**/rows')
+    await staged.getByRole('button', { name: 'Send changes' }).click()
+    await expect(page.getByText('It is not known whether the changes were saved')).toBeVisible()
+    await again
+    await expect(staged).toContainText('Carried')
+    await page.unroute('**/apply')
+
+    await page.getByTitle(/^Reconnect: closes/).click()
+    await expect(page.getByText('1 unsent change in table tabs is kept.')).toBeVisible()
+    const old = page.url()
+    await page.getByRole('button', { name: 'Reconnect', exact: true }).click()
+    await expect(page).not.toHaveURL(old)
+    await expect(staged).toContainText('Carried')
+    await expect(grid.getByRole('gridcell', { name: 'Carried', exact: true })).toBeVisible()
+  })
+
   test('rows are read only while the primary key column is hidden, and the page says why', async ({ page }) => {
     await connect(page, 'masked')
     await item(page, 'customers').click()
