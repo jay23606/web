@@ -81,10 +81,12 @@ export function Connections() {
   const fileBased = meta.data?.fileBased ?? []
 
   // the list's version travels back as If-Match: a stale tab gets a 409, reloads, and asks the user to redo the edit
+  const [saveErr, setSaveErr] = useState('') // shown in the form; a change made without one (group, delete, duplicate, drag) says it above the list
   const save = useMutation({
+    onMutate: () => { setSaveErr(''); setMsg('') },
     mutationFn: (list: Connection[]) => api('PUT', '/connections', list.map(stripLast), undefined, etags['/connections'] ? { 'If-Match': etags['/connections'] } : undefined),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['conns'] }); setEdit(null) },
-    onError: (e) => { if (e instanceof ApiError && e.status === 409) { qc.invalidateQueries({ queryKey: ['conns'] }); setEdit(null); setMsg('The connection list changed elsewhere. It was reloaded: make your change again.') } },
+    onError: (e) => { if (e instanceof ApiError && e.status === 409) { qc.invalidateQueries({ queryKey: ['conns'] }); setEdit(null); setMsg('The connection list changed elsewhere. It was reloaded: make your change again.') } else if (edit) setSaveErr(e.message); else setMsg(`The change was not saved: ${e.message}`) },
   })
   const connect = useMutation({
     mutationFn: (name: string) => openSession(name),
@@ -262,7 +264,7 @@ export function Connections() {
       {dlg === 'recent' && <RecentDialog onClose={() => setDlg('')} onPick={(e) => openRecentFile(e).then(viewFile)} />}
       {io === 'export' && <ExportConnsDialog groups={groups.filter(Boolean)} onClose={() => setIo('')} />}
       {io === 'import' && <ImportConnsDialog onClose={() => setIo('')} onDone={() => qc.invalidateQueries({ queryKey: ['conns'] })} />}
-      {edit && meta.data && <ConnForm meta={meta.data} init={edit.c} isNew={edit.idx < 0} error={save.error?.message} onClose={() => { save.reset(); setEdit(null) }} onSave={(c) => upsert(c, edit.idx)} />}
+      {edit && meta.data && <ConnForm meta={meta.data} init={edit.c} isNew={edit.idx < 0} error={saveErr || undefined} onClose={() => { setSaveErr(''); setEdit(null) }} onSave={(c) => upsert(c, edit.idx)} />}
     </div></div>
   )
 }
