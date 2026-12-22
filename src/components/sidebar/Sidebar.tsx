@@ -10,6 +10,7 @@ import { ImportDialog } from '../tools/ImportDialog'
 import { StructureEditor } from '../grid/StructureEditor'
 import { buildKeyTree, flattenKeys, isFuzzy, matchName } from '../../utils/matchname'
 import { copyText } from '../../utils/copy'
+import { refOfKey } from '../../utils/links'
 import { filterMenu, whyNot, type MenuItem } from '../../utils/menus'
 import { createTemplate } from '../../utils/templates'
 import { Icon } from '../shell/Icon'
@@ -100,7 +101,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   const hide = (k: string) => (k === 'function' || k === 'procedure') ? sb.ShowFunctions === false || !info.caps.Functions : k === 'sequence' ? sb.ShowSequences === false || !info.caps.Sequences : k === 'type' ? sb.ShowTypes === false : false
   const byKey = (k: string) => all.find((o) => keyOf(o) === k || recentKey(o) === k)
   // pins and recents can name another schema's objects, which are not in `all`; keep them (assumed tables) so they can still be opened or unpinned
-  const lookup = (k: string) => byKey(k) ?? (objects.data && k.includes('.') ? { Schema: k.slice(0, k.indexOf('.')), Name: k.slice(k.indexOf('.') + 1), Kind: 'table', Detail: '' } : undefined)
+  const lookup = (k: string) => byKey(k) ?? (objects.data && k.includes('.') ? { ...refOfKey(k, schemas.data?.schemas ?? []), Kind: 'table', Detail: '' } : undefined)
   const pinned = (short.data?.pinned ?? []).map(lookup).filter(Boolean) as DbObject[]
   const recent = (short.data?.recent ?? []).map(lookup).filter(Boolean).slice(0, 8) as DbObject[]
   const isPinned = (o: ObjRef) => (short.data?.pinned ?? []).includes(keyOf(o))
@@ -243,9 +244,10 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
     if (!/\.(csv|tsv|json|sql)$/i.test(f.name)) return notify('Drop a CSV, JSON or SQL file')
     setTool({ kind: 'import', obj: o, file: f })
   }
-  const rowKey = (o: DbObject, e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Enter') { e.preventDefault(); last.current = o; onOpen(o) }
-    else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); last.current = o; const r = e.currentTarget.getBoundingClientRect(); setMenu(o, { x: r.left + 24, y: r.bottom }) }
+  const rowKey = (o: DbObject | null, e: React.KeyboardEvent<HTMLDivElement>, open = () => onOpen(o!)) => { // o is null on a folder of Redis keys
+    if (e.target !== e.currentTarget) return // Pin, Actions and the column arrow in the row answer their own keys
+    if (e.key === 'Enter') { e.preventDefault(); if (o) last.current = o; open() }
+    else if (o && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) { e.preventDefault(); last.current = o; const r = e.currentTarget.getBoundingClientRect(); setMenu(o, { x: r.left + 24, y: r.bottom }) }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const rows = [...(e.currentTarget.closest('[data-ctx=sidebar]')?.querySelectorAll<HTMLElement>('[data-sb-item]') ?? [])], i = rows.indexOf(e.currentTarget)
       rows[i + (e.key === 'ArrowDown' ? 1 : -1)]?.focus(); e.preventDefault()
@@ -253,6 +255,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
     e.stopPropagation()
   }
 
+  const foldKeys = (path: string) => setFolders((x) => { const n = new Set(x); n.has(path) ? n.delete(path) : n.add(path); return n })
   const toggle = (k: string) => setExpanded((x) => { const n = new Set(x); n.has(k) ? n.delete(k) : n.add(k); return n })
   const withCols = (o: ObjRef) => sb.ShowColumns && ['table', 'view', 'matview'].includes(o.Kind)
   // qualify: Pinned and Recent mix schemas, so an item from a schema other than the one shown carries its schema
@@ -264,8 +267,9 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
       onDragOver={(e) => { if (o.Kind === 'table' && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(keyOf(o)) } }} onDragLeave={() => setOver('')} onDrop={(e) => dropFile(o, e)}>
       {withCols(o) && <button className="btn-ghost -ml-2 px-1" aria-label={expanded.has(keyOf(o)) ? 'Hide columns' : 'Show columns'} aria-expanded={expanded.has(keyOf(o))} onClick={(e) => { e.stopPropagation(); toggle(keyOf(o)) }}><Icon n="caret" size={12} className={expanded.has(keyOf(o)) ? '' : '-rotate-90'} /></button>}
       {colors[keyOf(o)] && <span className="w-2 h-2 rounded-full flex-none" style={{ background: themed(colors[keyOf(o)]) }} aria-hidden />}<span className="flex-1 truncate" title={`${o.Name} (${o.Kind})`}>{marked.has(keyOf(o)) ? <span className="text-accent">● </span> : ''}{qualify && o.Schema && o.Schema !== schema ? <span className="text-ink-3">{o.Schema}.</span> : null}{o.Name}</span>
-      {o.Detail && <span className="font-mono text-[11px] leading-[normal] text-ink-3 max-w-[7em] truncate text-right group-hover:hidden group-has-[:focus-visible]:hidden" title={o.Detail}>{o.Detail}</span>}
-      <span className="hidden group-hover:flex group-has-[:focus-visible]:flex">
+      {o.Detail && <span className={`font-mono text-[11px] leading-[normal] ${isCur(o) ? 'text-ink-2' : 'text-ink-3'} max-w-[7em] truncate text-right group-hover:hidden group-[:is(:focus-visible,:focus-within:not(:focus))]:hidden`} title={o.Detail}>{o.Detail}</span>}
+      {/* also while the row or one of these has the keyboard focus; :has() is updated too late, and Tab would land nowhere */}
+      <span className="hidden group-hover:flex group-[:is(:focus-visible,:focus-within:not(:focus))]:flex">
         <button className={`btn-ghost btn-icon ${isPinned(o) ? 'text-accent' : ''}`} title={isPinned(o) ? 'Unpin' : 'Pin'} aria-label={isPinned(o) ? `Unpin ${o.Name}` : `Pin ${o.Name}`} onClick={(e) => { e.stopPropagation(); pin.mutate(o) }}><Icon n="star" className={isPinned(o) ? 'fill-current' : ''} /></button>
         <button className="btn-ghost btn-icon" title="Actions" aria-label={`Actions for ${o.Name}`} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu(o, { x: r.left, y: r.bottom }) }}><Icon n="more" /></button>
       </span>
@@ -310,11 +314,11 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
         {info.caps.Editor === 'redis' && !filter && (() => {
           const rows = flattenKeys(buildKeyTree(all), folders)
           return <><div className={TITLE}>Keys<span className="text-ink-3 text-[11px]">{all.length}</span></div>{rows.map((r) => r.folder
-            ? <div key={'f' + r.path} className={`flex items-center gap-1.5 h-[26px] pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW}`} style={{ paddingLeft: 12 + r.depth * 14 }} role="treeitem" aria-expanded={r.open}
-                onClick={() => setFolders((x) => { const n = new Set(x); n.has(r.path) ? n.delete(r.path) : n.add(r.path); return n })}>
+            ? <div key={'f' + r.path} className={`flex items-center gap-1.5 h-[26px] pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW}`} style={{ paddingLeft: 12 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" aria-expanded={r.open}
+                onClick={() => foldKeys(r.path)} onKeyDown={(e) => rowKey(null, e, () => foldKeys(r.path))}>
                 <span aria-hidden>{r.open ? '▾' : '▸'}</span><span className="flex-1 truncate">{r.seg}</span><span className="text-ink-3 text-[11px]">{r.count}</span></div>
-            : <div key={'k' + r.path} className={`flex items-center gap-2 h-[26px] pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW} ${isCur(r.obj!) ? SB_OPEN : ''}`} style={{ paddingLeft: 12 + r.depth * 14 }} role="treeitem" title={r.obj!.Name} aria-current={isCur(r.obj!) || undefined}
-                onClick={() => { last.current = r.obj!; onOpen(r.obj!) }} onContextMenu={(e) => { e.preventDefault(); last.current = r.obj!; setMenu(r.obj!, { x: e.clientX, y: e.clientY }) }}>
+            : <div key={'k' + r.path} className={`flex items-center gap-2 h-[26px] pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW} ${isCur(r.obj!) ? SB_OPEN : ''}`} style={{ paddingLeft: 12 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" title={r.obj!.Name} aria-current={isCur(r.obj!) || undefined}
+                onClick={() => { last.current = r.obj!; onOpen(r.obj!) }} onKeyDown={(e) => rowKey(r.obj!, e)} onContextMenu={(e) => { e.preventDefault(); last.current = r.obj!; setMenu(r.obj!, { x: e.clientX, y: e.clientY }) }}>
                 <span className="flex-1 truncate">{r.seg}</span>{r.obj!.Detail && <span className="font-mono text-[11px] text-ink-3 max-w-[7em] truncate">{r.obj!.Detail}</span>}</div>)}</>
         })()}
         {(info.caps.Editor !== 'redis' || filter) && KINDS.filter(([k]) => !hide(k)).map(([k, label]) => {

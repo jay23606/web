@@ -30,7 +30,7 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
   const pg = info.driver === 'postgres'
   const lims = pg ? PG_LIMITS : MY_LIMITS
   const choices = pg ? PG_ATTRS : MY_PRIVS
-  const open = (f: Form) => { setForm(f); setErr(f.kind === 'limits' && !pg && f.user && !f.user.Limits ? LIMITS_UNREADABLE : ''); setPw(''); setObject(''); setColumns(''); setPicked(f.kind === 'attrs' && pg ? f.user?.Attrs ?? [] : []); if (f.user) setName(f.user.Name); if (f.kind === 'limits') setLimits(Object.fromEntries(lims.map(([k]) => [k, String(f.user?.Limits?.[k] ?? (pg ? -1 : 0))]))) }
+  const open = (f: Form) => { setForm(f); setErr(f.kind === 'limits' && !pg && f.user && !f.user.Limits ? LIMITS_UNREADABLE : ''); setPw(''); setObject(''); setColumns(''); setPicked(f.kind === 'attrs' && pg ? f.user?.Attrs ?? [] : []); setName(f.user?.Name ?? ''); if (f.kind === 'limits') setLimits(Object.fromEntries(lims.map(([k]) => [k, String(f.user?.Limits?.[k] ?? (pg ? -1 : 0))]))) }
   const plan = async (body: Record<string, unknown>) => {
     setErr('')
     try { const p = await api<Plan>('POST', `/sessions/${sid}/users/plan`, body); onClose(); onPlan(p) } catch (e) { setErr(msg(e)) }
@@ -66,7 +66,7 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
   const toggle = (a: string) => setPicked((p) => (p.includes(a) ? p.filter((x) => x !== a) : [...p, a]))
   const privs = form?.kind === 'grant' || form?.kind === 'revoke' ? (pg ? PG_PRIVS : MY_PRIVS) : choices
   return (
-    <Dialog title="Users" onClose={onClose}>
+    <Dialog title="Users" onClose={onClose} wide>
       {q.isLoading && <div className="text-ink-2">Loading…</div>}
       {q.error && <div role="alert" className="text-del">{q.error.message}</div>}
       {q.data && !q.data.supported && <div className="text-ink-2">User management is not supported by {info.driver}.</div>}

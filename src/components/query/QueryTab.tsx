@@ -12,7 +12,7 @@ import { selectAll, toggleBlockComment, toggleComment } from '@codemirror/comman
 import { Vim, vim } from '@replit/codemirror-vim'
 import { api, ApiError, beacon, download, postQuery, qs, saveBlob, stream, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { contextOf } from '../../utils/keys'
-import { clipCell, copyText, formatRows, type CopyFormat } from '../../utils/copy'
+import { clipCell, copyText, formatRows, plainText, type CopyFormat } from '../../utils/copy'
 import { ChartView } from './Chart'
 import { CopyAsDialog } from './CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
@@ -473,7 +473,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const row = cur?.hasRows ? gridRows.find((r) => r.key === sel) : undefined, range = cursor.range
     if (!row) return notify('Select a row first')
     if (range) { // the rectangle, tab separated, as in the table tab
-      const text = gridRows.slice(range.r0, range.r1 + 1).map((r) => shownRow(r).slice(range.c0, range.c1 + 1).map(clipCell).join('\t')).join('\n')
+      const text = plainText(gridRows.slice(range.r0, range.r1 + 1).map((r) => shownRow(r).slice(range.c0, range.c1 + 1)))
       return copyText(text).then(() => notify(`Copied ${(range.r1 - range.r0 + 1) * (range.c1 - range.c0 + 1)} cells`), (e) => notify(String(e)))
     }
     copyText(clipCell(shownRow(row)[colRef.current] ?? null)).then(() => notify('Copied the cell'), (e) => notify(String(e)))
@@ -881,7 +881,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       {gate && (
         <Dialog title="Run these statements?" onClose={() => setGate(null)}>
           <pre>{visible(gate.statements.join('\n'))}</pre>
-          <GateFields gate={gate.gate} label={gate.label} password={password} setPassword={setPassword} />
+          <GateFields gate={gate.gate} label={gate.label} password={password} setPassword={setPassword} onEnter={() => send({ ...gate.body, confirmed: true, password })} />
           {gate.error && <div className="text-del" style={{ marginTop: 8 }}>{gate.error}</div>}
           <div className="flex justify-end gap-2 mt-[18px]">
             <button onClick={() => setGate(null)}>Cancel</button>

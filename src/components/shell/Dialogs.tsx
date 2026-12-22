@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, api, type Gate, type Plan } from '../../utils/api'
 import { openInWindow } from '../../utils/binary'
+import { enterSubmits } from '../../utils/forms'
 import { askSecret, enterAnswers, isDanger, setPromptHost, typedOk, type PromptReq } from '../../utils/prompts'
 import { visible } from '../../utils/visible'
 import { layersOpen, useReturnFocus } from './Layer'
@@ -94,13 +95,14 @@ export function Prompts() {
   )
 }
 
-export function GateFields({ gate, label, password, setPassword }: { gate: Gate; label: string; password: string; setPassword: (s: string) => void }) {
+// onEnter: Enter in the password box presses the dialog's own button
+export function GateFields({ gate, label, password, setPassword, onEnter }: { gate: Gate; label: string; password: string; setPassword: (s: string) => void; onEnter: () => void }) {
   if (!gate.confirm && !gate.password) return null
   return (
     <div className="mt-2.5">
       <div className="text-ink-2"><span className="chip mr-1.5">{label}</span>{gate.password ? 'enter the database password to continue' : 'check the statements above, then continue'}</div>
       {gate.password && (
-        <input type="password" autoFocus placeholder="database password" aria-label="Database password" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1.5 w-full" />
+        <input type="password" autoFocus placeholder="database password" aria-label="Database password" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => { if (password) enterSubmits(e, onEnter) }} className="mt-1.5 w-full" />
       )}
     </div>
   )
@@ -127,9 +129,9 @@ export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: s
       {!!plan.warnings?.length && <ul className="m-0 mb-2.5 pl-4 text-ink-2" aria-label="Warnings">{plan.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
       <pre>{visible(plan.statements.map((s) => s.display).join('\n'))}</pre>
       {!plan.transactions && <div className="text-ink-2">This database applies statements one at a time. If one fails, the ones before it stay applied.</div>}
-      <GateFields gate={plan.gate} label={plan.levelLabel} password={password} setPassword={setPassword} />
-      {err && <div className="text-del mt-2" role="alert">{err}</div>}
-      <div className="flex justify-end gap-2 mt-[18px]">
+      <GateFields gate={plan.gate} label={plan.levelLabel} password={password} setPassword={setPassword} onEnter={() => { if (!busy) send() }} />
+      {err && <div className="text-del mt-2 whitespace-pre-wrap wrap-anywhere" role="alert">{err}</div>}
+      <div className="flex flex-wrap justify-end gap-2 mt-[18px]">
         <button className="btn-ghost" onClick={() => openInWindow('SQL preview', plan.statements.map((s) => s.display).join('\n'))} title="Open the SQL preview in its own window">Open in window</button>
         <button onClick={onClose}>Cancel</button>
         <button className="btn-primary" disabled={busy || (plan.gate.password && !password)} onClick={send}>{busy ? 'Sending…' : 'Send changes'}</button>

@@ -13,7 +13,8 @@ export function FilterBar({ sid, obj, value, columns, operators, onApply, onExpo
   const fresh = () => blank(columns, operators, defaults, pk)
   // the button labels are meta.menus.filter_bar (internal/menus.FilterBar), the terminal's filter bar menu: same words, same order
   const L = (action: string, dflt: string) => menu?.find((i) => i.action === action)?.label ?? dflt
-  const [draft, setDraft] = useState<FilterSet>(value.Filters.length ? value : { Filters: [fresh()], Or: false })
+  const start = (): FilterSet => (value.Filters.length ? value : { Filters: [fresh()], Or: false })
+  const [draft, setDraft] = useState(start)
   const rows = useRef<HTMLDivElement>(null)
   const row = useRef(0) // the filter row last focused: add-as-copy copies it
   const set = (i: number, p: Partial<Filter>) => setDraft({ ...draft, Filters: draft.Filters.map((f, j) => (j === i ? { ...f, ...p } : f)) })
@@ -21,6 +22,9 @@ export function FilterBar({ sid, obj, value, columns, operators, onApply, onExpo
   const showSql = async () => {
     try { setSql({ text: (await api<{ where: string }>('POST', `/sessions/${sid}/filters/sql`, { Ref: obj, Filters: cleaned() })).where }) } catch (e) { setSql({ text: e instanceof Error ? e.message : String(e), err: true }) }
   }
+  // the applied filters changed, here or elsewhere (quick filter, a saved view): show them. The inputs stay, so Enter keeps the focus in the bar
+  const shownAs = JSON.stringify(value), wasShown = useRef(shownAs)
+  useEffect(() => { if (wasShown.current !== shownAs) { wasShown.current = shownAs; setDraft(start()); setSql(null) } }, [shownAs]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!active) return // hidden tabs stay mounted; only the visible one answers
     const h = (e: Event) => {

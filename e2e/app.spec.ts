@@ -126,6 +126,21 @@ test.describe('browsing', () => {
     await expect(page.getByRole('treeitem')).toHaveCount(0)
   })
 
+  test('Enter in a filter applies it and keeps the focus in the bar', async ({ page }) => {
+    await connect(page, 'frozen')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' })
+    await grid.getByRole('gridcell', { name: 'Ann', exact: true }).waitFor()
+    if (!(await page.getByRole('group', { name: 'Filters' }).count())) await page.getByRole('button', { name: /^Filter/ }).first().click()
+    const value = page.getByRole('textbox', { name: 'Filter value' })
+    await value.fill('Ann')
+    await page.keyboard.press('Enter')
+    await expect(grid.getByRole('row').filter({ hasText: 'Bob' })).toHaveCount(0)
+    await expect(value).toBeFocused()
+    await page.getByRole('button', { name: 'Clear all', exact: true }).click()
+    await expect(value).toHaveValue('')
+  })
+
   test('a masked connection hides the column everywhere it is read', async ({ page }) => {
     await connect(page, 'masked')
     await item(page, 'customers').click()
@@ -534,6 +549,24 @@ test.describe('editing', () => {
     await runSQL(page, 'delete from customers where id = 50')
   })
 
+  test('Enter in the password box of a preview sends it, with an error kept in lines', async ({ page }) => {
+    await connect(page, 'locked')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' })
+    await grid.getByRole('gridcell', { name: 'Ann', exact: true }).dblclick()
+    await page.getByRole('textbox', { name: 'Value of name' }).fill('Anna')
+    await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
+    // the plan's answer is changed to ask for a password, and apply is answered here: nothing is written
+    await page.route('**/plan', async (r) => { const a = await r.fetch(), b = await a.json(); await r.fulfill({ response: a, json: { ...b, gate: { ...b.gate, password: true } } }) })
+    await page.route('**/apply', (r) => r.fulfill({ status: 409, json: { error: 'wrong password' } }))
+    await page.getByRole('region', { name: 'Staged changes' }).getByRole('button', { name: 'Preview SQL' }).click()
+    const sent = page.waitForRequest('**/apply')
+    await page.getByLabel('Database password').fill('pw')
+    await page.keyboard.press('Enter')
+    expect((await sent).postDataJSON()).toMatchObject({ confirmed: true, password: 'pw' })
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText('wrong password')
+  })
+
   test('sending a change asks first in alert mode, then writes it', async ({ page }) => {
     await connect(page, 'locked')
     await runSQL(page, "update customers set city = 'Rome' where id = 4") // an earlier run of this test may have changed it
@@ -691,6 +724,17 @@ test.describe('keyboard', () => {
     await expect(page.getByRole('textbox', { name: 'Find', exact: true })).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(grid).toBeFocused()
+  })
+
+  test('Enter on Pin in the sidebar pins the table and does not open it', async ({ page }) => {
+    await connect(page, 'frozen')
+    await item(page, 'orders').focus()
+    await page.keyboard.press('ArrowUp') // the arrows walk the rows; the row in focus shows its buttons
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Pin customers' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('button', { name: 'Unpin customers' }).first()).toBeAttached()
+    await expect(page.getByRole('grid', { name: 'Table data' })).toHaveCount(0)
   })
 
   test('prefix e opens a new SQL editor', async ({ page }) => {

@@ -15,6 +15,12 @@ export function tableLink(sid: string, schema: string, table: string, filter?: u
   return `/s/${enc(sid)}/t/${enc(schema || '-')}/${enc(table)}` + (filter ? `?filter=${enc(JSON.stringify(filter))}` : '')
 }
 
+// refOfKey reads a stored "schema.name" back. A schema may hold a dot itself, so the longest known schema wins; without one it is the first dot.
+export function refOfKey(key: string, schemas: string[]): { Schema: string; Name: string } {
+  const known = schemas.filter((s) => key.startsWith(s + '.')).sort((a, b) => b.length - a.length)[0], at = known === undefined ? key.indexOf('.') : known.length
+  return { Schema: key.slice(0, Math.max(0, at)), Name: key.slice(at + 1) }
+}
+
 // queryLink: /s/<sid>/q/<saved query path>, the path keeping its slashes.
 export const queryLink = (sid: string, path: string) => `/s/${enc(sid)}/q/${path.split('/').map(enc).join('/')}`
 

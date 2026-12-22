@@ -137,7 +137,7 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <div className="toolbar bg-canvas">
-        <Select className="bg-raised border-transparent" aria-label="Board" value={name} onChange={setName} options={(list.data ?? []).filter((b) => !b.error).map((b) => b.name)} />
+        {!!list.data?.some((b) => !b.error) && <Select placeholder="Pick a board" className="bg-raised border-transparent" aria-label="Board" value={name} onChange={setName} options={(list.data ?? []).filter((b) => !b.error).map((b) => b.name)} />}
         {board?.vars.map((v) => (
           <label key={v.Name} className="flex items-center gap-1.5 text-[12px]">{v.Label || v.Name}
             {v.Options?.length ? <Select className="bg-raised border-transparent" aria-label={v.Name} value={vals[v.Name] ?? ''} onChange={(x) => setVals({ ...vals, [v.Name]: x })} options={v.Options} />
