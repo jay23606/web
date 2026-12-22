@@ -52,6 +52,32 @@ export function takeStep(from: Step[], to: Step[], id: string, cur: Pend): Pend 
   return from.splice(i, 1)[0].p
 }
 
+// leftOver is what is still to send once `sent` was committed: the changes made while it was on its way. A new row that was
+// changed after it was sent exists in the database already, so sending it again would add it twice: it is counted in late instead.
+export function leftOver(sent: Pend, now: Pend): { p: Pend; late: number } {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  const edits: Edits = {}
+  for (const [k, set] of Object.entries(now.edits)) {
+    if (sent.deletes.has(k)) continue // the row is gone
+    const rest = Object.entries(set).filter(([c, v]) => !(sent.edits[k] && c in sent.edits[k] && same(sent.edits[k][c], v)))
+    if (rest.length) edits[k] = Object.fromEntries(rest)
+  }
+  const was = new Map(sent.inserts.map((n) => [n.id, n]))
+  return { p: { edits, deletes: new Set([...now.deletes].filter((k) => !sent.deletes.has(k))), inserts: now.inserts.filter((n) => !was.has(n.id)) }, late: now.inserts.filter((n) => was.has(n.id) && !same(was.get(n.id)!.vals, n.vals)).length }
+}
+
+// onNewRows moves changes keyed by row number to the same rows of the reloaded result, found by their primary key; lost counts the rows that are not in it.
+export function onNewRows(p: Pend, columns: Col[], old: (string | null)[][], next: (string | null)[][]): { p: Pend; lost: number } {
+  const pk = columns.flatMap((c, i) => (c.pk ? [i] : [])), id = (r: (string | null)[] | undefined) => JSON.stringify(pk.map((i) => r?.[i] ?? null))
+  const at = new Map(pk.length ? next.map((r, i) => [id(r), 'r' + i]) : [])
+  const to = (k: string) => at.get(id(old[rowNo(k)]))
+  const keys = new Set([...Object.keys(p.edits), ...p.deletes])
+  return {
+    p: { edits: Object.fromEntries(Object.entries(p.edits).flatMap(([k, v]) => (to(k) ? [[to(k)!, v]] : []))), deletes: new Set([...p.deletes].flatMap((k) => to(k) ?? [])), inserts: p.inserts },
+    lost: [...keys].filter((k) => !to(k)).length,
+  }
+}
+
 // dupVals: the values of a duplicated row. The primary key is left out so the database picks it; a NULL stays NULL.
 export function dupVals(columns: Col[], cells: (string | null)[], edited: Record<string, Val> | undefined, shown: (v: Val | undefined, server: string | null) => string | null): Record<string, Val> {
   const vals: Record<string, Val> = {}

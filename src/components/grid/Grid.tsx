@@ -48,6 +48,7 @@ const AUTO_MIN = 64, AUTO_MAX = 360, SAMPLE = 200
 
 // numeric columns sit flush right, like a ledger; the type names are the drivers' own
 const NUMERIC = /^(small|big|tiny|medium|u)?int|^int\d|numeric|decimal|float|double|real|money|serial|^number|^dec\b|^fixed|^uint/i
+const idOf = (c: ResultCol) => c.id ?? c.name
 export const isNumeric = (type: string) => NUMERIC.test(type)
 
 // one character of the data face, measured once (Martian Mono at 80% width is narrower than a generic monospace guess)
@@ -70,7 +71,7 @@ const autoWidth = (c: ResultCol, i: number, rows: GridRow[]) => {
 // one ledger cell: hairline right and bottom rules, clipped to a single line
 const CELL = 'px-[9px] h-[28px] leading-[27px] overflow-hidden text-ellipsis whitespace-nowrap flex-none border-r border-b border-[color:var(--grid-line,var(--rule))]'
 // the sticky row-number column
-const LN = 'sticky left-0 z-[2] w-[48px] text-right cursor-pointer pr-[8px] text-[11px]'
+const LN = 'sticky left-0 z-[2] text-right cursor-pointer pr-[8px] text-[11px]'
 const SEL_BG = 'bg-[var(--selection,color-mix(in_srgb,var(--accent)_12%,var(--canvas)))]'
 const MOD_BG = 'bg-[var(--modified-row,color-mix(in_srgb,var(--edit)_22%,var(--canvas)))]'
 const NEW_BG = 'bg-[var(--new-row,transparent)]'
@@ -82,9 +83,10 @@ const CUR = 'shadow-[inset_0_0_0_2px_var(--sel-cell,var(--cell-selection,var(--a
 export function prettyJson(v: string, indent = 2): string {
   const t = v.trim()
   if (t.length < 2 || (t[0] !== '{' && t[0] !== '[')) return v
-  try { return JSON.stringify(JSON.parse(t), null, indent) } catch { return v }
+  return reformat(t, indent) ?? v
 }
 import { colour, isJsonDoc } from './JsonView'
+import { reformat } from '../../utils/jsonText'
 const prettyCell = (v: string) => { const one = prettyJson(v, 1).replace(/\n\s*/g, ' '); return one.length <= 20 ? one : v }
 
 // cellText: a JSON value in a cell is coloured like the Tree view; anything else is plain text
@@ -118,7 +120,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
     else if (colRef && colRef.current > Math.max(0, columns.length - 1)) colRef.current = Math.max(0, columns.length - 1)
   }, [columns.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const defs = useMemo<ColumnDef<GridRow>[]>(
-    () => columns.map((c, i) => ({ id: c.name, header: c.name, accessorFn: (r) => r.cells[i] })),
+    () => columns.map((c, i) => ({ id: idOf(c), header: c.name, accessorFn: (r) => r.cells[i] })),
     [columns],
   )
   const table = useReactTable({ data: rows, columns: defs, getCoreRowModel: getCoreRowModel(), manualSorting: true })
@@ -127,10 +129,11 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
   // widths: a drag wins, then a saved width, then one sized from the first rows (computed once per column set, so paging does not shift the columns)
   const colKey = columns.map((c) => `${c.name}\0${c.type}`).join('\n') // each page brings a new columns array: key on what it holds
   const auto = useMemo(() => columns.map((c, i) => autoWidth(c, i, rows)), [colKey]) // eslint-disable-line react-hooks/exhaustive-deps
-  const colW = columns.map((c, i) => (drag?.name === c.name ? drag.px : widths?.[c.name] ?? auto[i] ?? COL_W))
+  const colW = columns.map((c, i) => (drag?.name === idOf(c) ? drag.px : widths?.[idOf(c)] ?? auto[i] ?? COL_W))
   const numeric = useMemo(() => columns.map((c) => isNumeric(c.type)), [columns])
   const lefts = colW.reduce<number[]>((a, _w, i) => (a.push(i ? a[i - 1] + colW[i - 1] : 0), a), [])
-  const width = 48 + colW.reduce((a, b) => a + b, 0)
+  const lnW = Math.max(48, Math.ceil(String(rows.length).length * charWidth()) + 18) // six digits and more need a wider number column
+  const width = lnW + colW.reduce((a, b) => a + b, 0)
   const startResize = (e: React.MouseEvent, name: string, from: number) => {
     e.preventDefault(); e.stopPropagation()
     const x0 = e.clientX
@@ -153,12 +156,12 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
   // a sort, filter or refresh re-orders the rows under the anchor's index, so the range would cover other rows
   const order = rows.map((r) => r.key).join('\x00')
   useEffect(() => { setAnchor(null) }, [order, columns.length])
-  const reveal = (cc: number) => { // keep column cc in view (the sticky row-number column covers the first 48px)
+  const reveal = (cc: number) => { // keep column cc in view (the sticky row-number column covers the first lnW px)
     const el = scroller.current
     if (!el) return
     const left = lefts[cc] ?? 0, w = colW[cc] ?? COL_W
     if (left < el.scrollLeft) el.scrollLeft = left
-    else if (left + w > el.scrollLeft + el.clientWidth - 48) el.scrollLeft = left + w - el.clientWidth + 48
+    else if (left + w > el.scrollLeft + el.clientWidth - lnW) el.scrollLeft = left + w - el.clientWidth + lnW
   }
   useEffect(() => {
     if (!focusCell) return
@@ -180,7 +183,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
     const top = scroller.current?.getBoundingClientRect().top ?? 0
     if (e.clientY - top <= ROW_H + 2) onAddColumn?.(); else onAddRow?.()
   }
-  const open = (row: GridRow, c: number, ro = false) => columns[c] && onOpen?.({ row: row.key, col: columns[c].name, readOnly: ro || !editable || row.state === 'deleted' })
+  const open = (row: GridRow, c: number, ro = false) => columns[c] && onOpen?.({ row: row.key, col: idOf(columns[c]), readOnly: ro || !editable || row.state === 'deleted' })
   const onKey = (e: React.KeyboardEvent) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return // defaultPrevented: the keymap already dispatched it
     const idx = curRow
@@ -215,14 +218,14 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
   return (
     <div className="flex-1 min-h-0 overflow-auto relative text-[12px] bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-rowcount={rows.length} aria-colcount={columns.length}>
       <div className="sticky top-0 z-[3] flex bg-panel border-b border-rule-2" style={{ width }}>
-        <div className={`${CELL} ${LN} border-b-0 font-sans font-medium text-ink-3 bg-panel cursor-pointer select-none hover:text-ink hover:bg-raised`} aria-hidden>#</div>
+        <div className={`${CELL} ${LN} border-b-0 font-sans font-medium text-ink-3 bg-panel cursor-pointer select-none hover:text-ink hover:bg-raised`} style={{ width: lnW }} aria-hidden>#</div>
         {table.getHeaderGroups()[0]?.headers.map((h) => {
           const i = sortOf(h.column.id)
           return (
-            <div key={h.id} data-h={h.index} role="columnheader" aria-sort={i < 0 ? undefined : sort![i].Desc ? 'descending' : 'ascending'} aria-haspopup={onHeaderMenu ? 'menu' : undefined} className={`${CELL} relative border-b-0 font-sans font-medium text-[12px] text-ink-2 cursor-pointer select-none hover:text-ink hover:bg-raised ${numeric[h.index] ? 'text-right' : ''} ${i >= 0 ? 'text-ink' : ''}`} style={{ width: colW[h.index] }} title={`${colTips?.[h.column.id] ?? `${h.column.id} (${columns[h.index]?.type})`}${onSort ? '\nClick to sort, shift-click to add a column' : ''}`}
+            <div key={h.id} data-h={h.index} role="columnheader" aria-sort={i < 0 ? undefined : sort![i].Desc ? 'descending' : 'ascending'} aria-haspopup={onHeaderMenu ? 'menu' : undefined} className={`${CELL} relative flex border-b-0 font-sans font-medium text-[12px] text-ink-2 cursor-pointer select-none hover:text-ink hover:bg-raised ${numeric[h.index] ? 'justify-end' : ''} ${i >= 0 ? 'text-ink' : ''}`} style={{ width: colW[h.index] }} title={`${colTips?.[h.column.id] ?? `${h.column.id} (${columns[h.index]?.type})`}${onSort ? '\nClick to sort, shift-click to add a column' : ''}`}
               onClick={(e) => onSort?.(h.column.id, e.shiftKey)} onContextMenu={(e) => { if (onHeaderMenu) { e.preventDefault(); onHeaderMenu(h.column.id, e.clientX, e.clientY) } }}>
-              {columns[h.index]?.pk ? <span className="text-accent mr-1" title="primary key" aria-label="primary key">◆</span> : null}{flexRender(h.column.columnDef.header, h.getContext())}
-              {i >= 0 && <span className="text-accent ml-1 text-[10px]" aria-label={sort![i].Desc ? 'descending' : 'ascending'}>{sort![i].Desc ? '▼' : '▲'}{sort!.length > 1 ? i + 1 : ''}</span>}
+              {columns[h.index]?.pk ? <span className="flex-none text-accent mr-1" title="primary key" aria-label="primary key">◆</span> : null}<span className="truncate">{flexRender(h.column.columnDef.header, h.getContext())}</span>
+              {i >= 0 && <span className="flex-none text-accent ml-1 text-[10px]" aria-label={sort![i].Desc ? 'descending' : 'ascending'}>{sort![i].Desc ? '▼' : '▲'}{sort!.length > 1 ? i + 1 : ''}</span>}
               {onResize && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${h.column.id}`} aria-valuenow={colW[h.index]} aria-valuemin={MIN_W} aria-valuemax={MAX_W} tabIndex={0}
                 onKeyDown={(e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); e.stopPropagation(); onResize(h.column.id, Math.max(MIN_W, Math.min(MAX_W, colW[h.index] + (e.key === 'ArrowRight' ? 16 : -16)))) }}
                 className="absolute right-0 top-0 h-full w-[6px] cursor-col-resize hover:bg-accent/40" onMouseDown={(e) => startResize(e, h.column.id, colW[h.index])} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => { e.stopPropagation(); onResize(h.column.id, null) }} />}
@@ -240,14 +243,14 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
             <div key={row.key} data-rk={row.key} className="group flex absolute left-0"
               style={{ top: v.start, height: ROW_H, width }} role="row" aria-selected={sel}>
               <div className={`${CELL} ${LN} ${del ? 'line-through decoration-1' : ''} ${sel ? SEL_BG : 'bg-panel'} ${
-                isNew ? 'text-new font-bold shadow-[inset_3px_0_0_var(--new)]' : `${sel ? 'text-accent' : del ? 'text-del' : 'text-ink-3 group-hover:text-ink-2'} ${sel ? 'font-semibold shadow-[inset_3px_0_0_var(--accent)]' : ''}`}`} role="rowheader" aria-label={row.state === 'new' ? 'New row, select' : `Row ${v.index + 1}, select`} onClick={() => onSelect?.(row.key)}>{row.state === 'new' ? '+' : v.index + 1}</div>
+                isNew ? 'text-new font-bold shadow-[inset_3px_0_0_var(--new)]' : `${sel ? 'text-accent' : del ? 'text-del' : 'text-ink-3 group-hover:text-ink-2'} ${sel ? 'font-semibold shadow-[inset_3px_0_0_var(--accent)]' : ''}`}`} style={{ width: lnW }} role="rowheader" aria-label={row.state === 'new' ? 'New row, select' : `Row ${v.index + 1}, select`} onClick={() => onSelect?.(row.key)}>{row.state === 'new' ? '+' : v.index + 1}</div>
               {columns.map((c, i) => {
                 const ed = edited?.[row.key]?.[c.name]
                 const val = show(ed, row.cells[i])
                 const kind = specialOf(ed, val, isNew)
                 const wkt = spatial && val ? cellWkt(val) : null
                 return (
-                  <div key={c.name} data-c={i} role="gridcell" aria-selected={sel && col === i} className={`${CELL} ${numeric[i] ? 'text-right' : ''} ${del ? `text-del line-through decoration-1 ${DEL_BG}` : kind ? 'text-ink-3 italic' : ''} ${
+                  <div key={idOf(c)} data-c={i} role="gridcell" aria-selected={sel && col === i} className={`${CELL} ${numeric[i] ? 'text-right' : ''} ${del ? `text-del line-through decoration-1 ${DEL_BG}` : kind ? 'text-ink-3 italic' : ''} ${
                       ed !== undefined ? MOD_BG : sel || inRange(v.index, i) ? SEL_BG : isNew ? NEW_BG : band || 'group-hover:bg-panel'} ${
                       sel && col === i ? CUR : ed !== undefined ? 'shadow-[inset_0_-2px_0_var(--edit)]' : ''}`} style={{ width: colW[i] }}
                     title={clip(ed !== undefined ? `was: ${row.cells[i] ?? 'NULL'}` : (wkt ?? val ?? 'NULL'), 2000)}

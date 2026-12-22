@@ -5,7 +5,9 @@ import { Layer, MENU, at as place } from '../shell/Layer'
 import { api, download, saveBlob, watchJob, type BoardInfo, type BoardPanel, type ObjRef, type PanelOut, type SessionInfo } from '../../utils/api'
 import { ask, askMatch, Dialog } from '../shell/Dialogs'
 import { enterSubmits } from '../../utils/forms'
-import { isVarPanel, panelVals } from '../../utils/boards'
+import { isVarPanel, panelVals, tableRef } from '../../utils/boards'
+import { latest } from '../../utils/latest'
+import { show } from '../../utils/showing'
 import { Select } from '../shell/Select'
 import { PublishDialog } from '../admin/SharedDialog'
 import { ImportDialog } from '../tools/ImportDialog'
@@ -38,7 +40,7 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
   const [layout, setLayoutState] = useState<Layout>({ order: [], span: {}, h: {} })
   const [cols, setCols] = useState(3)
   const [form, setForm] = useState<'' | 'new' | 'panel'>('')
-  const [importInto, setImportInto] = useState<ObjRef | null>(null)
+  const [importInto, setImportInto] = useState<{ sid: string; obj: ObjRef } | null>(null) // the connection the board ran on, and its table
   const dragging = useRef<number | null>(null)
   const board = (list.data ?? []).find((b) => b.name === name && !b.error)
   const valsRef = useRef(vals); valsRef.current = vals
@@ -47,30 +49,32 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
   useEffect(() => { if (name) setLayoutState(loadLayout(name)) }, [name])
   const setLayout = (l: Layout) => { setLayoutState(l); try { localStorage.setItem(layoutKey(name), JSON.stringify(l)) } catch { /* private mode: the arrangement lasts until reload */ } }
   const curBoard = useRef(''); curBoard.current = board?.name ?? ''
+  const runs = useRef(latest()), optRuns = useRef(latest()) // a slow answer of another board, connection or variable value must not land on this one
   const run = async () => {
     if (!board) return
-    const mine = board.name // a slow run of another board must not land on this one
-    try { const p = (await api<{ panels: PanelOut[] }>('POST', `/sessions/${runSid}/boards/run`, { Name: mine, Vals: valsRef.current })).panels; if (curBoard.current === mine) { setPanels(p); setErr(''); setRanAt(new Date()) } } catch (e) { if (curBoard.current === mine) setErr(msg(e)) }
+    const mine = board.name, last = runs.current.start()
+    try { const p = (await api<{ panels: PanelOut[] }>('POST', `/sessions/${runSid}/boards/run`, { Name: mine, Vals: valsRef.current })).panels; if (last() && curBoard.current === mine) { setPanels(p); setErr(''); setRanAt(new Date()) } } catch (e) { if (last() && curBoard.current === mine) setErr(msg(e)) }
   }
   const runRef = useRef(run); runRef.current = run
   // a button runs its target panel alone, then the panels set to refresh on it (a panel runs once per click, so a cycle ends)
   const runPanel = async (title: string, seen = new Set<string>()) => {
     if (!board || seen.has(title)) return
     seen.add(title)
+    const last = runs.current.now() // a run of the whole board that started since brings this panel too
     try {
       const r = await api<{ panel: PanelOut; dependents: string[] }>('POST', `/sessions/${runSid}/boards/panel`, { Name: board.name, Title: title, Vals: valsRef.current })
-      if (curBoard.current === board.name) setPanels((l) => (l.some((p) => p.title === title) ? l.map((p) => (p.title === title ? r.panel : p)) : [...l, r.panel]))
+      if (last() && curBoard.current === board.name) setPanels((l) => (l.some((p) => p.title === title) ? l.map((p) => (p.title === title ? r.panel : p)) : [...l, r.panel]))
       for (const d of r.dependents) await runPanel(d, seen)
     } catch (e) { notify(msg(e)) }
   }
   // dropdown panels without a fixed list load their options from the panel's query
   const loadOpts = async () => {
     if (!board) return
-    const mine = board.name, o: Record<string, string[]> = {}
+    const mine = board.name, last = optRuns.current.start(), o: Record<string, string[]> = {}
     for (const p of board.panels) if (p.Kind === 'dropdown' && !p.options?.length && p.Query) {
       try { const r = await api<{ options: string[]; truncated?: boolean }>('GET', `/sessions/${runSid}/boards/${encodeURIComponent(mine)}/options?panel=${encodeURIComponent(p.Title)}`); o[p.Title] = r.options ?? []; if (r.truncated) notify(`${p.Title}: only the first ${r.options.length} options are listed`) } catch (e) { setErr(msg(e)) }
     }
-    if (curBoard.current === mine) setOpts(o)
+    if (last() && curBoard.current === mine) setOpts(o)
   }
   useEffect(() => { loadOpts() }, [board?.name, runSid]) // eslint-disable-line react-hooks/exhaustive-deps
   // exporter: the server runs the panel's query as an export job, then the file downloads like any other export
@@ -121,7 +125,15 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
   const conns = Object.keys(others)
   const actions = (board?.panels ?? []).filter((p) => ACTION_KINDS.has(p.Kind))
   const failed = panels.filter((p) => p.error)
-  const target = (t: string): ObjRef => { const dot = info.caps.Schemas ? t.indexOf('.') : -1; return dot > 0 ? { Schema: t.slice(0, dot), Name: t.slice(dot + 1), Kind: 'table' } : { Schema: info.caps.Schemas ? info.schema : '', Name: t, Kind: 'table' } }
+  // an import goes where the board runs: that connection's database and schema, not the workspace's
+  const importTo = async (t: string) => {
+    try {
+      const on = runSid === sid ? info : await api<SessionInfo>('GET', `/sessions/${runSid}`)
+      if (runSid !== sid) show(runSid, on) // its database is checked too, until the dialog closes
+      setImportInto({ sid: runSid, obj: tableRef(t, on) })
+    } catch (e) { notify(msg(e)) }
+  }
+  const importDone = () => { if (importInto && importInto.sid !== sid) show(importInto.sid, null); setImportInto(null) }
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <div className="toolbar bg-canvas">
@@ -132,7 +144,7 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
               : <input className="w-28" aria-label={v.Name} value={vals[v.Name] ?? ''} onChange={(e) => setVals({ ...vals, [v.Name]: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && run()} />}
           </label>))}
         {conns.length > 1 && <label className="flex items-center gap-1.5 text-[12px]">Run on
-          <Select className="bg-raised border-transparent" aria-label="Run on connection" value={conns.find((c) => others[c] === runSid) ?? ''} onChange={(c) => setRunSid(others[c])} options={conns} /></label>}
+          <Select className="bg-raised border-transparent" aria-label="Run on connection" value={conns.find((c) => others[c] === runSid) ?? ''} onChange={(c) => { setRunSid(others[c]); setPanels([]) }} options={conns} /></label>}
         <button onClick={() => { run(); loadOpts() }} disabled={!board}>Refresh</button>
         {ranAt && <span className="text-ink-2 text-[12px]" role="status">Updated {ranAt.toLocaleTimeString()}</span>}
         {failed.length > 0 && <span className="relative">
@@ -144,7 +156,7 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
         </span>}
         {actions.map((a) => a.Kind === 'button'
           ? <button key={a.Title} className="btn-primary" onClick={() => runPanel(a.Target ?? '')} title={`Runs the panel ${a.Target}`}>{a.Title}</button>
-          : a.Kind === 'import' ? <button key={a.Title} onClick={() => setImportInto(target(a.Table ?? ''))} title={`Import into ${a.Table}`}>{a.Title}</button>
+          : a.Kind === 'import' ? <button key={a.Title} onClick={() => importTo(a.Table ?? '')} title={`Import into ${a.Table}`}>{a.Title}</button>
           : a.Kind === 'exporter' ? <span key={a.Title} className="flex items-center gap-1">
               <Select className="bg-raised border-transparent" aria-label={`${a.Title} format`} value={fmts[a.Title] || a.format || 'csv'} onChange={(v) => setFmts({ ...fmts, [a.Title]: v })} options={EXPORT_FORMATS} />
               <button onClick={() => exportPanel(a)} title={`Exports the result of ${a.Title}`}>{a.Title}</button></span>
@@ -196,7 +208,7 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
       </div>
       {form && <BoardForm mode={form} board={form === 'panel' ? board : undefined} onClose={() => setForm('')} onSave={async (from, b, n) => { if (form === 'new' && list.data?.some((x) => x.name === n)) return notify(`A board named ${n} already exists`); try { await save(from, b, n); setForm(''); notify('Board saved') } catch (e) { notify(msg(e)) } }} />}
       {publish && board && <PublishDialog what={{ title: `Publish board ${board.name}`, name: board.name, board: board.name }} notify={notify} onClose={() => setPublish(false)} />}
-      {importInto && <ImportDialog sid={sid} table={importInto} notify={notify} onClose={() => setImportInto(null)} onDone={() => run()} />}
+      {importInto && <ImportDialog sid={importInto.sid} table={importInto.obj} notify={notify} onClose={importDone} onDone={() => run()} />}
     </div>
   )
 }
