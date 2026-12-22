@@ -1,9 +1,10 @@
 import { colour, isJsonDoc } from './JsonView'
 import { useEffect, useRef, useState } from 'react'
-import type { ResultCol, Val } from '../../utils/api'
+import { clip, type ResultCol, type Val } from '../../utils/api'
 import { prettyJson, show } from './Grid'
 import { reformat } from '../../utils/jsonText'
 import { keepBreaks } from '../../utils/lineBreaks'
+import { manyLines } from '../../utils/failure'
 import { Icon } from '../shell/Icon'
 import { Splitter } from '../shell/Splitter'
 
@@ -23,6 +24,7 @@ type Props = {
 }
 
 const minify = (t: string) => reformat(t, 0) ?? t
+const SHOWN = 5000 // characters of a value drawn in the panel, more than fits in its box
 const isJson = (t: string) => /^\s*[{[]/.test(t) && reformat(t, 0) !== null
 
 // RowDetail is the side panel for the cursor row: every field, edited in place. With several rows selected (shift-click / shift-arrows)
@@ -34,7 +36,7 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
   const hitRef = useRef<HTMLDivElement | null>(null)
   const under = useRef<HTMLPreElement>(null) // the coloured copy of a JSON value being edited
   useEffect(() => { hitRef.current?.scrollIntoView({ block: 'nearest' }) }, [follow, best])
-  const begin = (name: string, val: string | null) => { if (!editable) return; setEditing(name); setDraft(val ?? '') }
+  const begin = (name: string, val: string | null) => { if (!editable) return; if (manyLines(val)) return onOpen(name); setEditing(name); setDraft(val ?? '') }
   const commit = (name: string, val: string | null) => { setEditing(null); const v = keepBreaks(val ?? '', draft); if (v !== (val ?? '')) onSet(name, v) }
   const quick = (name: string, v: Val) => { setEditing(null); onSet(name, v) }
   return (
@@ -74,7 +76,7 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
                   </div>
                 </div>
               ) : (
-                <div className={`font-mono text-[12px] whitespace-pre-wrap wrap-anywhere max-h-[9em] overflow-hidden ${val === null ? 'text-ink-3' : ''}`}>{val === null ? 'NULL' : isJsonDoc(val) ? <span dangerouslySetInnerHTML={{ __html: colour(pretty ? prettyJson(val) : val, null) }} /> : pretty ? prettyJson(val) : val}</div>
+                <div className={`font-mono text-[12px] whitespace-pre-wrap wrap-anywhere max-h-[9em] overflow-hidden ${val === null ? 'text-ink-3' : ''}`}>{val === null ? 'NULL' : val.length > SHOWN ? clip(val, SHOWN) : isJsonDoc(val) ? <span dangerouslySetInnerHTML={{ __html: colour(pretty ? prettyJson(val) : val, null) }} /> : pretty ? prettyJson(val) : val}</div>
               )}
             </div>
           )
