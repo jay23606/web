@@ -22,15 +22,16 @@ export function match(q: string, s: string): number {
   return j === t.length && last - first + 1 <= t.length * 2 ? 1000 + last - first : -1
 }
 
-export function Palette({ items, onClose }: { items: PaletteItem[]; onClose: () => void }) {
+// title, placeholder and empty make it the search of another list (the query builder's tables); those open nothing in a tab
+export function Palette({ items, onClose, title, placeholder = 'Tables, queries, databases, actions…', empty = 'Nothing matches.' }: { items: PaletteItem[]; onClose: () => void; title?: string; placeholder?: string; empty?: string }) {
   const [q, setQ] = useState(''), [at, setAt] = useState(0)
   const shown = items.map((it) => ({ it, s: match(q, it.label) })).filter((x) => x.s >= 0).sort((a, b) => a.s - b.s).slice(0, 60).map((x) => x.it)
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => { list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }) }, [at])
   const pick = (it?: PaletteItem, newTab = false) => { if (it) { onClose(); it.run(newTab) } }
   return (
-    <Dialog title="Open anything" onClose={onClose}>
-      <input autoFocus className="w-full text-[14px] py-1.5" aria-label="Search" placeholder="Tables, queries, databases, actions…" value={q}
+    <Dialog title={title ?? 'Open anything'} onClose={onClose}>
+      <input autoFocus className="w-full text-[14px] py-1.5" aria-label="Search" placeholder={placeholder} value={q}
         onChange={(e) => { setQ(e.target.value); setAt(0) }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(shown.length - 1, at + 1)) }
@@ -44,9 +45,9 @@ export function Palette({ items, onClose }: { items: PaletteItem[]; onClose: () 
             <span className={`w-20 flex-none text-[11px] ${it.group === 'action' || it.group === 'feature' ? 'text-accent-ink' : 'text-ink-3'}`}>{it.group}</span><span className="flex-1 min-w-0 truncate">{it.label}</span>{it.detail && <span className="text-ink-3 text-[11.5px] truncate max-w-[40%]">{it.detail}</span>}
           </div>
         ))}
-        {!shown.length && <div role="status" className="p-2 text-ink-2">Nothing matches.</div>}
+        {!shown.length && <div role="status" className="p-2 text-ink-2">{empty}</div>}
       </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3 pt-2.5 border-t border-rule text-[11.5px] text-ink-3 font-mono"><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>↑</kbd> <kbd>↓</kbd> move</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Enter</kbd> open</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Alt+Enter</kbd> new tab</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Tab</kbd> complete</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>^</kbd> starts</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>$</kbd> ends</span></div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3 pt-2.5 border-t border-rule text-[11.5px] text-ink-3 font-mono"><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>↑</kbd> <kbd>↓</kbd> move</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Enter</kbd> {title ? 'choose' : 'open'}</span>{!title && <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Alt+Enter</kbd> new tab</span>}<span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Tab</kbd> complete</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>^</kbd> starts</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>$</kbd> ends</span></div>
     </Dialog>
   )
 }

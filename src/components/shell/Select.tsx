@@ -21,11 +21,12 @@ type Props = {
   id?: string
   'aria-label'?: string
   title?: string
+  placeholder?: string // shown while nothing is chosen
   disabled?: boolean
   ref?: Ref<SelectHandle>
 }
 
-export function Select({ value, options, onChange, className = '', id, title, disabled, ref, ...a }: Props) {
+export function Select({ value, options, onChange, className = '', id, title, disabled, placeholder, ref, ...a }: Props) {
   const [at, setAt] = useState<CSSProperties | null>(null) // null = closed
   const [btn, setBtn] = useState<HTMLButtonElement | null>(null)
   const [q, setQ] = useState('')
@@ -69,7 +70,7 @@ export function Select({ value, options, onChange, className = '', id, title, di
   return (
     <>
       <button ref={setBtn} id={id} type="button" className={`inline-flex items-center gap-1.5 px-2 ${className}`} onClick={() => (at ? close() : open())} aria-haspopup="menu" aria-expanded={!!at} disabled={disabled} aria-label={a['aria-label']} title={title}>
-        <span className="flex-1 min-w-0 truncate text-left">{cur?.label ?? value}</span><Icon n="caret" size={12} className="opacity-70" />
+        <span className="flex-1 min-w-0 truncate text-left">{cur?.label ?? (value || <span className="text-ink-2">{placeholder}</span>)}</span><Icon n="caret" size={12} className="opacity-70" />
       </button>
       {at && (
         <Layer onClose={close}>
