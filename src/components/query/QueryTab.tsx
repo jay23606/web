@@ -31,7 +31,7 @@ import { downHint, saveFailed } from '../../utils/failure'
 import { foldedIndexes, loadHashes, saveHashes, stmtHash } from '../../utils/folds'
 import { ItemMenu } from '../grid/ItemMenu'
 import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfind'
-import { dupVals, editedMap, emptyPend, leftOver, onNewRows, pendCount, planBody, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
+import { dupVals, editedMap, emptyPend, leftOver, onNewRows, pendCount, pendOf, planBody, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
 import { CellEditor, type CellTarget } from '../grid/CellEditor'
 import { ExplainDialog } from './ExplainDialog'
 import { OBJECTS, objectsChanged } from '../../utils/objects'
@@ -654,7 +654,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   // ---- editable results: a single-table SELECT with its whole primary key. Edits go through POST .../plan like a table tab's.
   const canEdit = !!(cur?.editable && cur.resultId && !cur.error && cur.hasRows && !running)
   const rid = cur?.resultId ?? ''
-  const P: Pend = pends[rid] ?? emptyPend()
+  const P: Pend = pendOf(pends, rid)
   const ids = useMemo(() => columnIds((cur?.columns ?? []).map((c) => c.name)), [cur?.columns])
   const curCols = useMemo(() => (cur?.columns ?? []).map((c, i) => ({ ...c, id: ids[i], pk: cur!.table ? cur!.table.pk.includes(c.name) : c.pk })), [cur?.columns, cur?.table]) // eslint-disable-line react-hooks/exhaustive-deps
   const edited = useMemo(() => editedMap(P), [pends, rid]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -673,10 +673,12 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       return 0
     })
   }, [cur?.cells, cur?.cells?.length, cur?.columns, rsort, P.deletes]) // eslint-disable-line react-hooks/exhaustive-deps
-  const gridRows: GridRow[] = !cur ? [] : [
+  // the same array from render to render while nothing changed: the grid keeps what it worked out for it (a cursor key
+  // re-renders this tab, and a copy of 100,000 rows per key is felt)
+  const gridRows: GridRow[] = useMemo(() => !cur ? [] : !P.inserts.length ? sortedRows : [
     ...sortedRows,
     ...P.inserts.map((n): GridRow => ({ key: 'n' + n.id, cells: cur.columns.map(() => ''), state: 'new' })),
-  ]
+  ], [sortedRows, P.inserts.length ? P.inserts : null, cur?.columns]) // eslint-disable-line react-hooks/exhaustive-deps
   const onSortCol = (col: string, additive: boolean) => setRsort((cur0) => {
     const c = cur0.find((x) => x.Column === col), rest = additive ? cur0.filter((x) => x.Column !== col) : []
     return !c ? [...rest, { Column: col, Desc: false }] : c.Desc ? rest : [...rest, { Column: col, Desc: true }]

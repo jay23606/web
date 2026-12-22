@@ -1,7 +1,7 @@
 // Run: node --test tests/results.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { compareValues, normItem, stmtAt } from '../src/utils/results.ts'
+import { compareValues, normItem, rowOrder, stmtAt } from '../src/utils/results.ts'
 
 test('W-P1-01: a failed statement gets empty cells and columns', () => {
   const x = normItem({ stmt: 'select x from nope', error: 'ERROR', cells: null, columns: null })
@@ -27,4 +27,19 @@ test('#38: a result sorts numbers by value, negative, long and in a column witho
   assert.deepEqual(sorted(['1e3', '999', '-1E2']), ['-1E2', '999', '1e3'])
   assert.equal(compareValues('1.0', '1'), 0)
   assert.deepEqual(sorted(['item 10', 'item 9', 'b']), ['b', 'item 9', 'item 10'])
+})
+
+test('a large result: the order of the rows is worked out once per rows array, not on every render', () => {
+  let reads = 0
+  const row = (k) => ({ get key() { reads++; return k }, cells: [], state: 'clean' })
+  const rows = Array.from({ length: 1000 }, (_, i) => row('r' + i))
+  const first = rowOrder(rows)
+  assert.equal(first, rows.map((_, i) => 'r' + i).join('\x00'))
+  reads = 0
+  for (let i = 0; i < 50; i++) assert.equal(rowOrder(rows), first) // fifty renders of the same rows
+  assert.equal(reads, 0, 'the keys were read again for an array that did not change')
+  const sorted = [...rows].reverse() // a sort or a refresh hands the grid another array
+  assert.notEqual(rowOrder(sorted), first)
+  assert.equal(rowOrder(sorted).split('\x00')[0], 'r999')
+  assert.equal(rowOrder([]), '')
 })
