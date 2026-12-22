@@ -126,6 +126,21 @@ test.describe('browsing', () => {
     await expect(page.getByRole('treeitem')).toHaveCount(0)
   })
 
+  test('Enter in a filter applies it and keeps the focus in the bar', async ({ page }) => {
+    await connect(page, 'frozen')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' })
+    await grid.getByRole('gridcell', { name: 'Ann', exact: true }).waitFor()
+    if (!(await page.getByRole('group', { name: 'Filters' }).count())) await page.getByRole('button', { name: /^Filter/ }).first().click()
+    const value = page.getByRole('textbox', { name: 'Filter value' })
+    await value.fill('Ann')
+    await page.keyboard.press('Enter')
+    await expect(grid.getByRole('row').filter({ hasText: 'Bob' })).toHaveCount(0)
+    await expect(value).toBeFocused()
+    await page.getByRole('button', { name: 'Clear all', exact: true }).click()
+    await expect(value).toHaveValue('')
+  })
+
   test('a masked connection hides the column everywhere it is read', async ({ page }) => {
     await connect(page, 'masked')
     await item(page, 'customers').click()
