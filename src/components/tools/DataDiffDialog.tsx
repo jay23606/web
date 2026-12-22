@@ -25,8 +25,8 @@ export function DataDiffDialog({ sid, info, onPlan, onClose }: { sid: string; in
   return (
     <Dialog title="Data diff" onClose={onClose}>
       <p className="text-ink-2 mt-0">Plans the inserts, updates and deletes that make the first table hold the same rows as the second, matched by primary key.</p>
-      <div className={ROW}><label className="w-28 text-ink-2">Change table</label><Select aria-label="From table" value={from} onChange={setFrom} options={tables} /></div>
-      <div className={ROW}><label className="w-28 text-ink-2">to match</label><Select aria-label="To table" value={to} onChange={setTo} options={tables.filter((t) => t.value !== from)} /></div>
+      <div className={ROW}><label className="w-28 text-ink-2">Change table</label><Select placeholder="Pick a table" aria-label="From table" value={from} onChange={setFrom} options={tables} /></div>
+      <div className={ROW}><label className="w-28 text-ink-2">to match</label><Select placeholder="Pick a table" aria-label="To table" value={to} onChange={setTo} options={tables.filter((t) => t.value !== from)} /></div>
       <div className={ROW}><label className="w-28 text-ink-2">Key columns</label><input className="flex-1 min-w-0" aria-label="Key columns" placeholder="the primary key of the first table" value={pk} onChange={(e) => setPk(e.target.value)} /></div>
       {none && <div className="text-ink-2">The tables hold the same rows.</div>}
       {err && <div className="text-del whitespace-pre-wrap">{err}</div>}
