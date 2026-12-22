@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { useBlocker, useNavigate } from '@tanstack/react-router'
+import { saver } from '../utils/draft'
 import { show, showing, type Place } from '../utils/showing'
 import { api, ApiError, cancelInflight, clip, download, inflightCount, openWindow, signOut, postQuery, qs, recentKey, sameRef, saveBlob, switchSchema, type Connection, type FilterSet, type Meta, type ObjRef, type Plan, type SessionInfo } from '../utils/api'
 import { DataTab } from '../components/grid/DataTab'
@@ -174,12 +175,15 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     setTabs(ts); setSplit(sv.split && ts.some((t) => t.pane === 1)); setActives([ts[sv.active[0]]?.id ?? 0, ts[sv.active[1]]?.id ?? 0])
     saveReady.current = true; openedTarget.current = true
   }, [info.data, meta.data])
-  useEffect(() => { // keep the browser tab's copy current (debounced; editor text is read from texts)
-    if (!restored.current) return
-    const t = setTimeout(() => persistTabs.current(), 300)
-    return () => clearTimeout(t)
-  }, [tabs, actives, split])
+  // keep the browser tab's copy current: tabs and editor text (read from texts), also when the page is reloaded or left right after a change
   const persistTabs = useRef<() => void>(() => {})
+  const draft = useRef(saver(() => { if (restored.current && !ended.current) persistTabs.current() }, 300)), ended = useRef(false) // ended: the session was closed, its copy is gone
+  useEffect(() => { if (restored.current) draft.current.touch() }, [tabs, actives, split])
+  useEffect(() => {
+    const flush = () => draft.current.flush()
+    window.addEventListener('pagehide', flush)
+    return () => { window.removeEventListener('pagehide', flush); flush() }
+  }, [])
   const openRef = useRef<(o: ObjRef, record?: boolean, view?: 'structure' | 'ddl', newTab?: boolean) => void>(() => {})
   useEffect(() => {
     const h = (e: Event) => { const d = (e as CustomEvent).detail; if (d?.obj) { e.preventDefault(); openRef.current(d.obj, true, d.view, !!d.newTab) } }
@@ -222,9 +226,11 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const markDirty = (id: number, d: boolean) => { if (!!dirty.current[id] === d) return; dirty.current[id] = d; setDirtyIds((x) => { const n = new Set(x); d ? n.add(id) : n.delete(id); return n }) }
   const [mobileMenu, setMobileMenu] = useState<{ x: number; y: number } | null>(null) // the top bar's ⋯ menu on phones
   const txOpen = useRef<Record<number, boolean>>({}) // query tabs holding an open transaction, reported by QueryTab
-  const okToDrop = async (ts: Tab[]) =>
-    (!ts.some((t) => txOpen.current[t.id]) || await confirm('This tab has an open transaction. Close it and roll back?', 'Everything since BEGIN is rolled back. COMMIT first to keep it.', 'Roll back and close')) &&
-    (!ts.some((t) => dirty.current[t.id]) || await confirm('Discard pending changes in the tab(s) being closed?', undefined, 'Discard'))
+  const okToDrop = async (ts: Tab[], leaving = false) =>
+    (!ts.some((t) => txOpen.current[t.id]) || await confirm(leaving ? 'A tab has an open transaction. Leave and roll back?' : 'This tab has an open transaction. Close it and roll back?', 'Everything since BEGIN is rolled back. COMMIT first to keep it.', leaving ? 'Roll back and leave' : 'Roll back and close')) &&
+    (!ts.some((t) => dirty.current[t.id]) || await (leaving ? confirm('Leave without sending the changes?', 'The staged changes of this workspace are dropped. Its tabs and the SQL in them are kept.', 'Discard and leave', 'Stay') : confirm('Discard pending changes in the tab(s) being closed?', undefined, 'Discard')))
+  // every way out of the workspace inside the app (another workspace, All connections, the browser's Back) takes the tabs down, so it asks first
+  useBlocker({ enableBeforeUnload: false, shouldBlockFn: async () => !ended.current && !(await okToDrop(tabs, true)) })
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => { if ([...Object.values(dirty.current), ...Object.values(txOpen.current)].some(Boolean)) e.preventDefault() }
     window.addEventListener('beforeunload', warn)
@@ -266,7 +272,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     window.addEventListener('pointerdown', onDown, true)
     return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onDown, true) }
   }, [km])
-  if (info.error) { forget(sid); return <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto px-7 pt-10 pb-20 max-[760px]:px-4 max-[760px]:pt-7 max-[760px]:pb-12"><header className="flex items-baseline gap-4"><h1 className={START_H1}>This session has ended</h1></header><p className="mt-2.5 max-w-[56ch] text-[15px] text-ink-2">{/no such session/i.test(info.error.message) ? 'It was closed, or the server restarted.' : `${info.error.message.replace(/^./, (c) => c.toUpperCase()).replace(/\.$/, '')}.`} Connect again from the connections list.</p><p className="my-[1em]"><button className="btn-primary" onClick={() => nav({ to: '/' })}>Back to connections</button></p></div></div> }
+  if (info.error) { ended.current = true; forget(sid); return <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto px-7 pt-10 pb-20 max-[760px]:px-4 max-[760px]:pt-7 max-[760px]:pb-12"><header className="flex items-baseline gap-4"><h1 className={START_H1}>This session has ended</h1></header><p className="mt-2.5 max-w-[56ch] text-[15px] text-ink-2">{/no such session/i.test(info.error.message) ? 'It was closed, or the server restarted.' : `${info.error.message.replace(/^./, (c) => c.toUpperCase()).replace(/\.$/, '')}.`} Connect again from the connections list.</p><p className="my-[1em]"><button className="btn-primary" onClick={() => nav({ to: '/' })}>Back to connections</button></p></div></div> }
   if (!info.data || !meta.data) return <div className="flex flex-col h-full" role="status"><div className={PROGRESS} aria-label="Connecting" /><div className={EMPTY}>Connecting…</div></div>
   const i = info.data
   saveNow.current = () => {
@@ -383,7 +389,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       const r = await openSession(i.name)
       persistTabs.current(); const sv = loadTabs(sid); if (sv) saveTabs(r.id, sv) // the new session starts with the tabs this one had
       await api('DELETE', `/sessions/${sid}`).catch(() => {})
-      forget(sid); qc.clear(); nav({ to: '/s/$sessionId', params: { sessionId: r.id } })
+      ended.current = true; forget(sid); qc.clear(); nav({ to: '/s/$sessionId', params: { sessionId: r.id } })
     } catch (e) { notify(`Could not reconnect: ${e instanceof Error ? e.message : e}`) }
   }
   const cycle = (d: number) => {
@@ -526,7 +532,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const disconnect = async () => {
     if (!(await okToDrop(tabs))) return // unsent changes are asked about first, as they are when a tab closes
     try { await api('DELETE', `/sessions/${sid}`) } catch (e) { if (!(e instanceof ApiError && e.status === 404)) return notify(`Could not disconnect: ${e instanceof Error ? e.message : e}. Try again.`) }
-    dropWorkspace(i.name); forget(sid); qc.clear(); nav({ to: '/' }) }
+    ended.current = true; dropWorkspace(i.name); forget(sid); qc.clear(); nav({ to: '/' }) }
   // Switching keeps this session open on the server, so coming back is instant; Disconnect closes it.
   const switchTo = async (name: string) => {
     setSwitcher(false)
@@ -751,7 +757,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
               <div key={t.id} className={`min-h-0 min-w-0 flex flex-col row-start-2 ${t.pane ? 'col-start-2 border-l border-rule max-[760px]:col-start-1 max-[760px]:row-start-4' : 'col-start-1'}`} hidden={!shownHere} onMouseDownCapture={() => setFocus(t.pane)}
                 onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => dropFile(t, e)}>
                 {t.kind === 'table' ? <DataTab sid={sid} info={i} meta={meta.data!} obj={t.obj} initFilters={t.filters} initView={t.view} notify={notify} active={live} onFollow={openHit} onDirty={(d) => markDirty(t.id, d)} onFilters={(f) => { liveFilters.current[t.id] = f }} onSql={newQuery} onRenamed={(n) => renamedObj(t.obj, n)} />
-                  : t.kind === 'query' ? <QueryTab onSql={newQuery} sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/tab${t.n}`} initial={t.text} autorun={t.autorun} notify={notify} shown={live} onCancel={afterCancel} onText={(x) => { texts.current[t.id] = x; schedule() }} onDirty={(d) => markDirty(t.id, d)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)}
+                  : t.kind === 'query' ? <QueryTab onSql={newQuery} sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/tab${t.n}`} initial={t.text} autorun={t.autorun} notify={notify} shown={live} onCancel={afterCancel} onText={(x) => { texts.current[t.id] = x; schedule(); draft.current.touch() }} onDirty={(d) => markDirty(t.id, d)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)}
                     onSaved={(name) => setTabs((l) => l.map((x) => (x.id === t.id ? { ...x, name: name.split('/').pop() } : x)))} />
                   : t.kind === 'diagram' ? <DiagramTab sid={sid} info={i} focus={t.focus} onStructure={(r) => openObj(r, true, 'structure')} onPlan={setPlan} />
                   : t.kind === 'metrics' ? <MetricsTab sid={sid} info={i} shown={shownHere} others={openSessions()} notify={notify} />
@@ -995,7 +1001,7 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
       <div className="toolbar !flex-nowrap !gap-1"><strong className="flex-1 min-w-[4em] truncate font-medium" title={kind === 'history' ? 'History' : 'Saved queries'}>{kind === 'history' ? 'History' : 'Saved queries'}</strong>
         {kind === 'history' && <>
           <button className="btn-ghost" onClick={async () => { try { const f = await download('/history/export' + qs({ conn, format: 'csv' })); saveBlob(f.blob, `${conn}-history.csv`) } catch (e) { fail('Could not save history')(e) } }}>Save as…</button>
-          <label className="btn-ghost cursor-pointer border border-transparent px-1.5 hover:bg-raised">Import…<input type="file" accept=".csv,.json" hidden onChange={(e) => readFile(e, async (name, text) => { try { await api('POST', '/history/import', { Conn: conn, Format: name.endsWith('.csv') ? 'csv' : 'json', Content: text }); hist.refetch(); notify('Imported history') } catch (er) { fail('Could not import')(er) } })} /></label>
+          <label className="btn-ghost cursor-pointer border border-transparent px-1.5 hover:bg-raised">Import…<input type="file" accept=".csv,.json" hidden onChange={(e) => readFile(e, async (name, text) => { try { const r = await api<{ imported: number }>('POST', '/history/import', { Conn: conn, Format: name.endsWith('.csv') ? 'csv' : 'json', Content: text }); hist.refetch(); notify(`Imported ${r.imported} new entr${r.imported === 1 ? 'y' : 'ies'}`) } catch (er) { fail('Could not import')(er) } })} /></label>
           <button className="btn-ghost" onClick={async () => { if (!(await confirm('Clear history for this connection?', undefined, 'Clear'))) return; try { await api('DELETE', '/history' + qs({ conn, all: 1 })) } catch (e) { notify(`Could not clear history: ${e instanceof Error ? e.message : e}`) } finally { hist.refetch() } }}>Clear</button>
         </>}
         {kind === 'queries' && <>

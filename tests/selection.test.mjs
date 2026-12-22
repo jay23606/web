@@ -1,6 +1,7 @@
 // Run: node --test tests/m15_copy.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { clipCell, unclipCell } from '../src/utils/copy.ts'
 import { cellsAs, columnIds, columnText, rectOf, rectSize } from '../src/utils/selection.ts'
 
 const cols = [{ name: 'id', type: 'int' }, { name: 'name', type: 'text' }, { name: 'note', type: 'text' }]
@@ -46,4 +47,20 @@ test('INSERT escapes a backslash where the engine reads one as an escape', () =>
   const one = [{ name: 'note', type: 'text' }], v = () => "a\\'b", r = { r0: 0, r1: 0, c0: 0, c1: 0 }
   assert.ok(cellsAs('INSERT Statement', r, one, v, csv, 'influxql', 't').includes("'a\\\\''b'"))
   assert.ok(cellsAs('INSERT Statement', r, one, v, csv, 'athena', 't').includes("'a\\''b'"))
+})
+
+test('a formula is defused on copy, numbers stay numbers, and a paste gives the copied value back', () => {
+  const vals = ['=1+1', '+x', '-id', '@SUM(A1)', '\tx', '\rx', "'=1", "''+x", "'-5", "'abc", 'it is', '', '-42', '+1.5', '-1e3', '-.5', '-Inf', '1-2']
+  const want = ["'=1+1", "'+x", "'-id", "'@SUM(A1)", "'\tx", "'\rx", "''=1", "'''+x", "''-5", "'abc", 'it is', '', '-42', '+1.5', '-1e3', '-.5', '-Inf', '1-2']
+  assert.deepEqual(vals.map(clipCell), want)
+  assert.deepEqual(want.map(unclipCell), vals)
+  assert.equal(clipCell(null), 'NULL')
+
+  const c = [{ name: '-id', type: 'int' }, { name: 't', type: 'text' }], f = (r, i) => [['-42', '=HYPERLINK("x")'], ['7', null]][r][i], two = { r0: 0, r1: 1, c0: 0, c1: 1 }
+  assert.equal(cellsAs('CSV with Header', two, c, f, csv, 'postgres'), `'-id,t\n-42,"'=HYPERLINK(""x"")"\n7,`)
+  assert.equal(cellsAs('Plain', two, c, f, csv, 'postgres'), `-42\t'=HYPERLINK("x")\n7\tNULL`)
+  assert.equal(columnText(2, 1, f), `'=HYPERLINK("x")\nNULL`)
+  // the other formats are not opened as a sheet: the value stays as it is
+  assert.match(cellsAs('INSERT Statement', two, c, f, csv, 'postgres'), /'=HYPERLINK\("x"\)'/)
+  assert.equal(JSON.parse(cellsAs('JSON', two, c, f, csv, 'postgres'))[0].t, '=HYPERLINK("x")')
 })
