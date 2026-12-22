@@ -331,6 +331,28 @@ test.describe('keyboard', () => {
     await expect(dialog).toHaveCount(0)
   })
 
+  test('the grid has the focus again after the cell editor and the find bar', async ({ page }) => {
+    await connect(page, 'locked')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' })
+    await grid.getByRole('gridcell', { name: 'Ann', exact: true }).click()
+    await page.keyboard.press('Enter')
+    await page.getByRole('textbox', { name: 'Value of name' }).fill('Anna')
+    await page.keyboard.press('ControlOrMeta+Enter')
+    await expect(grid).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(grid.getByRole('row').nth(1)).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Tab') // saves, and edits the next cell
+    await expect(page.getByRole('textbox', { name: 'Value of email' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(grid).toBeFocused()
+    await page.keyboard.press('/')
+    await expect(page.getByRole('textbox', { name: 'Find', exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(grid).toBeFocused()
+  })
+
   test('prefix e opens a new SQL editor', async ({ page }) => {
     await connect(page, 'shop')
     await page.locator('[data-ctx=sidebar]').click()
