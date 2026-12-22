@@ -185,6 +185,38 @@ test.describe('SQL editor', () => {
     await expect(chip).toHaveCount(0)
   })
 
+  test('an edit saved in a result is part of the open transaction, and ROLLBACK takes it back', async ({ page }) => {
+    await connect(page, 'masked')
+    await runSQL(page, "drop table if exists held; create table held (id integer primary key, name text); insert into held values (1, 'before')")
+    await expect(page.getByRole('tab', { name: /^ok 3 insert/ })).toBeVisible()
+    await runSQL(page, 'select * from held')
+    const run = async (sql: string) => {
+      await page.locator('.cm-content').last().click()
+      await page.keyboard.press('ControlOrMeta+a')
+      await page.keyboard.insertText(sql)
+      await page.getByRole('toolbar', { name: 'Query toolbar' }).last().getByRole('button', { name: 'Run all' }).click()
+    }
+    const cell = (v: string) => page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell', { name: v, exact: true })
+    const chip = page.getByText('transaction open', { exact: true })
+    await expect(cell('before')).toBeVisible()
+    await run('begin; select * from held')
+    await expect(chip).toBeVisible()
+    await page.getByRole('tab', { name: /select \* from held/ }).last().click()
+    await cell('before').dblclick()
+    const edit = page.getByRole('dialog', { name: 'Edit name' })
+    await edit.getByRole('textbox', { name: 'Value of name' }).fill('after')
+    await edit.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('button', { name: 'Send changes (1 pending)', exact: true }).last().click()
+    await expect(page.getByText('Changes sent', { exact: true })).toBeVisible()
+    await expect(cell('after')).toBeVisible()
+    await expect(chip).toBeVisible()
+    await run('rollback')
+    await expect(chip).toHaveCount(0)
+    await run('select * from held')
+    await expect(cell('before')).toBeVisible()
+    await runSQL(page, 'drop table held')
+  })
+
   test('several statements give one result tab each, and an error stays with its statement', async ({ page }) => {
     await connect(page, 'shop')
     await runSQL(page, 'select 1 as one; select nope from customers; select 3 as three')
