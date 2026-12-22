@@ -50,6 +50,11 @@ const CANCELLABLE = /^\/sessions\/[^/]+\/(exec|rows|count|explain)(\/|$)/
 export const inflightCount = () => inflight.size
 export function cancelInflight() { const n = inflight.size; inflight.forEach((c) => c.abort()); inflight.clear(); return n }
 
+// RAN is sent once a statement ran or a change was sent, also one that failed or was cancelled: the server has added it to the history.
+export const RAN = 'manydb:ran'
+const RUNS = /^\/sessions\/[^/]+\/(exec(\/stream)?|apply)$/
+const ran = (path: string) => { if (RUNS.test(path)) window.dispatchEvent(new Event(RAN)) }
+
 // ETag of the last GET per path (the connection list's version: PUT /connections sends it back as If-Match).
 export const etags: Record<string, string> = {}
 
@@ -60,7 +65,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
     signal?.addEventListener('abort', () => own!.abort())
     signal = own.signal
   }
-  try { return await send<T>(method, path, body, signal, headers) } finally { if (own) inflight.delete(own) }
+  try { return await send<T>(method, path, body, signal, headers) } finally { if (own) inflight.delete(own); ran(path) }
 }
 
 // signedOut announces that the password login has ended (12 hours, or another sign-in): main.tsx asks for the password over the page
@@ -111,7 +116,7 @@ export async function stream(method: string, path: string, body: unknown, onEven
         if (data !== undefined) { const d = JSON.parse(data); if (name === 'end') told(path, d); onEvent(name, d) }
       }
     }
-  } finally { if (own) inflight.delete(own) }
+  } finally { if (own) inflight.delete(own); ran(path) }
 }
 
 // decodeName undoes a percent-encoded file name; a raw name with a stray % (100%.csv) is used as it is.
@@ -133,6 +138,10 @@ export async function download(path: string, body?: unknown): Promise<{ blob: Bl
 export function beacon(path: string) {
   try { fetch('/api' + path, { method: 'DELETE', keepalive: true, headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json' } }).catch(() => {}) } catch { /* nothing to do */ }
 }
+
+// SavedRef names a saved query: the one a query tab was opened from or saved to. Path is its file, Folder/Name what the user calls it.
+export type SavedRef = { Path: string; Name: string; Folder: string; Shared?: boolean }
+export const encPath = (p: string) => p.split('/').map(encodeURIComponent).join('/')
 
 // postQuery saves a query; when the name is taken it asks before replacing it (the server answers 409 {exists}).
 export async function postQuery(path: string, body: Record<string, unknown>) {
