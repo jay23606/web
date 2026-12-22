@@ -183,7 +183,7 @@ export type ResultData = {
   hasRows: boolean; message?: string; durationMs: number; truncated: boolean; editable: boolean
   table?: { schema: string; name: string; pk: string[] } // exec results: the table an editable SELECT reads
 }
-export type ExecItem = ResultData & { stmt: string; label?: string; error?: string; noticeId?: string; pageSize?: number; pinned?: boolean }
+export type ExecItem = ResultData & { stmt: string; label?: string; error?: string; noticeId?: string; cursor?: string; pageSize?: number; pinned?: boolean }
 export type Meta = {
   drivers: string[]; sslModes: string[]; safeModes: string[]; operators: Record<string, string[]>
   config: { general: Record<string, any>; editor: Record<string, any>; table: Record<string, any>; sidebar: Record<string, any>; csv: { Delimiter: string; Quote: string; LineBreak: string; Decimal: string; NullAs?: string; QuoteMode?: string } }

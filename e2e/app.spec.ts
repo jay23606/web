@@ -283,6 +283,44 @@ test.describe('editing', () => {
     await expect(res.getByRole('gridcell', { name: 'Roma; DROP TABLE customers --' })).toBeVisible() // stored as data, not run
     await expect(res.getByRole('gridcell', { name: '4', exact: true })).toBeVisible()
   })
+  // SQLite keeps a cut result open in WAL mode only; without it Load more runs the statement again
+  for (const [mode, open] of [['delete', false], ['wal', true]] as const) {
+    test(`a result stays editable after Load more, with its pending changes (journal mode ${mode})`, async ({ page }) => {
+      await connect(page, 'masked')
+      await runSQL(page, `pragma journal_mode = ${mode}; drop table if exists ticks; create table ticks (id integer primary key, name text);` +
+        "insert into ticks with recursive n(i) as (select 1 union all select i + 1 from n where i < 700) select i, 'n' || i from n")
+      await expect(page.getByRole('tab', { name: /^ok 4 insert/ })).toBeVisible()
+      const ran = page.waitForResponse((r) => r.url().endsWith('/exec'))
+      await runSQL(page, 'select * from ticks order by id')
+      expect(!!(await (await ran).json()).results[0].cursor).toBe(open)
+      const res = page.getByRole('grid', { name: 'Query result' }).last()
+      const name = (v: string) => res.getByRole('gridcell', { name: v, exact: true })
+      const button = (v: string | RegExp) => page.getByRole('button', { name: v, exact: true }).last()
+      await name('n1').dblclick()
+      const edit = page.getByRole('dialog', { name: 'Edit name' })
+      await edit.getByRole('textbox', { name: 'Value of name' }).fill('first')
+      await edit.getByRole('button', { name: 'Save', exact: true }).click()
+      await name('n2').click()
+      await button('Delete row').click()
+      for (const rows of ['600 rows', '700 rows']) {
+        await button('Load more').click()
+        await expect(page.getByText(rows)).toBeVisible()
+        await expect(page.getByRole('dialog')).toHaveCount(0) // nothing to discard, so nothing to ask
+        await expect(name('first')).toBeVisible()
+      }
+      await button('Undo').click()
+      await button('Undo').click()
+      await expect(name('n1')).toBeVisible()
+      await button('Redo').click()
+      await button('Redo').click()
+      await expect(name('first')).toBeVisible()
+      await button('Send changes (2 pending)').click()
+      await expect(name('n2')).toHaveCount(0)
+      await expect(name('first')).toBeVisible()
+      await expect(page.getByText('699 rows')).toBeVisible() // the whole grown result is read again
+      await runSQL(page, 'drop table ticks; pragma journal_mode = delete')
+    })
+  }
 })
 
 test.describe('layout', () => {
