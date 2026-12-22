@@ -146,6 +146,8 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     if (d.autoPinned && !pinnedRef.current) notify('This tab now keeps one connection until COMMIT or ROLLBACK')
     setPinned(!!d.pinned); setInTx(!!d.inTx)
   }
+  // the server rolled the tab's open transaction back (idle for 10 minutes) and refused this request: its error says so and carries the tab's state
+  const txLost = (e: unknown) => { if (e instanceof ApiError && e.body?.transactionLost) txState(e.body) }
   useEffect(() => {
     const gone = () => { if (pinnedRef.current) beacon(`/sessions/${sid}/pin/${pinId}`) } // the server also sweeps pins idle for 10 minutes
     window.addEventListener('pagehide', gone)
@@ -193,6 +195,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       setResults([...keep, ...items]); setJson(false); setChart(false); setFind(null); setFocusCell(null); setActive(items.length ? keep.length + Math.max(0, at) : Math.max(0, keep.length - 1)); setPassword('')
       if (!items.length) setError('Nothing ran. Type a statement first.')
     } catch (e) {
+      txLost(e)
       if (e instanceof DOMException && e.name === 'AbortError') setError(`Cancelled after ${Math.round(performance.now() - t0)} ms.`)
       else if (e instanceof ApiError && e.status === 422 && e.body.params) {
         setVars({ names: e.body.params, body })
@@ -450,7 +453,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       const next = await moreOf(cur, cur.pageSize ?? cur.cells.length)
       // the rows tell the result this answer belongs to: a new run or a closed result meanwhile must not get them
       if (next) setResults((all) => all.map((x) => (x.cells === cur.cells ? { ...next, pinned: x.pinned } : x)))
-    } catch (e) { notify(e instanceof ApiError && e.status === 409 ? 'This statement needs confirmation, so it cannot be re-run to load more' : e instanceof Error ? e.message : String(e)) } finally { loadingMore.current = false }
+    } catch (e) { txLost(e); notify(e instanceof ApiError && e.status === 409 ? 'This statement needs confirmation, so it cannot be re-run to load more' : e instanceof Error ? e.message : String(e)) } finally { loadingMore.current = false }
   }
   const copyRows = (f: CopyFormat) => {
     if (!cur?.hasRows) return
@@ -669,7 +672,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
         next = n
       }
       setResults((all) => all.map((x, i) => (i === idx ? { ...next, pinned: x.pinned } : x)))
-    } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
+    } catch (e) { txLost(e); notify(e instanceof Error ? e.message : String(e)) }
   }
   const applied = () => { const was = active, item = cur!; setPlan(null); discard(); setSel(null); notify('Changes sent'); refresh(was, item) }
   const preview = async () => { if (!canEdit || !pendCount(P)) return notify('No pending changes'); const p = await makePlan(); if (p) setPlan(p) }
