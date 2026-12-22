@@ -38,7 +38,7 @@ type Edits = Record<string, Record<string, Val>>
 type Insert = { id: number; vals: Record<string, Val> }
 type View = 'data' | 'structure' | 'json' | 'tree' | 'ddl'
 
-export function DataTab({ sid, info, meta, obj, notify, active, initFilters, initView, onFollow, onDirty, onFilters, onSql }: { onSql?: (sql: string) => void; sid: string; info: SessionInfo; meta: Meta; obj: ObjRef; notify: (m: string) => void; active?: boolean; initFilters?: FilterSet; initView?: View; onFollow?: (ref: ObjRef, f: FilterSet) => void; onDirty?: (dirty: boolean) => void; onFilters?: (f: FilterSet) => void }) {
+export function DataTab({ sid, info, meta, obj, notify, active, initFilters, initView, onFollow, onDirty, onFilters, onSql, onRenamed }: { onSql?: (sql: string) => void; onRenamed?: (name: string) => void; sid: string; info: SessionInfo; meta: Meta; obj: ObjRef; notify: (m: string) => void; active?: boolean; initFilters?: FilterSet; initView?: View; onFollow?: (ref: ObjRef, f: FilterSet) => void; onDirty?: (dirty: boolean) => void; onFilters?: (f: FilterSet) => void }) {
   const base = `/sessions/${sid}`
   const refQ = qs({ schema: obj.Schema, name: obj.Name, kind: obj.Kind })
   const stateQ = qs({ conn: info.name, db: info.database, table: recentKey(obj) })
@@ -64,8 +64,9 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const [trayOpen, setTrayOpen] = useState(true)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [planOwn, setPlanOwn] = useState(false) // the open plan was built from the staged cell edits (not from a tool dialog)
-  const toolPlan = (p: Plan) => { setPlanOwn(false); setPlan(p) }
-  const ownPlan = (p: Plan) => { setPlanOwn(true); setPlan(p) }
+  const renamed = useRef<string | undefined>(undefined) // the open plan renames the table to this
+  const toolPlan = (p: Plan, to?: string) => { renamed.current = to; setPlanOwn(false); setPlan(p) }
+  const ownPlan = (p: Plan) => { renamed.current = undefined; setPlanOwn(true); setPlan(p) }
   const [dlg, setDlg] = useState<'' | 'export' | 'import' | 'copyas' | 'cellsas' | 'setvalue' | 'sort' | 'page' | 'bulk'>('')
   const [fieldQ, setFieldQ] = useState('') // row detail: Search for field…
   const [section, setSection] = useState('') // structure section to scroll to (show_index, triggers)
@@ -169,7 +170,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const clearPending = () => { hist.current = []; undone.current = []; setPend(emptyPend()); setSelected(null) }
   const guard = async () => pending === 0 || (await confirm('Discard pending changes?', undefined, 'Discard'))
-  const reload = async () => { if (await guard()) { clearPending(); setNonce((n) => n + 1) } }
+  // the columns are read again too: the structure draft starts from them, so unsent structure changes are asked about
+  const reload = async () => { if (structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; if (await guard()) { clearPending(); setNonce((n) => n + 1); cols.refetch() } }
   const change = <T,>(set: (v: T) => void) => async (v: T) => { if (await guard()) { clearPending(); setOffset(0); set(v) } }
 
   // Row keys follow the primary-key value, so a pending edit stays on its row when a reload reorders or shifts the page.
@@ -302,13 +304,15 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }
   // only the grid's own commit sends the staged edits; a plan from a tool (bulk update, column edit, move column) leaves them staged
   const applied = (own: boolean) => {
-    setPlan(null); setNonce((n) => n + 1); cols.refetch()
+    setPlan(null)
+    if (!own && renamed.current) { onRenamed?.(renamed.current); return notify(`Renamed to ${renamed.current}`) }
+    setNonce((n) => n + 1); cols.refetch()
     if (own) {
       const { p, late } = leftOver(sent.current, nowRef.current)
       clearPending(); setPend(p) // what was changed while the rest was on its way is still to send
       return notify(late ? 'Changes sent. A new row was changed while it was being sent: that change is not in it' : pendCount(p) ? 'Changes sent, except what you changed since' : 'Changes sent')
     }
-    notify( pending > 0 ? 'Change applied. Your staged changes were kept; review them, they were made against the earlier data' : 'Change applied')
+    notify(pending > 0 ? 'Change applied. Your staged changes were kept; review them, they were made against the earlier data' : 'Change applied')
   }
   const previewSql = async () => { const p = await makePlan(); if (p) ownPlan(p) }
   const busy = useRef(false) // a second click while the first is still planning or sending would duplicate inserts
@@ -584,7 +588,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       })()}
       {view === 'json' && <JsonView docs={res?.docs ?? []} />}
       {view === 'tree' && <Tree docs={res?.docs ?? []} />}
-      {view === 'ddl' && <Ddl sid={sid} refQ={refQ} />}
+      {view === 'ddl' && <Ddl sid={sid} refQ={refQ} nonce={nonce} />}
       {view === 'structure' && obj.Kind === 'table' && info.caps.Editor === 'sql' && <StructureEditor sid={sid} caps={info.caps} obj={obj} notify={notify} onPlan={toolPlan} columns={cols.data ?? []} total={total} section={section} selected={structCol} onSelect={setStructCol} nonce={nonce} ctl={structCtl} onDirty={setStructDirty} onSql={onSql} />}
       {view === 'structure' && !(obj.Kind === 'table' && info.caps.Editor === 'sql') && <Structure sid={sid} refQ={refQ} caps={info.caps} columns={cols.data ?? []} section={section} obj={obj} total={total} notify={notify} onPlan={toolPlan} selected={structCol} onSelect={setStructCol} onEdit={(c) => setColForm(c)} onSql={onSql} />}
       {colForm && <ColumnDialog sid={sid} obj={obj} col={colForm} onPlan={toolPlan} onClose={() => setColForm(null)} />}
@@ -715,7 +719,7 @@ function Structure({ sid, refQ, caps, columns, section, obj, total, notify, onPl
   )
 }
 
-function Ddl({ sid, refQ }: { sid: string; refQ: string }) {
-  const q = useQuery({ queryKey: ['ddl', sid, refQ], queryFn: () => api<{ text: string }>('GET', `/sessions/${sid}/object/ddl${refQ}`), gcTime: 0 })
+function Ddl({ sid, refQ, nonce }: { sid: string; refQ: string; nonce: number }) {
+  const q = useQuery({ queryKey: ['ddl', sid, refQ, nonce], queryFn: () => api<{ text: string }>('GET', `/sessions/${sid}/object/ddl${refQ}`), gcTime: 0 })
   return <pre className={`flex-1 overflow-auto m-0 px-4 py-3 text-[12px] leading-[1.5] whitespace-pre-wrap ${q.error ? 'text-del' : ''}`} data-ctx="structure">{q.error ? q.error.message : q.data?.text ?? 'Loading…'}</pre>
 }
