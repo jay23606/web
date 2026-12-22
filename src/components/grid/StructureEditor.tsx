@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Meta, type Column, type DbObject, type ObjRef, type Plan, type SessionInfo } from '../../utils/api'
-import { draftOf, dirty, FK_ACTIONS, newDef, oldDef, type Draft, type DraftCol, type DraftFk, type DraftIdx, type TableDef } from '../../utils/tabledef'
+import { changeCount, draftOf, dirty, FK_ACTIONS, newDef, oldDef, type Draft, type DraftCol, type DraftFk, type DraftIdx, type TableDef } from '../../utils/tabledef'
 import { Select } from '../shell/Select'
+import { confirm } from '../shell/Dialogs'
+import { discardQuestion } from '../../utils/pending'
 import { CopyAsDialog } from '../query/CopyAsDialog'
 import { formatRows, copyText, type CopyFormat } from '../../utils/copy'
 import { filterMenu, whyNot, type MenuItem } from '../../utils/menus'
@@ -71,6 +73,11 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
   const addCol = () => setD((x) => ({ ...x, cols: [...x.cols, { orig: '', name: '', type: types[0] ?? '', nullable: true, def: '', pk: false, extra: '' }] }))
   const addIdx = () => setD((x) => ({ ...x, idx: [...x.idx, { orig: '', name: '', cols: '', unique: false, algorithm: '', condition: '' }] }))
   const addFk = () => setD((x) => ({ ...x, fks: [...x.fks, { orig: '', name: '', cols: '', refSchema: obj.Schema, refTable: '', refCols: '', onUpdate: 'NO ACTION', onDelete: 'NO ACTION' }] }))
+  const discard = async () => {
+    if (creating || !dirty(d, base)) return
+    const q = discardQuestion(changeCount(d, base))
+    if (!q || (await confirm(q, undefined, 'Discard'))) { setD(base); setErr('') }
+  }
   const ops = {
     add: () => ({ columns: addCol, indexes: addIdx, fks: addFk })[cur.current.sec](),
     del: () => {
@@ -134,7 +141,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
       <datalist id={`tables-${sid}`}>{tables.map((t) => <option key={t} value={t} />)}</datalist>
       <div className="flex flex-wrap items-center gap-2 mb-3 sticky -top-3 z-[2] bg-canvas py-1">
         <button className="btn-primary" disabled={busy || (!changed)} onClick={preview}>{busy ? 'Planning…' : creating ? 'Preview CREATE' : 'Preview changes'}</button>
-        {!creating && <button disabled={!changed} onClick={() => { setD(base); setErr('') }}>Discard</button>}
+        {!creating && <button disabled={!changed} onClick={discard}>Discard</button>}
         <button onClick={() => setCopyAs(true)} title="Copy the column rows in CSV, JSON, Markdown and other formats">Copy as…</button>
         <span className="text-ink-2 min-w-[16ch] flex-1">{creating ? 'Describe the table, then preview the statements.' : changed ? 'Not sent to the database yet.' : 'Edit a cell to start a change.'}</span>
       </div>

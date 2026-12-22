@@ -9,6 +9,8 @@ type Col = { name: string; pk?: boolean }
 
 export const emptyPend = (): Pend => ({ edits: {}, deletes: new Set(), inserts: [] })
 export const pendCount = (p: Pend | undefined) => (p ? Object.keys(p.edits).length + p.deletes.size + p.inserts.length : 0)
+// what to ask before discarding (undo cannot bring the edits back); '' for a single row, which goes without a question
+export const discardQuestion = (n: number) => (n > 1 ? `Discard the changes in ${n} rows?` : '')
 export const rowsText = (n: number) => (n > 1 ? `${n} rows` : 'row') // for "Delete row", "Delete 3 rows"
 export const rowNo = (key: string) => Number(key.slice(1))
 
