@@ -50,8 +50,16 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
   const hexDirty = hex !== hexOf(orig) || forceBin
   const decoded = (b: Uint8Array) => new TextDecoder().decode(b) // invalid sequences become U+FFFD
   const minify = (t: string) => { try { return JSON.stringify(JSON.parse(t)) } catch { return t } }
+  // the views show one value: bytes typed in Hex are kept as bytes for a binary cell and become the text of any other, typed text becomes the bytes
+  type Mode = typeof mode
+  const view = (m: Mode) => {
+    if (m === mode) return
+    if (mode === 'hex' && !bin && hexBytes) setText(hexDirty ? decoded(hexBytes) : start)
+    if (m === 'hex' && !bin) setHex(hexOf(text === start ? orig : new TextEncoder().encode(text)))
+    setMode(m)
+  }
   const save = (move?: 1 | -1) => {
-    if (mode === 'hex') {
+    if (mode === 'hex' || (bin && hexDirty)) {
       if (!hexBytes) return
       if (!hexDirty) return onDone(undefined, move)
       return onDone(bin ? '\\x' + Array.from(hexBytes, (x) => x.toString(16).padStart(2, '0')).join('') : new TextDecoder().decode(hexBytes), move)
@@ -59,20 +67,21 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
     onDone(text === start ? undefined : text, move)
   }
   const preview = origBin // a decoded view of bytes: read-only
-  const shown = mode === 'hex' ? hex : mode === 'base64' ? base64Of(hexBytes ?? orig) : mode === 'wkt' ? (geo ? wkt(geo) : '') : preview ? decoded(orig) : text
+  const shown = mode === 'hex' ? hex : mode === 'base64' ? base64Of(hexBytes ?? orig) : mode === 'wkt' ? (geo ? wkt(geo) : '') : preview ? decoded(hexBytes ?? orig) : text
   const coloured = mode === 'text' && jsonLike && shown.length < 200000 // JSON is drawn in colour behind the text box, which keeps the typing
   const readOnlyView = !!readOnly || mode === 'base64' || mode === 'wkt' || (mode === 'text' && preview)
   const toHex = (b: Uint8Array) => hexOf(b)
   const load = async (f?: File) => { // "Load from file": text replaces the text, anything else becomes bytes
     if (!f) return
     const b = new Uint8Array(await f.arrayBuffer())
-    try { setText(new TextDecoder('utf-8', { fatal: true }).decode(b)); setMode('text'); setForceBin(false) } catch {
+    try { if (origBin) throw 0 // a binary cell takes the file's bytes, text or not
+      setText(new TextDecoder('utf-8', { fatal: true }).decode(b)); setMode('text'); setForceBin(false) } catch {
       if (b.length > 8 << 20) return
       setForceBin(true); setHex(toHex(b)); setMode('hex')
     }
   }
   const saveFile = async () => {
-    const bytes = mode === 'hex' ? hexBytes : bin ? orig : new TextEncoder().encode(text)
+    const bytes = mode === 'hex' || bin ? hexBytes : new TextEncoder().encode(text)
     if (!bytes) return
     const n = await ask('Save as', bin || mode === 'hex' ? 'cell.bin' : isJson ? 'cell.json' : 'cell.txt')
     if (n) saveBlob(new Blob([bytes as BlobPart]), n)
@@ -82,13 +91,13 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
       {value === null && <p className="text-ink-2" style={{ margin: '0 0 6px' }}>This cell is NULL.</p>}
       <div className="flex items-center gap-2 mb-2 flex-wrap">
         <div role="group" aria-label="View" className="flex gap-1">
-          <button aria-pressed={mode === 'text'} className={mode === 'text' ? 'btn-on' : ''} onClick={() => setMode('text')}>{isJson ? 'Raw' : 'Text'}</button>
-          {isJson && <button aria-pressed={mode === 'tree'} className={mode === 'tree' ? 'btn-on' : ''} onClick={() => setMode('tree')}>Tree</button>}
-          <button aria-pressed={mode === 'hex'} className={mode === 'hex' ? 'btn-on' : ''} onClick={() => setMode('hex')}>Hex</button>
-          {bin && <button aria-pressed={mode === 'base64'} className={mode === 'base64' ? 'btn-on' : ''} onClick={() => setMode('base64')}>Base64</button>}
-          {media?.kind === 'image' && <button aria-pressed={mode === 'image'} className={mode === 'image' ? 'btn-on' : ''} onClick={() => setMode('image')}>Image</button>}
-          {geo && <button aria-pressed={mode === 'wkt'} className={mode === 'wkt' ? 'btn-on' : ''} onClick={() => setMode('wkt')}>WKT</button>}
-          {drawing && <button aria-pressed={mode === 'map'} className={mode === 'map' ? 'btn-on' : ''} onClick={() => setMode('map')}>Map</button>}
+          <button disabled={badHex} aria-pressed={mode === 'text'} className={mode === 'text' ? 'btn-on' : ''} onClick={() => view('text')}>{isJson ? 'Raw' : 'Text'}</button>
+          {isJson && <button disabled={badHex} aria-pressed={mode === 'tree'} className={mode === 'tree' ? 'btn-on' : ''} onClick={() => view('tree')}>Tree</button>}
+          <button aria-pressed={mode === 'hex'} className={mode === 'hex' ? 'btn-on' : ''} onClick={() => view('hex')}>Hex</button>
+          {bin && <button disabled={badHex} aria-pressed={mode === 'base64'} className={mode === 'base64' ? 'btn-on' : ''} onClick={() => view('base64')}>Base64</button>}
+          {media?.kind === 'image' && <button disabled={badHex} aria-pressed={mode === 'image'} className={mode === 'image' ? 'btn-on' : ''} onClick={() => view('image')}>Image</button>}
+          {geo && <button disabled={badHex} aria-pressed={mode === 'wkt'} className={mode === 'wkt' ? 'btn-on' : ''} onClick={() => view('wkt')}>WKT</button>}
+          {drawing && <button disabled={badHex} aria-pressed={mode === 'map'} className={mode === 'map' ? 'btn-on' : ''} onClick={() => view('map')}>Map</button>}
         </div>
         {media?.kind === 'pdf' && <button onClick={openPdf}>Open in viewer</button>}
         {mode === 'text' && isJson && !readOnly && <div role="group" aria-label="JSON" className="flex gap-1">
@@ -121,7 +130,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
           <button onClick={saveFile}>Save to file…</button>
           <button onClick={() => openInWindow(col, mode === 'tree' ? text : shown)} title="Show this value in a window of its own">Open in window</button>
         {!readOnly && <label className="inline-flex"><input type="file" className="sr-only peer" aria-label="Load from file" onChange={(e) => { load(e.target.files?.[0]); e.target.value = '' }} /><span className="border border-rule-2 rounded-[2px] px-2.5 py-[3px] leading-5 font-mono [font-stretch:80%] cursor-pointer hover:bg-raised peer-focus-visible:outline">Load from file…</span></label>}
-          {!readOnly && <span className="ml-auto whitespace-nowrap text-ink-2 font-mono text-[12px]">{mode === 'hex' ? `${hexBytes?.length ?? 0} bytes` : `${shown.length} characters`}</span>}
+          {!readOnly && <span className="ml-auto whitespace-nowrap text-ink-2 font-mono text-[12px]">{mode === 'hex' || bin ? `${hexBytes?.length ?? 0} bytes` : `${shown.length} characters`}</span>}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {!readOnly && <>
