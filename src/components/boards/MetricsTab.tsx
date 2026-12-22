@@ -9,6 +9,7 @@ import { isVarPanel, panelVals, tableRef } from '../../utils/boards'
 import { latest } from '../../utils/latest'
 import { show } from '../../utils/showing'
 import { Select } from '../shell/Select'
+import { PublishDialog } from '../admin/SharedDialog'
 import { ImportDialog } from '../tools/ImportDialog'
 import { Plot } from '../query/Chart'
 import { msg } from '../shell/ui'
@@ -20,11 +21,13 @@ const layoutKey = (board: string) => 'manydb-board:' + board
 const loadLayout = (board: string): Layout => { try { return { order: [], span: {}, h: {}, ...JSON.parse(localStorage.getItem(layoutKey(board)) ?? '{}') } } catch { return { order: [], span: {}, h: {} } } }
 const KINDS = ['number', 'table', 'bar', 'line', 'button', 'import', 'exporter', 'input', 'dropdown']
 const EXPORT_FORMATS = [{ value: 'csv', label: 'CSV' }, { value: 'json', label: 'JSON' }, { value: 'sql', label: 'SQL INSERTs' }, { value: 'excel', label: 'Excel' }]
+const SHARED = 'A shared board is read-only: duplicate it and change the copy'
 const ACTION_KINDS = new Set(['button', 'import', 'exporter', 'input', 'dropdown'])
 
 export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; info: SessionInfo; shown: boolean; others: Record<string, string>; notify: (m: string) => void }) {
   const list = useQuery({ queryKey: ['boards'], queryFn: () => api<BoardInfo[]>('GET', '/boards'), gcTime: 0 })
   const [name, setName] = useState('')
+  const [publish, setPublish] = useState(false)
   const [runSid, setRunSid] = useState(sid) // a board can run on another open connection
   const [vals, setVals] = useState<Record<string, string>>({})
   const [panels, setPanels] = useState<PanelOut[]>([])
@@ -103,7 +106,7 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
   const order = [...layout.order.filter((i) => i < panels.length), ...panels.map((_, i) => i).filter((i) => !layout.order.includes(i))]
   const move = (from: number, to: number) => { const o = order.filter((i) => i !== from); o.splice(Math.max(0, Math.min(o.length, to)), 0, from); setLayout({ ...layout, order: o }) }
   const dup = async () => {
-    const n = await ask('Name for the copy', `${name} copy`); if (!n) return
+    const n = await ask('Name for the copy', `${board?.shared ? name.slice(name.indexOf('/') + 1) : name} copy`); if (!n) return
     try { await api('POST', '/boards/duplicate', { Name: name, NewName: n }); await list.refetch(); setName(n.trim()); notify(`Copied to ${n.trim()}`) } catch (e) { notify(msg(e)) }
   }
   const save = (from: string, b: BoardInfo, nameTo = b.name) => api('PUT', `/boards/${encodeURIComponent(from)}`, { Name: nameTo, RefreshSecs: b.refreshSecs, Connection: b.connection ?? '', Vars: b.vars, Panels: b.panels }).then(async () => { await list.refetch(); setName(nameTo) })
@@ -163,10 +166,11 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
                 : <input className="w-28" aria-label={a.Title} value={vals[a.var] ?? ''} onChange={(e) => setVals({ ...vals, [a.var!]: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && run()} />}</label> : null)}
         <span className="flex-1 min-w-0" />
         <button onClick={() => setForm('new')}>New board…</button>
-        <button onClick={() => setForm('panel')} disabled={!board}>Add panel…</button>
-        <button onClick={rename} disabled={!board}>Rename…</button>
+        <button onClick={() => setForm('panel')} disabled={!board || board.shared} title={board?.shared ? SHARED : undefined}>Add panel…</button>
+        <button onClick={rename} disabled={!board || board.shared} title={board?.shared ? SHARED : undefined}>Rename…</button>
         <button onClick={dup} disabled={!board}>Duplicate</button>
-        <button className="btn-danger" onClick={del} disabled={!board}>Delete…</button>
+        <button onClick={() => setPublish(true)} disabled={!board || board.shared} title={board?.shared ? 'This board is in a shared folder already' : 'Put a copy into a shared folder'}>Publish…</button>
+        <button className="btn-danger" onClick={del} disabled={!board || board.shared} title={board?.shared ? SHARED : undefined}>Delete…</button>
         {layout.order.length + Object.keys(layout.span).length + Object.keys(layout.h).length > 0 && <button className="btn-ghost" onClick={() => setLayout({ order: [], span: {}, h: {} })} title="Forget the arrangement of the panels">Reset layout</button>}
         {board && board.refreshSecs > 0 && <span className="text-ink-2 text-[12px]">every {board.refreshSecs}s</span>}
       </div>
@@ -203,6 +207,7 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
         })}
       </div>
       {form && <BoardForm mode={form} board={form === 'panel' ? board : undefined} onClose={() => setForm('')} onSave={async (from, b, n) => { if (form === 'new' && list.data?.some((x) => x.name === n)) return notify(`A board named ${n} already exists`); try { await save(from, b, n); setForm(''); notify('Board saved') } catch (e) { notify(msg(e)) } }} />}
+      {publish && board && <PublishDialog what={{ title: `Publish board ${board.name}`, name: board.name, board: board.name }} notify={notify} onClose={() => setPublish(false)} />}
       {importInto && <ImportDialog sid={importInto.sid} table={importInto.obj} notify={notify} onClose={importDone} onDone={() => run()} />}
     </div>
   )

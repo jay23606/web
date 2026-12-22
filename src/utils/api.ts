@@ -247,7 +247,7 @@ export const clip = (s: string, n = 120) => (s.length > n ? s.slice(0, n - 1).re
 export type DbUser = { Name: string; Host: string; Attrs: string[] | null; Limits?: Record<string, number> | null; Grants: { Object: string; Privs: string[]; Columns?: string[] | null }[] | null }
 export type BoardVar = { Name: string; Label: string; Default: string; Options: string[] | null }
 export type BoardPanel = { Title: string; Kind: string; Query: string; Chart: string; Target?: string; RefreshOn?: string; Table?: string; var?: string; options?: string[] | null; format?: string; default?: string }
-export type BoardInfo = { name: string; refreshSecs: number; connection?: string; vars: BoardVar[]; panels: BoardPanel[]; error: string }
+export type BoardInfo = { name: string; refreshSecs: number; connection?: string; vars: BoardVar[]; panels: BoardPanel[]; error: string; shared?: boolean }
 export type PanelOut = { title: string; kind: string; number?: string; error?: string; result?: ResultData; labels: string[]; values: number[]; series?: { name: string; values: number[] }[] }
 export type ItemGroup = { name: string; items: string[] }
 export type PluginInfo = { name: string; contexts: string[]; output: string; error: string; key?: string; js?: boolean }
