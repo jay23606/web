@@ -497,8 +497,11 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (open === sid) return
     try { const r = await openSession(name); nav({ to: '/s/$sessionId', params: { sessionId: r.id } }) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
-  // cancelling on PostgreSQL / MySQL also opens the process list, to see what is still running on the server
-  const afterCancel = () => { if ((i.caps.Dialect === 'postgres' || i.caps.Dialect === 'mysql') && i.caps.ProcessList) setTool('procs') }
+  // cancelling on PostgreSQL / MySQL also opens the process list when the server still runs something
+  const afterCancel = async () => {
+    if ((i.caps.Dialect !== 'postgres' && i.caps.Dialect !== 'mysql') || !i.caps.ProcessList) return
+    try { if ((await api<{ processes: unknown[] | null }>('GET', `/sessions/${sid}/processes`)).processes?.length) setTool((t) => t || 'procs') } catch { /* nobody asked for the list */ }
+  }
   const cancelQueries = () => { const n = cancelInflight(); if (n) afterCancel(); return notify(n ? `Cancelled ${n} running quer${n === 1 ? 'y' : 'ies'}` : 'No queries are running') }
   const bindings = meta.data.keymap.bindings
   // the top bar's buttons: [web] toolbar names them in order (action names, plus history and saved_queries); unset = the built-in set
