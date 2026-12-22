@@ -141,7 +141,6 @@ export function AssistantTab({ sid, onRun, notify }: { sid: string; onRun: (sql:
         <label className="flex items-center gap-1.5 text-[12px] text-ink-2">Model
           <Select className="bg-raised border-transparent" aria-label="Model" value={model} onChange={setModel} options={[{ value: '', label: `Default${meta?.ai?.model ? ` (${meta.ai.model})` : ''}` }, ...(model && !models.includes(model) ? [model] : []), ...models]} /></label>
         <button className="btn-ghost" onClick={loadModels} title="Ask the provider which models it offers">List models</button>
-        <span className="text-ink-3 text-[12px]">ACP agents and the Copilot and Codex sign-ins are terminal-only.</span>
       </div>
       <div className="toolbar bg-canvas items-end">
         <textarea className="flex-1 min-w-0 h-16 bg-canvas resize-none" aria-label="Message" placeholder="Ask a question. Ctrl/Cmd+Enter sends." value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send() } }} />
