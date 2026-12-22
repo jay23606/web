@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, api, type Gate, type Plan } from '../../utils/api'
 import { openInWindow } from '../../utils/binary'
 import { askSecret, confirm, enterAnswers, isDanger, setPromptHost, typedOk, type PromptReq } from '../../utils/prompts'
-import { layersOpen } from './Layer'
+import { layersOpen, useReturnFocus } from './Layer'
 import { Icon } from './Icon'
 
 export { ask, askMatch, askSecret, confirm } from '../../utils/prompts'
@@ -30,9 +30,9 @@ const stack: object[] = [] // the open dialogs, the top-most last: Escape closes
 export function Dialog({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
   const close = useRef(onClose); close.current = onClose
+  useReturnFocus()
   // focus moves into the dialog (unless a field took it with autoFocus), Tab stays inside it, and closing returns focus to where it was
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null
     const el = box.current
     if (el && !el.contains(document.activeElement)) (el.querySelector<HTMLElement>(FOCUSABLE) ?? el).focus()
     const me = {}
@@ -45,7 +45,7 @@ export function Dialog({ title, children, onClose, wide }: { title: string; chil
       else if (e.key === 'Tab' && el && !el.contains(document.activeElement)) { e.preventDefault(); (el.querySelector<HTMLElement>(FOCUSABLE) ?? el).focus() }
     }
     window.addEventListener('keydown', key)
-    return () => { window.removeEventListener('keydown', key); stack.splice(stack.indexOf(me), 1); if (before?.isConnected) before.focus() }
+    return () => { window.removeEventListener('keydown', key); stack.splice(stack.indexOf(me), 1) }
   }, [])
   useEffect(() => { // the focused control went away or was disabled (Save while saving): keep the focus inside the dialog
     const el = box.current, a = document.activeElement

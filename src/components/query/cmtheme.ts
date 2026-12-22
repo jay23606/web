@@ -18,6 +18,7 @@ const colours = HighlightStyle.define([
 
 const chrome = EditorView.theme({
   '&': { color: 'var(--ink)', backgroundColor: 'var(--canvas)' },
+  '.cm-scroller': { fontFamily: 'inherit' }, // CodeMirror sets plain monospace here, inside the .cm-editor the stylesheet gives the data face
   '.cm-content': { caretColor: 'var(--ink)', padding: '6px 0' },
   '.cm-line': { padding: '0 8px' },
   '.cm-gutters': { backgroundColor: 'var(--canvas)', color: 'var(--ink-3)', borderRight: '1px solid var(--rule)' },
