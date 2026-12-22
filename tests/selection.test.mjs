@@ -25,6 +25,11 @@ test('a sub-rectangle keeps only its columns; INSERT and HTML work too', () => {
   assert.match(cellsAs('HTML', r, cols, cell, csv, 'postgres'), /<td>c\|d<\/td>/)
 })
 
+test('INSERT for BigQuery escapes with a backslash, on one line', () => {
+  const one = { r0: 0, r1: 0, c0: 0, c1: 0 }
+  assert.equal(cellsAs('INSERT Statement', one, [{ name: 'a', type: 'STRING' }], () => "it's\n\\", csv, 'bigquery', 't'), "INSERT INTO `t` (`a`) VALUES ('it\\'s\\n\\\\');")
+})
+
 test('JSON keeps the column order, even for integer-like names', () => {
   const yc = [{ name: 'name', type: 'text' }, { name: '2024', type: 'int' }]
   const out = cellsAs('JSON', { r0: 0, r1: 0, c0: 0, c1: 1 }, yc, (_, c) => ['a', '7'][c], csv, 'postgres')
