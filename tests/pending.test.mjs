@@ -1,7 +1,7 @@
 // Run: node --test tests/pending.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyPend, pendCount, setEdit, editedMap, toggleDelete, dupVals, planBody, selectedRows, takeStep } from '../src/utils/pending.ts'
+import { emptyPend, pendCount, setEdit, editedMap, leftOver, onNewRows, toggleDelete, dupVals, planBody, selectedRows, takeStep } from '../src/utils/pending.ts'
 
 const cols = [{ name: 'id', pk: true }, { name: 'name' }]
 const cells = [['1', 'a'], ['2', null]]
@@ -59,4 +59,24 @@ test('#15: redo brings an undone change back, per result tab', () => {
   assert.equal(takeStep(undone, hist, 'A', a), b)
   assert.equal(takeStep(undone, hist, 'A', b), c)
   assert.equal(takeStep(hist, undone, 'A', c), b)
+})
+
+test('#28: what is changed while a commit is on its way stays pending', () => {
+  let sent = toggleDelete(setEdit(setEdit(emptyPend(), 'r0', 'name', 'x'), 'r1', 'name', 'y'), 'r2')
+  sent = { ...sent, inserts: [{ id: 1, vals: { name: 'n' } }, { id: 2, vals: {} }] }
+  assert.deepEqual(leftOver(sent, sent), { p: emptyPend(), late: 0 })
+  let now = setEdit(setEdit(sent, 'r0', 'name', 'again'), 'r3', 'name', 'z') // the same cell once more, and another row
+  now = setEdit(toggleDelete(now, 'r1'), 'n2', 'name', 'late') // a row to delete, and a new row that is already sent
+  now = { ...now, inserts: [...now.inserts, { id: 3, vals: { name: 'new' } }] }
+  const { p, late } = leftOver(sent, now)
+  assert.deepEqual(p.edits, { r0: { name: 'again' }, r3: { name: 'z' } })
+  assert.deepEqual([...p.deletes], ['r1'])
+  assert.deepEqual(p.inserts.map((n) => n.id), [3])
+  assert.equal(late, 1)
+})
+test('#28: pending changes follow their rows into the reloaded result', () => {
+  let p = toggleDelete(setEdit(emptyPend(), 'r1', 'name', 'x'), 'r0')
+  assert.deepEqual(onNewRows(p, cols, cells, [['2', null], ['1', 'a']]), { p: { edits: { r0: { name: 'x' } }, deletes: new Set(['r1']), inserts: [] }, lost: 0 })
+  assert.deepEqual(onNewRows(p, cols, cells, [['1', 'a']]), { p: { edits: {}, deletes: new Set(['r0']), inserts: [] }, lost: 1 })
+  assert.equal(onNewRows(p, [{ name: 'id' }, { name: 'name' }], cells, cells).lost, 2) // no key: nothing says which row is which
 })

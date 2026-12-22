@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { show, showing, type Place } from '../utils/showing'
 import { api, ApiError, cancelInflight, clip, download, inflightCount, openWindow, signOut, postQuery, qs, recentKey, sameRef, saveBlob, switchSchema, type Connection, type FilterSet, type Meta, type ObjRef, type Plan, type SessionInfo } from '../utils/api'
 import { DataTab } from '../components/grid/DataTab'
 import { Dialog, PlanDialog, ask, askMatch, confirm, openSession } from '../components/shell/Dialogs'
@@ -83,6 +84,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const dbs = useQuery({ queryKey: ['dbs', sid, info.data?.database], queryFn: () => api<{ databases: string[] }>('GET', `/sessions/${sid}/databases`), enabled: !!info.data, gcTime: 0 })
 
   const [tabs, setTabs] = useState<Tab[]>([])
+  const tabsNow = useRef(tabs); tabsNow.current = tabs
   const [actives, setActives] = useState<[number, number]>([0, 0]) // the shown tab of each pane
   const [split, setSplit] = useState(false)
   const [focus, setFocus] = useState(0)
@@ -115,6 +117,18 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const schedAlerts = useQuery({ queryKey: ['schedulealerts'], queryFn: () => api<ScheduleList>('GET', '/schedules?alerts=1'), refetchInterval: (q) => (q.state.data?.configured ? 30000 : false), gcTime: 0 })
   const [fake, setFake] = useState<ObjRef | null>(null)
   const [pluginCtx, setPluginCtx] = useState<PluginCtx>({ context: '', selection: '', cell: '' })
+  // This page shows one database; the session may move to another one: a second browser tab switched it, or a statement here ran USE.
+  // Table tabs belong to the database they were opened on, so they are closed, but only after a question: until then every request
+  // still names the old database and the server refuses it.
+  if (info.data && !showing(sid)) show(sid, info.data)
+  useEffect(() => { if (info.data && !showing(sid)) show(sid, info.data); return () => show(sid, null) }, [sid]) // eslint-disable-line react-hooks/exhaustive-deps
+  const moving = useRef(false), moved = useRef<(p: Place) => void>(() => {})
+  useEffect(() => { if (info.data) moved.current(info.data) }, [info.data?.database, info.data?.schema]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const h = (e: Event) => { const d = (e as CustomEvent).detail; if (d.sid === sid) moved.current(d.place) }
+    window.addEventListener('manydb:moved', h)
+    return () => window.removeEventListener('manydb:moved', h)
+  }, [sid])
   const setAskDb = (from: string | null) => { try { from ? sessionStorage.setItem(ASK_DB, from) : sessionStorage.removeItem(ASK_DB) } catch { /* private mode */ } }
   const nDbs = dbs.data?.databases.length
   const conflictsShown = useRef(false)
@@ -486,9 +500,28 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     window.dispatchEvent(ev)
     if (!ev.defaultPrevented) newQuery(text)
   }
+  moved.current = async (p) => {
+    const was = showing(sid)
+    if (!was || moving.current || (p.database === was.database && p.schema === was.schema)) return
+    const stale = p.database === was.database ? [] : tabs.filter((t) => t.kind === 'table' || t.kind === 'diagram')
+    if (stale.length) {
+      moving.current = true
+      const lost = stale.some((t) => dirty.current[t.id]) ? ' Changes that were not sent in them are lost.' : ''
+      const go = await confirm(`This workspace is now on ${p.database}`, `It was on ${was.database} when this page opened its tables. Continuing closes the tabs of those tables.${lost}`, `Continue on ${p.database}`, 'Not yet')
+      moving.current = false
+      if (!go) return
+      const gone = new Set(stale.map((t) => t.id)), rest = tabsNow.current.filter((t) => !gone.has(t.id))
+      setTabs(rest); setActives((a) => a.map((id, pane) => (gone.has(id) ? rest.filter((t) => t.pane === pane).at(-1)?.id ?? 0 : id)) as [number, number])
+      if (!rest.some((t) => t.pane === 1)) { setSplit(false); setFocus(0) }
+      trail.current = { list: [], i: -1 }
+    }
+    show(sid, p)
+    notify(p.database === was.database ? `This workspace is now on the schema ${p.schema}` : `This workspace is now on ${p.database}`)
+    qc.invalidateQueries()
+  }
   const switchDb = async (name: string) => {
     if (tabs.length && !(await okToDrop(tabs) && await confirm('Switching closes all open tabs. Continue?', undefined, 'Switch'))) return
-    try { await api('POST', `/sessions/${sid}/database`, { Name: name }); setTabs([]); setActives([0, 0]); setSplit(false); setFocus(0); trail.current = { list: [], i: -1 }; qc.invalidateQueries() } catch (e) { notify(String(e)) }
+    try { const at = await api<SessionInfo>('POST', `/sessions/${sid}/database`, { Name: name }); show(sid, at); setTabs([]); setActives([0, 0]); setSplit(false); setFocus(0); trail.current = { list: [], i: -1 }; qc.invalidateQueries() } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
   const disconnect = async () => {
     if (!(await okToDrop(tabs))) return // unsent changes are asked about first, as they are when a tab closes
@@ -502,8 +535,11 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (open === sid) return
     try { const r = await openSession(name); nav({ to: '/s/$sessionId', params: { sessionId: r.id } }) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
-  // cancelling on PostgreSQL / MySQL also opens the process list, to see what is still running on the server
-  const afterCancel = () => { if ((i.caps.Dialect === 'postgres' || i.caps.Dialect === 'mysql') && i.caps.ProcessList) setTool('procs') }
+  // cancelling on PostgreSQL / MySQL also opens the process list when the server still runs something
+  const afterCancel = async () => {
+    if ((i.caps.Dialect !== 'postgres' && i.caps.Dialect !== 'mysql') || !i.caps.ProcessList) return
+    try { if ((await api<{ processes: unknown[] | null }>('GET', `/sessions/${sid}/processes`)).processes?.length) setTool((t) => t || 'procs') } catch { /* nobody asked for the list */ }
+  }
   const cancelQueries = () => { const n = cancelInflight(); if (n) afterCancel(); return notify(n ? `Cancelled ${n} running quer${n === 1 ? 'y' : 'ies'}` : 'No queries are running') }
   const bindings = meta.data.keymap.bindings
   // the top bar's buttons: [web] toolbar names them in order (action names, plus history and saved_queries); unset = the built-in set
@@ -771,7 +807,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {tool === 'procs' && <ProcessDialog sid={sid} info={i} notify={notify} onClose={() => setTool('')} />}
       {help && <Help km={km!} onClose={() => setHelp(false)} />}
       {toast && (
-        <div className="fixed bottom-[18px] left-1/2 -translate-x-1/2 flex items-center gap-2.5 bg-[var(--notification-bg,var(--ink))] text-canvas py-1.5 pr-2 pl-4 rounded-[2px] z-[60] font-mono font-medium max-w-[min(720px,90vw)] shadow-pop motion-safe:animate-rise" role="status">
+        // above the status bar and a tab's footer, so its row count, paging and Load more stay in reach
+        <div className="fixed bottom-[68px] max-[760px]:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2.5 bg-[var(--notification-bg,var(--ink))] text-canvas py-1.5 pr-2 pl-4 rounded-[2px] z-[60] font-mono font-medium max-w-[min(720px,90vw)] shadow-pop motion-safe:animate-rise" role="status">
           <span className="flex-1 min-w-0 truncate">{clip(toast.split('\n')[0], 140)}</span>
           {(toast.length > 140 || toast.includes('\n')) && <button className={TOAST_GHOST} onClick={() => setDetails(toast)}>Details</button>}
           <button className={TOAST_GHOST} onClick={() => setToast('')} aria-label="Dismiss"><Icon n="x" /></button>
@@ -799,7 +836,7 @@ function ApprovalDialog({ approval, answer }: { approval: { token: string; conne
 const PROGRESS = "relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-accent/20 after:absolute after:inset-0 after:w-2/5 after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60"
 const EMPTY = 'px-8 py-14 max-w-[46ch] text-ink-2 text-[15px] leading-normal'
 const START_H1 = "m-0 text-[36px] leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-[32px] after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none"
-const BADGE_GHOST = 'btn-ghost text-inherit! opacity-75 hover:opacity-100 hover:border-transparent!'
+const BADGE_GHOST = 'btn-ghost text-inherit! hover:border-transparent!'
 const SWITCHER = `${MENU} w-max min-w-[240px] max-w-[min(480px,calc(100vw-24px))] m-0`
 // the top bar's buttons that stay on narrower windows (the rest move into the ⋯ menu below 980px; everything does below 760px)
 const KEEP = new Set(['new_query_tab', 'open_anything', 'help'])
