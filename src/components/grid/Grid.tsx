@@ -49,7 +49,8 @@ const AUTO_MIN = 64, AUTO_MAX = 360, SAMPLE = 200
 // numeric columns sit flush right, like a ledger; the type names are the drivers' own
 const NUMERIC = /^(small|big|tiny|medium|u)?int|^int\d|numeric|decimal|float|double|real|money|serial|^number|^dec\b|^fixed|^uint/i
 const idOf = (c: ResultCol) => c.id ?? c.name
-export const isNumeric = (type: string) => NUMERIC.test(type)
+const ES_NUMERIC = /^((unsigned_)?long|short|byte|(half|scaled)_float)$/ // Elasticsearch's own; in lower case only, for Oracle's LONG is text
+export const isNumeric = (type: string) => NUMERIC.test(type) || ES_NUMERIC.test(type)
 
 // one character of the data face, measured once (Martian Mono at 80% width is narrower than a generic monospace guess)
 let charW = 0
