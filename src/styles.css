@@ -129,7 +129,12 @@
    outranks btn-ghost's 6px side padding (:is counts the class), or the icon sits 2px right of the box's centre. */
 @utility btn-icon { display: inline-grid; place-items: center; width: 28px; padding-inline: 0; font-size: 15px; line-height: 20px; & > svg { margin-block: 3px; } &:is(.btn-ghost) { width: 24px; padding-inline: 0; } }
 /* a row of controls with a hairline under it */
-@utility toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--rule); font-family: var(--font-mono); font-stretch: 80%; }
+@utility toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--rule); font-family: var(--font-mono); font-stretch: 80%; &:has(> .tool-group) { column-gap: 16px; @media (width < 760px) { column-gap: 6px; } } }
+
+/* the related controls of a toolbar: they stay together when the row wraps, and the space between two groups is wider
+   than the space inside one. A toolbar with groups holds nothing else but groups and a spacer. At phone width the
+   groups dissolve, or each would take lines of its own and leave no room for the rows. */
+@utility tool-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; @media (width < 760px) { display: contents; } }
 
 /* theme surfaces. The grid keys apply only when the theme sets them (theme.ts adds the attribute).
    shortcut: the selected-cell tint is found by its class text, because Grid.tsx builds it with a Tailwind arbitrary value; a data attribute on the cell is the upgrade. */
