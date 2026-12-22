@@ -156,6 +156,20 @@ test.describe('SQL editor', () => {
     expect(await page.locator('.cm-content').last().evaluate((e) => getComputedStyle(e).fontFamily)).toContain('Martian Mono')
   })
 
+  // the server rolls back a transaction that is idle for ten minutes: the answers are made up here, the server's own are tested in the engine
+  test('a transaction the server rolled back is no longer shown as open', async ({ page }) => {
+    await connect(page, 'shop')
+    await page.route('**/exec', (r) => r.fulfill({ json: { results: [], pinned: true, inTx: true, autoPinned: true } }))
+    await runSQL(page, 'begin')
+    const chip = page.getByText('transaction open', { exact: true })
+    await expect(chip).toBeVisible()
+    await page.unroute('**/exec')
+    await page.route('**/exec', (r) => r.fulfill({ status: 400, json: { error: 'the transaction of this tab was rolled back after 10 idle minutes', transactionLost: true, pinned: false, inTx: false } }))
+    await page.getByRole('toolbar', { name: 'Query toolbar' }).last().getByRole('button', { name: 'Run all' }).click()
+    await expect(page.getByText('was rolled back after 10 idle minutes')).toBeVisible()
+    await expect(chip).toHaveCount(0)
+  })
+
   test('several statements give one result tab each, and an error stays with its statement', async ({ page }) => {
     await connect(page, 'shop')
     await runSQL(page, 'select 1 as one; select nope from customers; select 3 as three')
