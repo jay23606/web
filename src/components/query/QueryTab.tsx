@@ -1,5 +1,5 @@
 import { JsonView } from '../grid/JsonView'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import CodeMirror from '@uiw/react-codemirror'
 import { MySQL, PostgreSQL, StandardSQL } from '@codemirror/lang-sql'
@@ -66,7 +66,10 @@ const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator
 // note is not what tells two results apart)
 const tabText = (stmt: string) => { const code = stmt.replace(/^(?:\s*(?:--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/))+/, '').trim(); return (code || stmt).replace(/\s+/g, ' ') }
 
-export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tabKey, saved: savedTo, onText, onCancel, onDirty, onTx, onClose, onSaved, onSql }: { sid: string; info: SessionInfo; meta: Meta; initial: string; tabKey: string; notify: (m: string) => void; shown?: boolean; autorun?: boolean; saved?: SavedRef; onText?: (t: string) => void; onCancel?: () => void; onDirty?: (dirty: boolean) => void; onTx?: (open: boolean) => void; onClose?: () => void; onSaved?: (q?: SavedRef) => void; onSql?: (text: string) => void }) {
+// built is the query builder's: its statement runs here in place of the editor's, and its controls stand where the editor does
+export type Built = { sql: string; write: () => Promise<string>; above: ReactNode; tools: ReactNode }
+
+export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, shown, autorun, tabKey, saved: savedTo, onText, onCancel, onDirty, onTx, onClose, onSaved, onSql }: { built?: Built; onBuild?: () => void; sid: string; info: SessionInfo; meta: Meta; initial: string; tabKey: string; notify: (m: string) => void; shown?: boolean; autorun?: boolean; saved?: SavedRef; onText?: (t: string) => void; onCancel?: () => void; onDirty?: (dirty: boolean) => void; onTx?: (open: boolean) => void; onClose?: () => void; onSaved?: (q?: SavedRef) => void; onSql?: (text: string) => void }) {
   const [vimOn, setVimOn] = useState(() => flag('manydb-vim'))
   const [invis, setInvis] = useState(() => flag('manydb-invisibles'))
   const ed = meta.config.editor
@@ -245,6 +248,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
   useEffect(() => { if (autorun) setTimeout(() => runRef.current(true)) }, []) // the assistant's Run: through the normal path, so safe mode applies
 
   const run = (all: boolean) => {
+    if (built) return void built.write().then((t) => send({ text: t, vars: {} }), (e) => notify(e instanceof Error ? e.message : String(e))) // its values are final: a :name in one is not a parameter
     const v = view.current; if (!v) return
     const doc = v.state.doc.toString(), sel = v.state.selection.main
     if (!sel.empty) return send({ text: v.state.sliceDoc(sel.from, sel.to) })
@@ -253,6 +257,7 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
     send({ text: doc, current: true, offset: new TextEncoder().encode(doc.slice(0, sel.head)).length })
   }
   const runRef = useRef(run); runRef.current = run
+  useEffect(() => { if (built) setTextState(built.sql) }, [built?.sql]) // what Save query saves
   const limitBox = useRef<SelectHandle>(null)
   // Fold by statement: statement offsets come from the server's db.Split so indexes match the terminal's. The hidden part starts at the end of the statement's first line.
   // The server keeps the folded indexes ([]int, /api/state/folds); the client also keeps the FNV-1a hash of each folded statement's trimmed text (folds.ts),
@@ -775,13 +780,14 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
       <div className="toolbar bg-canvas" role="toolbar" aria-label="Query toolbar">
         {/* [editor] run_default decides what the primary button runs */}
         <div className="tool-group">
+        {built ? <button className="btn-primary" disabled={running || !built.sql} onClick={() => run(true)} title="Run the query (Ctrl/Cmd+Enter)">Run</button> : <>
         <button className="btn-primary" disabled={running} onClick={() => run(ed.RunDefault === 'all')} title={ed.RunDefault === 'all' ? 'Run all (Ctrl/Cmd+Shift+Enter)' : 'Run the current statement (Ctrl/Cmd+Enter)'}>Run{ed.RunDefault === 'all' ? ' all' : ''}</button>
-        <button disabled={running} onClick={() => run(ed.RunDefault !== 'all')} title={ed.RunDefault === 'all' ? 'Run the current statement (Ctrl/Cmd+Enter)' : 'Run all (Ctrl/Cmd+Shift+Enter)'}>{ed.RunDefault === 'all' ? 'Run current' : 'Run all'}</button>
+        <button disabled={running} onClick={() => run(ed.RunDefault !== 'all')} title={ed.RunDefault === 'all' ? 'Run the current statement (Ctrl/Cmd+Enter)' : 'Run all (Ctrl/Cmd+Shift+Enter)'}>{ed.RunDefault === 'all' ? 'Run current' : 'Run all'}</button></>}
         <button disabled={!running} onClick={cancel}>Cancel</button>
         </div>
         <div className="tool-group">
         {info.caps.Editor === 'mongo' && <Select className="bg-raised border-transparent" title="What the editor holds" aria-label="Mongo syntax" value={syntax} onChange={setSyntax} options={[{ value: 'shell', label: 'Shell JavaScript' }, { value: 'command', label: 'Command document' }]} />}
-        {info.caps.Editor === 'sql' && <button onClick={explainNow} title="Explain the statement at the cursor (or the selection) as a tree">Explain</button>}
+        {info.caps.Editor === 'sql' && !built && <button onClick={explainNow} title="Explain the statement at the cursor (or the selection) as a tree">Explain</button>}
         {info.pinnable && <button className={pinned ? 'btn-on' : ''} aria-pressed={pinned} onClick={togglePin} title="Keep one connection for this tab, so BEGIN, SET and temp tables carry over">{pinned ? 'Pinned' : 'Pin'}</button>}
         {inTx && <span className="chip self-center" role="status" title="BEGIN without COMMIT or ROLLBACK yet: closing or unpinning the tab rolls it back">transaction open</span>}
         <Select ref={limitBox} className="bg-raised border-transparent" title="row limit" aria-label="Row limit" value={String(limit)} onChange={(v) => setLimit(Number(v))}
@@ -790,26 +796,27 @@ export function QueryTab({ sid, info, meta, initial, notify, shown, autorun, tab
             : [{ value: '0', label: 'No limit' }, '100', '1000', '10000']} />
         </div>
         <span className="flex-1 min-w-0" />
-        <div className="tool-group">
+        {built ? built.tools : <div className="tool-group">
+        {info.caps.QueryBuilder && <button onClick={onBuild} title="Pick tables, columns and filters without writing SQL">Query builder</button>}
         <button onClick={() => reformat('beautify')} title="Beautify SQL (the selection, else the statement at the cursor)">Beautify</button>
         <button onClick={() => reformat('uglify')} title="Uglify SQL (the selection, else the statement at the cursor)">Uglify</button>
         {blockOn && <span className="px-2 border border-rule-2 rounded-[2px] text-[11.5px] text-ink-2" title="Block selection: the arrows grow the rectangle, Esc leaves">block</span>}
         <button onClick={toggleSecond} className={second !== null ? 'btn-on' : ''} aria-pressed={second !== null} title="Stack a second editor under this one">Split down</button>
         <button onClick={save} disabled={!text.trim()}>Save query</button>
-        </div>
+        </div>}
       </div>
-      <div className={`relative border-b border-rule ${second === null && pane === 0 ? '' : ''}`} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
+      {built ? <div className={showRes && (results.length > 0 || running || error) ? 'h-1/2 flex-none border-b border-rule' : 'flex-1 min-h-0'}>{built.above}</div> : <div className={`relative border-b border-rule ${second === null && pane === 0 ? '' : ''}`} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
         <CodeMirror value={text} height={second === null ? `${edH}px` : `${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={(t) => { setText(t); syncFolds() }} onCreateEditor={(v) => { views.current[0] = v; view.current = v; restoreFolds(v) }} basicSetup={setup} />
         {second === null && <div role="separator" aria-orientation="horizontal" aria-label="Resize the editor" aria-valuenow={edH} aria-valuemin={80} aria-valuemax={900} tabIndex={0} title="Drag to resize the editor (or focus it and use the up and down arrows)"
           onKeyDown={(e) => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); e.stopPropagation(); const h = Math.max(80, Math.min(900, edH + (e.key === 'ArrowDown' ? 20 : -20))); setEdH(h); try { localStorage.setItem('manydb-editor-h', String(h)) } catch { /* private mode */ } }}
           className="absolute left-0 right-0 -bottom-[3px] h-[6px] z-[3] cursor-row-resize hover:bg-accent/40 active:bg-accent/60" onMouseDown={dragH} onDoubleClick={() => { setEdH(220); try { localStorage.removeItem('manydb-editor-h') } catch { /* private mode */ } }} />}
-      </div>
+      </div>}
       {second !== null && (
         <div className="border-b border-rule" data-ctx="editor" onFocusCapture={() => { if (views.current[1]) { view.current = views.current[1]; setPane(1) } }}>
           <CodeMirror value={second} height={`${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={setSecond} onCreateEditor={(v) => { views.current[1] = v }} basicSetup={setup} />
         </div>
       )}
-      {showRes && <>
+      {showRes && (!built || results.length > 0 || running || error) && <>
       {/* the result tabs scroll on their own; the actions beside them never leave the row */}
       <div className="@container border-b border-rule bg-canvas text-[12px] font-mono">
       <div className="flex min-h-8 @max-[640px]:flex-col">

@@ -135,7 +135,7 @@ test.describe('browsing', () => {
     await expect(page.getByText('ann@x.io')).toHaveCount(0)
     await runSQL(page, 'select email as e, email from customers where id = 1')
     const res = page.getByRole('grid', { name: 'Query result' })
-    await expect(res.getByRole('gridcell', { name: '••••••' })).toHaveCount(1) // the column named email; an alias is not a mask target
+    await expect(res.getByRole('gridcell', { name: '••••••' })).toHaveCount(2) // under an alias as well
     await expect(res.getByRole('gridcell')).toHaveCount(2)
   })
 })
@@ -267,6 +267,84 @@ test('two result columns of one name: opening a cell and sorting use the column 
   await expect(cell(0, 0)).toHaveText('3')
   await cell(0, 1).dblclick()
   await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Value of id' })).toHaveValue('1')
+})
+
+test.describe('query builder', () => {
+  test('a table and the one its key points at become a grouped query that runs and opens in the editor, by keyboard', async ({ page }) => {
+    await connect(page, 'shop')
+    await item(page, 'orders').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Build a query…' }).click()
+    const sql = page.getByRole('region', { name: 'SQL', exact: true })
+    await expect(sql).toContainText('FROM "orders"')
+
+    await page.getByRole('button', { name: 'Add a table' }).focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.insertText('customers')
+    await expect(page.getByRole('option', { name: 'customers' })).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(sql).toContainText('INNER JOIN "customers" ON "customers"."id" = "orders"."customer_id"')
+    await expect(page.getByRole('button', { name: 'Join customers on' })).toHaveText('id = orders.customer_id')
+
+    await page.getByRole('group', { name: 'Columns of customers' }).getByLabel('name').focus()
+    await page.keyboard.press('Space')
+    await page.getByRole('button', { name: 'Add a function' }).click()
+    await expect(sql).toContainText('GROUP BY "customers"."name"')
+    await page.getByRole('button', { name: 'Add a filter' }).click()
+    await expect(page.getByRole('button', { name: 'Filter: function' })).toBeFocused()
+    await page.getByRole('button', { name: 'Filter: column' }).click()
+    await page.getByRole('menuitemradio', { name: 'orders.total' }).click()
+    await page.getByRole('button', { name: 'Operator' }).click()
+    await page.getByRole('menuitemradio', { name: '>', exact: true }).click()
+    await page.getByLabel('Filter value').fill('6')
+    await expect(sql).toContainText('WHERE "orders"."total" > 6')
+
+    await page.getByRole('toolbar', { name: 'Query toolbar' }).last().getByRole('button', { name: 'Run', exact: true }).click()
+    const res = page.getByRole('grid', { name: 'Query result' })
+    await expect(res.getByRole('gridcell', { name: 'Ann' })).toBeVisible()
+    await expect(res.getByRole('row')).toHaveCount(1)
+    await expect(res.getByRole('gridcell', { name: '2', exact: true })).toBeVisible() // Ann's two orders above 6
+
+    // Save query works from the builder too, and the tab stays tied to what it saved
+    const bar = page.getByRole('toolbar', { name: 'Query toolbar' }).last()
+    await bar.getByRole('button', { name: 'Save query', exact: true }).click()
+    const made = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/queries'))
+    await page.getByRole('dialog').getByRole('textbox').fill('built')
+    await page.keyboard.press('Enter')
+    expect((await made).postDataJSON().SQL).toContain('"orders"."total" > 6')
+    await expect(page.getByText('Saved to Queries')).toBeVisible()
+    const put = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/queries/built.sql'))
+    await page.getByLabel('Filter value').fill('7')
+    expect((await put).postDataJSON().SQL).toContain('"orders"."total" > 7')
+    await page.getByLabel('Filter value').fill('6')
+
+    await page.getByRole('button', { name: 'Open in editor' }).click()
+    await expect(page.locator('.cm-content:visible').last()).toContainText('GROUP BY "customers"."name"')
+
+    await page.reload()
+    await page.getByRole('tab', { name: /Query builder/ }).click()
+    await expect(page.getByLabel('Filter value')).toHaveValue('6')
+  })
+
+  test('a table without a key warns about the cross join, and masks follow the alias', async ({ page }) => {
+    await connect(page, 'masked')
+    await anything(page, 'Query builder')
+    const sql = page.getByRole('region', { name: 'SQL', exact: true })
+    for (const name of ['customers', 'big_orders']) {
+      await page.getByRole('button', { name: 'Add a table' }).click()
+      await page.keyboard.insertText(name)
+      await page.getByRole('option', { name }).first().click()
+      await expect(page.getByRole('group', { name: `Table ${name}` })).toBeVisible()
+    }
+    await expect(sql).toContainText('a cross join')
+    await page.getByRole('button', { name: 'Remove big_orders from the query' }).click()
+    await expect(sql).not.toContainText('a cross join')
+    await page.getByRole('group', { name: 'Columns of customers' }).getByLabel('email').check()
+    await page.getByLabel('Column 1: alias').fill('contact')
+    await expect(sql).toContainText('AS "contact"')
+    await page.getByRole('toolbar', { name: 'Query toolbar' }).last().getByRole('button', { name: 'Run', exact: true }).click()
+    await expect(page.getByRole('grid', { name: 'Query result' }).getByRole('gridcell', { name: '••••••' })).toHaveCount(3)
+    await expect(page.getByText('ann@x.io')).toHaveCount(0)
+  })
 })
 
 test.describe('editing', () => {
