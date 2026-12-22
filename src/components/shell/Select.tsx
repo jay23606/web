@@ -11,6 +11,7 @@ export type SelectHandle = { open: () => void }
 
 const LIST = `${MENU} w-max min-w-[160px] max-w-[min(480px,calc(100vw-24px))] m-0`
 const ITEM = 'menu-item'
+const TAIL = 12 // the end of a long label that is never cut: long column names often differ only there
 const LONG = 20 // more options than this get the filter box
 
 type Props = {
@@ -69,8 +70,10 @@ export function Select({ value, options, onChange, className = '', id, title, di
   }
   return (
     <>
-      <button ref={setBtn} id={id} type="button" className={`inline-flex items-center gap-1.5 px-2 ${className}`} onClick={() => (at ? close() : open())} aria-haspopup="menu" aria-expanded={!!at} disabled={disabled} aria-label={a['aria-label']} title={title}>
-        <span className="flex-1 min-w-0 truncate text-left">{cur?.label ?? (value || <span className="text-ink-2">{placeholder}</span>)}</span><Icon n="caret" size={12} className="opacity-70" />
+      <button ref={setBtn} id={id} type="button" className={`inline-flex items-center gap-1.5 px-2 ${className}`} onClick={() => (at ? close() : open())} aria-haspopup="menu" aria-expanded={!!at} disabled={disabled} aria-label={a['aria-label']} title={title ?? (cur && cur.label.length > TAIL * 2 ? cur.label : undefined)}>
+        {cur && cur.label.length > TAIL * 2
+          ? <span className="flex-1 min-w-0 flex whitespace-pre text-left overflow-hidden"><span className="truncate">{cur.label.slice(0, -TAIL)}</span><span className="flex-none">{cur.label.slice(-TAIL)}</span></span>
+          : <span className="flex-1 min-w-0 truncate text-left">{cur?.label ?? (value || <span className="text-ink-2">{placeholder}</span>)}</span>}<Icon n="caret" size={12} className="opacity-70" />
       </button>
       {at && (
         <Layer onClose={close}>
@@ -80,7 +83,7 @@ export function Select({ value, options, onChange, className = '', id, title, di
             {!long && !opts.length && <div className="px-2 py-1 text-ink-3">No options</div>}
             {shown.map((o, i) => (
               <button key={o.value} type="button" role="menuitemradio" aria-checked={o.value === value} autoFocus={!long && (o.value === value || (!cur && i === 0))} ref={long && !t && o.value === value ? (el) => el?.scrollIntoView({ block: 'center' }) : undefined} className={`${ITEM} ${o.value === value ? 'btn-on' : ''}`} onClick={() => pick(o.value)}>
-                <span className={`w-3 flex-none text-[10px] ${o.value === value ? 'text-accent-ink' : 'opacity-0'}`} aria-hidden>●</span><span className="flex-1 min-w-0 truncate">{o.label}</span>
+                <span className={`w-3 flex-none text-[10px] ${o.value === value ? 'text-accent-ink' : 'opacity-0'}`} aria-hidden>●</span><span className="flex-1 min-w-0 whitespace-normal [overflow-wrap:anywhere]">{o.label}</span>
               </button>
             ))}
           </div>

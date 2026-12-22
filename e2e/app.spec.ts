@@ -320,7 +320,9 @@ test.describe('query builder', () => {
     await expect(res.getByRole('gridcell', { name: '2', exact: true })).toBeVisible() // Ann's two orders above 6
 
     // saving works from the builder too (by its shortcut, there is no button), and the tab stays tied to what it saved
-    await page.evaluate(() => { window.dispatchEvent(new CustomEvent('manydb:action', { cancelable: true, detail: { action: 'add_to_queries' } })) })
+    await page.getByLabel('Filter value').focus()
+    await page.keyboard.press('Control+d')
+    await page.keyboard.press('a')
     const made = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/queries'))
     await page.getByRole('dialog').getByRole('textbox').fill('built')
     await page.keyboard.press('Enter')
@@ -342,6 +344,7 @@ test.describe('query builder', () => {
   test('a table without a key warns about the cross join, and masks follow the alias', async ({ page }) => {
     await connect(page, 'masked')
     await anything(page, 'Query builder')
+    await expect(page.getByRole('button', { name: 'Add a table' })).toBeFocused()
     const sql = page.getByRole('region', { name: 'SQL', exact: true })
     for (const name of ['customers', 'big_orders']) {
       await page.getByRole('button', { name: 'Add a table' }).click()
@@ -354,10 +357,15 @@ test.describe('query builder', () => {
     await expect(sql).not.toContainText('a cross join')
     await page.getByRole('group', { name: 'Columns of customers' }).getByLabel('email').check()
     await page.getByLabel('Column 1: alias').fill('contact')
-    await expect(sql).toContainText('AS "contact"')
-    await page.getByRole('toolbar', { name: 'Query toolbar' }).last().getByRole('button', { name: 'Run', exact: true }).click()
+    await page.keyboard.press('ControlOrMeta+Enter') // from the field, before its text has reached the shown SQL
     await expect(page.getByRole('grid', { name: 'Query result' }).getByRole('gridcell', { name: '••••••' })).toHaveCount(3)
+    await expect(page.getByRole('grid', { name: 'Query result' })).toContainText('contact')
     await expect(page.getByText('ann@x.io')).toHaveCount(0)
+    // the shortcut of the editor runs it as well
+    await page.getByLabel('Column 1: alias').fill('mail')
+    await page.keyboard.press('Control+d')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('grid', { name: 'Query result' })).toContainText('mail')
   })
 })
 
