@@ -38,7 +38,7 @@ import { OBJECTS, objectsChanged } from '../../utils/objects'
 import { showing, whereIs, type Place } from '../../utils/showing'
 import { completionKeys, completionSource, openCompletion, preselect, type Env } from './Completion'
 import { cmTheme } from './cmtheme'
-import { compareValues, normItem, stmtAt } from '../../utils/results'
+import { compareValues, normItem, pinIdOf, stmtAt } from '../../utils/results'
 import { visible } from '../../utils/visible'
 
 // parameter values are remembered per session, so running a statement again pre-fills the dialog
@@ -145,7 +145,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   useEffect(() => { onDirty?.(pendingTotal > 0, pendingTotal) }, [pendingTotal]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [explain, setExplain] = useState<{ Text: string; Current?: boolean; Offset?: number } | null>(null)
-  const pinId = tabKey.replace(/[^A-Za-z0-9_-]/g, '_')
+  const pinId = pinIdOf(tabKey)
   const [pinned, setPinned] = useState(false) // this tab keeps one dedicated connection (BEGIN, SET and temp tables carry over)
   const pinnedRef = useRef(false); pinnedRef.current = pinned
   const [inTx, setInTx] = useState(false) // a transaction is open on the pinned connection (the server says, after each run)
