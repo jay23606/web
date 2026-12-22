@@ -127,6 +127,12 @@ test.describe('SQL editor', () => {
     await expect(page.getByText(/4 rows in \d+ ms/)).toBeVisible()
   })
 
+  test('the editor is set in the data face', async ({ page }) => {
+    await connect(page, 'shop')
+    await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+    expect(await page.locator('.cm-content').last().evaluate((e) => getComputedStyle(e).fontFamily)).toContain('Martian Mono')
+  })
+
   test('several statements give one result tab each, and an error stays with its statement', async ({ page }) => {
     await connect(page, 'shop')
     await runSQL(page, 'select 1 as one; select nope from customers; select 3 as three')
@@ -144,6 +150,30 @@ test.describe('SQL editor', () => {
     const res = page.getByRole('grid', { name: 'Query result' })
     await expect(res.getByRole('columnheader')).toHaveCount(2)
     await expect(res.getByRole('row')).toHaveCount(0)
+    await expect(res.getByText('The query returned no rows.')).toBeVisible()
+  })
+
+  test('the message and the chart replace each other', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, 'select name, id from customers')
+    const message = page.getByRole('button', { name: 'Message', exact: true }), chart = page.getByRole('button', { name: 'Chart', exact: true })
+    await message.click()
+    await expect(message).toHaveAttribute('aria-pressed', 'true')
+    await chart.click()
+    await expect(page.getByRole('img', { name: 'Bar chart' })).toBeVisible()
+    await expect(message).toHaveAttribute('aria-pressed', 'false')
+    await message.click()
+    await expect(chart).toHaveAttribute('aria-pressed', 'false')
+    await message.click()
+    await expect(page.getByRole('grid', { name: 'Query result' })).toBeVisible()
+  })
+
+  test('a run scrolls to the tab of the statement that failed', async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 700 })
+    await connect(page, 'shop')
+    await runSQL(page, `${[1, 2, 3, 4, 5, 6].map((n) => `select ${n} as a_long_enough_column_name`).join('; ')}; select nope from customers`)
+    await expect(page.getByRole('tablist', { name: 'Results' }).getByRole('tab', { selected: true })).toBeInViewport({ ratio: 0.9 })
+    await expect(page.getByRole('tab', { selected: true }).last()).toContainText('select nope')
   })
 
   test('a read-only connection refuses statements that change data', async ({ page }) => {
@@ -285,6 +315,27 @@ test.describe('layout', () => {
     for (const name of ['Message', 'Chart', 'Export all tabs']) await expect(page.getByRole('button', { name, exact: true })).toBeInViewport()
   })
 
+  test('Send changes is in view at every width, in a result and in a table', async ({ page }) => {
+    await connect(page, 'locked')
+    await runSQL(page, 'select * from customers')
+    await page.getByRole('grid', { name: 'Query result' }).getByRole('gridcell', { name: 'Ann', exact: true }).dblclick()
+    await page.getByRole('textbox', { name: 'Value of name' }).fill('Anna')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const all = page.getByRole('toolbar', { name: 'Edit the result' }).getByRole('button')
+    for (const width of [1280, 1000, 375]) {
+      await page.setViewportSize({ width, height: 800 })
+      for (const b of await all.all()) await expect(b).toBeInViewport({ ratio: 1 })
+      for (const name of ['Message', 'Chart', 'Export all tabs']) await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+    }
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await item(page, 'customers').click()
+    await page.getByRole('grid', { name: 'Table data' }).getByRole('gridcell', { name: 'Bob', exact: true }).dblclick()
+    await page.getByRole('textbox', { name: 'Value of name' }).fill('Bo')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.setViewportSize({ width: 375, height: 800 })
+    await expect(page.getByRole('region', { name: 'Staged changes' }).getByRole('button', { name: 'Send changes' })).toBeInViewport({ ratio: 1 })
+  })
+
   test('a session the server no longer has is not offered as Resume', async ({ page }) => {
     await page.goto('/')
     await page.evaluate(() => sessionStorage.setItem('manydb-open', JSON.stringify({ shop: 'deadbeefdeadbeef' })))
@@ -308,6 +359,28 @@ test.describe('keyboard', () => {
     await expect(dialog).toContainText('list key bindings')
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
+  })
+
+  test('the grid has the focus again after the cell editor and the find bar', async ({ page }) => {
+    await connect(page, 'locked')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' })
+    await grid.getByRole('gridcell', { name: 'Ann', exact: true }).click()
+    await page.keyboard.press('Enter')
+    await page.getByRole('textbox', { name: 'Value of name' }).fill('Anna')
+    await page.keyboard.press('ControlOrMeta+Enter')
+    await expect(grid).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(grid.getByRole('row').nth(1)).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Tab') // saves, and edits the next cell
+    await expect(page.getByRole('textbox', { name: 'Value of email' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(grid).toBeFocused()
+    await page.keyboard.press('/')
+    await expect(page.getByRole('textbox', { name: 'Find', exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(grid).toBeFocused()
   })
 
   test('prefix e opens a new SQL editor', async ({ page }) => {
@@ -362,6 +435,8 @@ test.describe('tools added with the new engines', () => {
     await anything(page, 'Save a notebook report')
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel('Title').fill('City report')
+    // Save report is the filled button, as in every dialog
+    expect(await dialog.getByRole('button', { name: 'Save report' }).evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     const download = page.waitForEvent('download')
     await dialog.getByRole('button', { name: 'Save report' }).click()
     const file = await download

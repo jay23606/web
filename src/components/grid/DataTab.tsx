@@ -509,6 +509,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   return (
     <div className="flex-1 min-h-0 flex flex-col" ref={root}>
       <div className="toolbar bg-canvas" role="toolbar" aria-label="Table toolbar">
+        <div className="tool-group">
         <button onClick={reload} title="Reload the rows">Reload</button>
         {view === 'data' && <button className={showBar ? 'btn-on' : ''} aria-pressed={showBar} onClick={() => setShowBar(!showBar)} title={showBar ? 'Hide the filter bar' : 'Show the filter bar'}>Filters{nActive > 0 && <span className="ml-1.5 inline-block min-w-[16px] px-1 rounded-[2px] bg-accent text-on-accent text-[10.5px] leading-[15px] text-center font-semibold align-[1px]">{nActive}</span>}</button>}
         {view === 'data' && <ColumnsMenu all={colNames} hidden={hidden} onChange={change<string[]>(setHidden)} ref={colsMenu} />}
@@ -516,12 +517,13 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         {view === 'data' && <button onClick={openFind} title="Find in the loaded rows (/)">Find</button>}
         <button onClick={() => { setExpFilters(null); setDlg('export') }} title="Export this table">Export</button>
         <button className="btn-icon" aria-label="More actions" aria-haspopup="menu" title="Import, bulk update, sorting, paging, copying" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 2 }) }}><Icon n="more" /></button>
+        </div>
         <span className="flex-1 min-w-0" />
-        {view === 'data' && res?.editable && !stale && <>
+        {view === 'data' && res?.editable && !stale && <div className="tool-group">
           <button onClick={addRow} title="Add a row (saved on Send changes)">Add row</button>
           <button onClick={duplicate} disabled={!picked.length} title="Duplicate the selected rows">Duplicate{picked.length > 1 ? ` ${rowsText(picked.length)}` : ''}</button>
           <button onClick={del} disabled={!picked.length} className={keepRows ? '' : 'hover:text-del'} title={keepRows ? 'Keep the selected rows' : 'Mark the selected rows for deletion'}>{keepRows ? 'Keep' : 'Delete'} {rowsText(picked.length)}</button>
-        </>}
+        </div>}
         {view === 'data' && res && !res.editable && <span className="chip" title="This result has no usable primary key, or the connection is read only">read only</span>}
       </div>
       {more && <TabMenu x={more.x} y={more.y} onClose={() => setMore(null)} items={([
@@ -570,13 +572,15 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {view === 'data' && marks.length > 0 && (
         <div className="relative border-t border-rule-2 bg-panel flex flex-col max-h-[clamp(96px,var(--tray-h,182px),70%)] font-mono motion-safe:animate-rise" role="region" aria-label="Staged changes">
           {trayOpen && <Splitter pane="tray" edge="top" label="Resize staged changes" />}
-          <div className="flex items-center gap-2 px-2.5 py-2">
-            <strong className="font-medium text-[13px]"><b className="inline-block min-w-[22px] px-1.5 mr-1.5 rounded-[2px] bg-edit text-on-accent text-center font-semibold">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
-            <span className="flex-1 min-w-0 text-ink-2 truncate">Nothing is sent until you choose Send changes.</span>
+          <div className="flex flex-wrap items-center gap-2 px-2.5 py-2">
+            <strong className="flex-none font-medium text-[13px]"><b className="inline-block min-w-[22px] px-1.5 mr-1.5 rounded-[2px] bg-edit text-on-accent text-center font-semibold">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
+            <span className="flex-1 min-w-0 text-ink-2 truncate max-[760px]:hidden">Nothing is sent until you choose Send changes.</span>
+            <div className="tool-group">
             <button onClick={() => setTrayOpen(!trayOpen)} aria-expanded={trayOpen}>{trayOpen ? 'Hide list' : 'Show list'}</button>
             <button onClick={previewSql}>Preview SQL</button>
             <button onClick={clearPending}>Discard all</button>
             <button className="btn-primary" onClick={commit}>Send changes</button>
+            </div>
           </div>
           {trayOpen && (
             <div className="flex-1 min-h-0 overflow-auto border-t border-rule px-2.5 pt-1.5 pb-2.5 text-[11.5px] font-mono">
