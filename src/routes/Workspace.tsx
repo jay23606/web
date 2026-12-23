@@ -19,6 +19,7 @@ import { JobsDrawer, useJobs } from '../components/admin/JobsDrawer'
 import { LOCK_EVENT } from '../components/shell/Lock'
 import { ImportDialog } from '../components/tools/ImportDialog'
 import { filterMenu, whyNot } from '../utils/menus'
+import { stillRuns, type ProcRow } from '../utils/processes'
 import { openRecentFile, openSqlFile, revealPath, sqlText } from '../utils/files'
 import { QueryTab } from '../components/query/QueryTab'
 import type { Query } from '../utils/querybuild'
@@ -667,7 +668,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     window.addEventListener('keydown', key)
     try {
       await new Promise((r) => setTimeout(r, 1000))
-      if ((await api<{ processes: unknown[] | null }>('GET', `/sessions/${sid}/processes`)).processes?.length && !typed) setTool((t) => t || 'procs')
+      if (stillRuns((await api<{ processes: ProcRow[] | null }>('GET', `/sessions/${sid}/processes`)).processes) && !typed) setTool((t) => t || 'procs')
     } catch { /* nobody asked for the list */ } finally { window.removeEventListener('keydown', key) }
   }
   const cancelQueries = () => { const n = cancelInflight(); if (n) afterCancel(); return notify(n ? `Cancelled ${n} running quer${n === 1 ? 'y' : 'ies'}` : 'No queries are running') }
