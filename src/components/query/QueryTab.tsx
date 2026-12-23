@@ -477,7 +477,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   // moreOf returns the result x with up to size more rows
   const moreOf = async (x: ExecItem, size: number): Promise<ExecItem | undefined> => {
     const p = await api<{ supported: boolean; reason?: string; notice?: string; replace?: boolean; result?: ExecItem; more?: boolean }>('POST', `/sessions/${sid}/exec/page`, { text: x.stmt, limit: size, offset: x.cells.length, cursor: x.cursor, resultId: x.resultId, tab: pinId, pin: pinned ? pinId : undefined })
-    if (!p.supported || !p.result) { notify(p.reason ?? 'Nothing more to load'); return } // the engine cannot page (Cassandra, DynamoDB), or running the statement again would write
+    if (!p.supported || !p.result) { notify(p.reason ?? 'Nothing more to load'); return } // running the statement again would write
     const add = normItem(p.result), pageSize = x.pageSize ?? x.cells.length, notes = p.notice ? [p.notice] : []
     if (p.replace && x.resultId) { // the server no longer had the copy the pending changes were made on, so they could not be committed
       if (pendCount(pendsRef.current[x.resultId]) > 0) notes.push('The pending changes in this result were lost')
