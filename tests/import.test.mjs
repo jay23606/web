@@ -23,7 +23,16 @@ test('a document engine keeps every field of the file under its own name', () =>
   assert.match(src, /documents \? docMap\(prev\.columns\) : autoMap\(/)
   assert.match(src, /documents && !tcols\.includes\(c\) \? \[c, \.\.\.tcols\]/) // the new field is one of the choices
   assert.match(src, /!noKey && <label[^>]*><input type="checkbox" checked=\{create\}/) // DynamoDB cannot create a table without its key
-  assert.match(src, /documents = !!info\.data && documentJSON\(info\.data\.caps\)/) // of the connection imported into, which a board may take from elsewhere
+  assert.match(src, /documents = !!info\.data && keepsFields\(info\.data\.caps, source\)/) // of the connection imported into, which a board may take from elsewhere
+})
+
+test('Elasticsearch keeps every field of a JSON file, not of a CSV file', () => {
+  const api = readFileSync(new URL('../src/utils/api.ts', import.meta.url), 'utf8')
+  const body = (name) => api.match(new RegExp(`export const ${name} = \\([^)]*\\) => (.*)`))[1]
+  const documentJSON = new Function('caps', 'return ' + body('documentJSON'))
+  const keepsFields = new Function('documentJSON', 'caps', 'source', 'return ' + body('keepsFields')).bind(null, documentJSON)
+  const got = (Dialect, source) => keepsFields({ Dialect }, source)
+  assert.deepEqual([got('elasticsearch', 'json'), got('elasticsearch', 'csv'), got('mongo', 'csv'), got('partiql', 'json'), got('postgres', 'json')], [true, false, true, true, false])
 })
 
 const dialog = (f) => readFileSync(new URL('../src/components/' + f, import.meta.url), 'utf8')

@@ -4,7 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { markOrder } from '../../utils/visible'
 import { clip, type ResultCol, type Sort, type Val } from '../../utils/api'
 import type { CellTarget } from './CellEditor'
-import { cellWkt } from '../../utils/wkb'
+import { rowWkt } from '../../utils/wkb'
 import { rowOrder } from '../../utils/results'
 import { columnsIn } from '../../utils/columns'
 import { useColumnView } from './useColumnView'
@@ -293,7 +293,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
                 const ed = edited?.[row.key]?.[c.name]
                 const val = show(ed, row.cells[i])
                 const kind = specialOf(ed, val, isNew)
-                const wkt = spatial && val ? cellWkt(val) : null
+                const wkt = spatial && val ? rowWkt(row.cells, i, val) : null
                 const cur = sel && col === i, picked = ed === undefined && (sel || mk || inRange(v.index, i)) // picked: styles.css puts the theme's cell_selection on it
                 return (
                   <div key={idOf(c)} data-c={i} role="gridcell" aria-colindex={i + 1} aria-selected={sel && col === i} data-selected={picked ? '' : undefined} className={`${CELL} ${ROW} ${numeric[i] ? 'text-right' : ''} ${kind ? 'italic' : ''} ${
@@ -309,7 +309,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
                     onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }}
                     onContextMenu={(e) => { if (!onCellMenu) return; e.preventDefault(); if (!inRange(v.index, i)) { setAnchor(null); onSelect?.(row.key); setCol(i) } onCellMenu(e.clientX, e.clientY) }}
                     onDoubleClick={(e) => { e.stopPropagation(); open(row, i) }}>
-                    {kind === 'null' ? 'NULL' : kind === 'default' ? 'DEFAULT' : kind === 'empty' ? "''" : wkt ?? (val!.length > 2000 ? markOrder(clip(val!, 2000)) : cellText(pretty ? prettyCell(val!) : val!))}
+                    {kind === 'null' ? 'NULL' : kind === 'default' ? 'DEFAULT' : kind === 'empty' ? "''" : wkt !== null ? clip(wkt, 2000) : (val!.length > 2000 ? markOrder(clip(val!, 2000)) : cellText(pretty ? prettyCell(val!) : val!))}
                   </div>
                 )
               })}
