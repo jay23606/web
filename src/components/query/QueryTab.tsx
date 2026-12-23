@@ -205,10 +205,10 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const mine = ctrl.current = new AbortController()
     setRunning(true); setError(''); setGate(null)
     let refused = false // safe mode sent it back: the dialog opens again with what was typed
-    const t0 = performance.now()
+    const t0 = performance.now(), run = `${pinId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` // a cancelled run asks for its own answer, not for the next run's
     try {
       const keep = meta.config.editor.ResultMode === 'append' ? results : results.filter((r) => r.pinned) // append: earlier result tabs stay; a pinned one always does
-      const req = { ...body, limit, pin: pinned ? pinId : undefined, tab: pinId, syntax: info.caps.Editor === 'mongo' ? syntax : undefined }
+      const req = { ...body, run, limit, pin: pinned ? pinId : undefined, tab: pinId, syntax: info.caps.Editor === 'mongo' ? syntax : undefined }
       // a big result streams in, so the first rows show while the rest arrives; small ones keep the one-shot path
       let items: ExecItem[], ranOn: string | undefined = showing(sid)?.database
       if (limit < 0 || (limit || info.rowLimit || -1) > 1000) items = await runStream(req, mine.signal, keep, (db) => { ranOn = db })
@@ -223,8 +223,8 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       if (e instanceof DOMException && e.name === 'AbortError') {
         const said = `Cancelled after ${Math.round(performance.now() - t0)} ms.`
         setError(said)
-        // the closed request brings no answer any more: ask whether a write was saved before the cancel reached the server
-        api<{ note: string }>('GET', `/sessions/${sid}/exec/late?tab=${encodeURIComponent(pinId)}`).then((r) => { if (r.note) setError((now) => (now === said ? `${said} ${r.note}` : now)) }, () => {})
+        // the closed request brings no answer any more: ask what was saved before the cancel reached the server
+        api<{ note: string }>('GET', `/sessions/${sid}/exec/late?run=${encodeURIComponent(run)}`).then((r) => { if (r.note) setError((now) => (now === said ? `${said} ${r.note}` : now)) }, () => {})
       }
       else if (e instanceof ApiError && e.status === 422 && e.body.params) {
         setVars({ names: e.body.params, body })
