@@ -385,3 +385,21 @@ test('a duplicated row holds the values of the original, also where the column h
   await runSQL(page, "SELECT group_concat(quote(v) || quote(t), ' ') AS made FROM (SELECT * FROM untyped ORDER BY id)")
   await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText("X'01FF'X'02FF' 42'1.5' X'01FF'X'02FF' 42'1.5' X'01FF'X'02FF'")
 })
+
+test('rows copied as CSV with Header are pasted without the line of names', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await connect(page)
+  await item(page, 'customers').click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), staged = page.getByRole('region', { name: 'Staged changes' })
+  await grid.getByRole('gridcell', { name: 'Ann', exact: true }).click()
+  await grid.getByRole('gridcell', { name: 'Bob', exact: true }).click({ modifiers: ['Shift'] })
+  await page.keyboard.press('Control+d'); await page.keyboard.press('Alt+c') // copy rows as…
+  await page.getByRole('dialog', { name: 'Copy as' }).getByRole('button', { name: 'CSV with Header', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^id,name,email,city\n1,Ann/)
+  await expect(grid).toBeFocused()
+  await page.keyboard.press('Control+d'); await page.keyboard.press('v') // paste rows
+  await expect(staged).toBeVisible()
+  await expect(grid.getByRole('gridcell', { name: 'Ann', exact: true })).toHaveCount(2)
+  await expect(grid.getByRole('gridcell', { name: 'Bob', exact: true })).toHaveCount(2)
+  await expect(grid.getByRole('gridcell', { name: 'name', exact: true })).toHaveCount(0)
+})
