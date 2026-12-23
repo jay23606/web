@@ -94,7 +94,7 @@ test('long account names wrap: every button of a user stays inside the dialog', 
   const user = (Name: string, Host: string) => ({ Name, Host, Attrs: ['SELECT', 'REPLICATION SLAVE', 'CREATE TEMPORARY TABLES'], Grants: [{ Object: 'warehouse_production.customer_order_line_items', Privs: ['SELECT', 'INSERT', 'UPDATE'] }] })
   await page.route(/\/users$/, (r) => r.fulfill({ json: { supported: true, users: [user('mysql.infoschema', 'localhost'), user('reporting_readonly_analytics_eu_w', 'worker-17.internal.analytics.example.com'), user('n'.repeat(63), '%')] } }))
   await connect(page)
-  await key(page, 'u')
+  await anything(page, 'User management') // not its key: a query tab the workspace restored has that key too
   const dialog = page.getByRole('dialog', { name: 'Users', exact: true })
   await expect(dialog.getByRole('button', { name: /^Drop: / })).toHaveCount(3)
   for (const width of [1440, 1280, 1024, 800]) {

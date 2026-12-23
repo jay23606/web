@@ -19,6 +19,7 @@ import { JobsDrawer, useJobs } from '../components/admin/JobsDrawer'
 import { LOCK_EVENT } from '../components/shell/Lock'
 import { ImportDialog } from '../components/tools/ImportDialog'
 import { filterMenu, whyNot } from '../utils/menus'
+import { stillRuns, type ProcRow } from '../utils/processes'
 import { openRecentFile, openSqlFile, revealPath, sqlText } from '../utils/files'
 import { QueryTab } from '../components/query/QueryTab'
 import type { Query } from '../utils/querybuild'
@@ -667,7 +668,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     window.addEventListener('keydown', key)
     try {
       await new Promise((r) => setTimeout(r, 1000))
-      if ((await api<{ processes: unknown[] | null }>('GET', `/sessions/${sid}/processes`)).processes?.length && !typed) setTool((t) => t || 'procs')
+      if (stillRuns((await api<{ processes: ProcRow[] | null }>('GET', `/sessions/${sid}/processes`)).processes) && !typed) setTool((t) => t || 'procs')
     } catch { /* nobody asked for the list */ } finally { window.removeEventListener('keydown', key) }
   }
   const cancelQueries = () => { const c = stopSends(sid), n = cancelInflight(); if (n) afterCancel(); return notify(n ? `Cancelled ${n} running quer${n === 1 ? 'y' : 'ies'}` : c ? 'Cancelling the change…' : 'No queries are running') }
@@ -953,7 +954,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
                     saved={t.saved} onSaved={(q) => setTabs((l) => l.map((x) => (x.id === t.id ? { ...x, name: q?.Name ?? x.name, saved: q } as Tab : x)))} />
                   : t.kind === 'builder' ? <BuilderTab sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/builder${t.id}`} first={t.first} initial={t.query} onQuery={(q) => { built.current[t.id] = q; draft.current.touch() }} shown={live} notify={notify} onSql={newQuery} onCancel={afterCancel} onDirty={(d, n) => markDirty(t.id, d, n)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)} />
                   : t.kind === 'diagram' ? <DiagramTab sid={sid} info={i} focus={t.focus} onStructure={(r) => openObj(r, true, 'structure')} onPlan={setPlan} />
-                  : t.kind === 'metrics' ? <MetricsTab sid={sid} info={i} shown={shownHere} others={openSessions()} notify={notify} />
+                  : t.kind === 'metrics' ? <MetricsTab sid={sid} info={i} shown={shownHere} notify={notify} />
                   : <AssistantTab sid={sid} notify={notify} onRun={(q) => newQuery(q, true)} first={t.first} />}
               </div>
             )
