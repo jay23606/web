@@ -274,6 +274,35 @@ test.describe('browsing', () => {
     await expect(listed).toHaveCount(0)
   })
 
+  test('a table renamed or deleted from the sidebar: its open tab follows the new name, then closes with the table', async ({ page }) => {
+    await connect(page, 'shop')
+    const name = `short_lived_${Date.now()}`, tabs = page.locator('[data-tabbar] [role=tab] > span:first-child'), grid = page.getByRole('grid', { name: 'Table data' })
+    const send = () => page.getByRole('dialog', { name: /^Send \d+ statement/ }).getByRole('button', { name: 'Send changes' }).click()
+    await runSQL(page, `create table ${name} (id integer primary key, note text); insert into ${name} values (1, 'kept')`)
+    await page.getByRole('button', { name: 'Refresh the list' }).click()
+    await item(page, name).click()
+    await expect(grid.getByRole('gridcell', { name: 'kept' })).toBeVisible()
+    // renamed: the tab that is open on it shows the same rows under the new name
+    await item(page, name).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Rename…' }).click()
+    await page.getByRole('dialog', { name: 'New name' }).getByRole('textbox').fill(`${name}_2`)
+    await page.keyboard.press('Enter')
+    await send()
+    await expect(tabs.filter({ hasText: `${name}_2` })).toHaveCount(1)
+    await expect(grid.getByRole('gridcell', { name: 'kept' })).toBeVisible()
+    await expect(page.getByText(/no such table/)).toHaveCount(0)
+    // deleted: the tab goes with the table, and the note says so. Left open it reloaded, failed over its old rows, and the delete looked undone
+    await item(page, `${name}_2`).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete…' }).click()
+    await page.getByRole('dialog', { name: /^Delete / }).getByRole('textbox').fill(`${name}_2`)
+    await page.keyboard.press('Enter')
+    await send()
+    await expect(page.getByRole('status').filter({ hasText: `The tab of ${name}_2 is closed.` })).toBeVisible()
+    await expect(tabs.filter({ hasText: name })).toHaveCount(0)
+    await expect(page.getByText(/no such table/)).toHaveCount(0)
+    await expect(page.getByRole('tree', { name: 'Objects' }).getByText(`${name}_2`, { exact: true })).toHaveCount(0)
+  })
+
   test('a masked connection hides the column everywhere it is read', async ({ page }) => {
     await connect(page, 'masked')
     await item(page, 'customers').click()

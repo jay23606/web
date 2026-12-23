@@ -7,6 +7,7 @@ import { onPlace } from '../../utils/showing'
 import { visible } from '../../utils/visible'
 import { layersOpen, useReturnFocus } from './Layer'
 import { Icon } from './Icon'
+import { ACTIONS } from './ui'
 import { saveFailed } from '../../utils/failure'
 
 export { ask, askMatch, askSecret, confirm } from '../../utils/prompts'
@@ -109,7 +110,7 @@ export function Prompts() {
     <Dialog title={visible(req.title)} onClose={cancel}>
       {req.text && <pre className="m-0 mb-2 max-h-[40vh] overflow-auto whitespace-pre-wrap wrap-anywhere text-small">{visible(req.text)}</pre>}
       {req.kind === 'prompt' && <input autoFocus aria-label={req.title} className="w-full" type={req.secret ? 'password' : 'text'} autoComplete="off" value={val} onChange={(e) => setVal(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (enterAnswers('prompt', val, req.match)) ok() } }} />}
-      <div className="flex justify-end gap-2 mt-[18px]">
+      <div className={ACTIONS}>
         <button autoFocus={danger} onClick={cancel}>{req.no ?? 'Cancel'}</button>
         <button className="btn-primary" autoFocus={req.kind === 'confirm' && !danger} disabled={req.kind === 'prompt' && !typedOk(val, req.match)} onClick={ok}>{req.ok ?? (req.kind === 'prompt' ? 'OK' : 'Continue')}</button>
       </div>
@@ -160,8 +161,8 @@ export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: s
       {!plan.transactions && <div className="text-ink-2">This database applies statements one at a time. If one fails, the ones before it stay applied.</div>}
       <GateFields gate={plan.gate} label={plan.levelLabel} password={password} setPassword={setPassword} onEnter={() => { if (!busy) send() }} />
       {err && <div className="text-del mt-2 whitespace-pre-wrap wrap-anywhere" role="alert">{err}</div>}
-      <div className="flex flex-wrap justify-end gap-2 mt-[18px]">
-        <button className="btn-ghost" onClick={() => openInWindow('SQL preview', plan.statements.map((s) => s.display).join('\n'))} title="Open the SQL preview in its own window">Open in window</button>
+      <div className={ACTIONS}>
+        <button className="btn-ghost mr-auto" onClick={() => openInWindow('SQL preview', plan.statements.map((s) => s.display).join('\n'))} title="Open the SQL preview in its own window">Open in window</button>
         <button onClick={onClose}>Cancel</button>
         <button className="btn-primary" disabled={busy || (plan.gate.password && !password)} onClick={send}>{busy ? 'Sending…' : 'Send changes'}</button>
       </div>

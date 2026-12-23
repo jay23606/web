@@ -129,7 +129,15 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
 
   const admin = async (op: string, ref: ObjRef, opts?: Record<string, string>, refs?: ObjRef[]) => {
     setMenu(null); setCreate('')
-    try { onPlan(await api<Plan>('POST', `/sessions/${sid}/plan/admin`, { Op: op, Ref: ref, Refs: refs, Opts: opts })); if (refs) setMarked(new Map()) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
+    try {
+      const plan = await api<Plan>('POST', `/sessions/${sid}/plan/admin`, { Op: op, Ref: ref, Refs: refs, Opts: opts })
+      // once it is applied the workspace closes the tabs of what is gone and renames the tab of what was renamed (Plan.then): left open, such a
+      // tab reloads, fails with "no such table" over the rows it had, and the delete looks as if it had not happened
+      if (op === 'drop') plan.then = { dropped: refs ?? [ref] }
+      else if (op === 'drop_schema') plan.then = { droppedSchema: ref.Schema }
+      else if (op === 'rename' && opts?.new_name) plan.then = { renamed: [ref, opts.new_name] }
+      onPlan(plan); if (refs) setMarked(new Map())
+    } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
   // Delete / Truncate of one object asks what the terminal's form asks: its name typed, Cascade, and Restart identity on PostgreSQL
   const dropOrTruncate = async (op: 'drop' | 'truncate', o: DbObject) => {

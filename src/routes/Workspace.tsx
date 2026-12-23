@@ -435,12 +435,26 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     setTabs(rest)
     if (actives[t.pane] === id) setActive(t.pane, rest.filter((x) => x.pane === t.pane).at(-1)?.id ?? 0)
   }
-  const closeWhere = async (keep: (t: Tab) => boolean) => {
-    if (!(await okToDrop(tabs.filter((t) => !keep(t))))) return
+  const keepTabs = (keep: (t: Tab) => boolean) => {
     const rest = tabs.filter(keep)
     setTabs(rest)
     setActives(([a, b]) => [rest.some((x) => x.id === a) ? a : rest.filter((x) => x.pane === 0).at(-1)?.id ?? 0, rest.some((x) => x.id === b) ? b : rest.filter((x) => x.pane === 1).at(-1)?.id ?? 0])
     if (!rest.some((x) => x.pane === 1)) { setSplit(false); setFocus(0) }
+  }
+  const closeWhere = async (keep: (t: Tab) => boolean) => { if (await okToDrop(tabs.filter((t) => !keep(t)))) keepTabs(keep) }
+  // A plan that deleted or renamed objects was applied (Plan.then). The tabs of what is gone close without a question: their table is
+  // not there any more, so neither is anything to send to it. The answer is what the toast adds to "Changes sent".
+  const afterPlan = (then: Plan['then']): string => {
+    if (!then) return ''
+    if (then.renamed) { const [o, name] = then.renamed; setTabs((l) => l.map((t) => (t.kind === 'table' && sameRef(t.obj, o) ? { ...t, obj: { ...t.obj, Name: name } } : t))); return '' }
+    const gone = (t: Tab) => t.kind === 'table' && (then.droppedSchema !== undefined ? t.obj.Schema === then.droppedSchema : !!then.dropped?.some((o) => sameRef(o, t.obj)))
+    const out = tabs.filter(gone)
+    if (ghost && gone(ghost.tab)) { clearTimeout(ghostTimer.current); setGhost(null) }
+    if (!out.length) return ''
+    for (const t of out) markDirty(t.id, false)
+    keepTabs((t) => !gone(t))
+    const names = [...new Set(out.map((t) => (t.kind === 'table' ? t.obj.Name : '')))]
+    return names.length === 1 ? ` The tab of ${names[0]} is closed.` : ` The tabs of ${names.length} deleted tables are closed.`
   }
   const closeOthers = (id: number) => { const t = tabs.find((x) => x.id === id); if (t) closeWhere((x) => x.pane !== t.pane || x.id === id) }
   const closeRight = (id: number) => { const t = tabs.find((x) => x.id === id); if (!t) return; const at = tabs.filter((x) => x.pane === t.pane).findIndex((x) => x.id === id); const gone = new Set(tabs.filter((x) => x.pane === t.pane).slice(at + 1).map((x) => x.id)); closeWhere((x) => !gone.has(x.id)) }
@@ -923,7 +937,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {settingsDlg && <SettingsDialog notify={notify} onClose={() => setSettingsDlg(false)} />}
       {recentDlg && <RecentDialog onClose={() => setRecentDlg(false)} onPick={(e) => openRecentFile(e).then(withFile)} />}
       {palette && <PaletteHost sid={sid} info={i} dbs={dbs.data?.databases ?? []} bindings={bindings} onTable={(o, nt) => openObj(o, true, undefined, !!nt)} onSql={newQuery} onDb={switchDb} onAction={(a) => act.current(a)} onNotify={notify} onClose={() => setPalette(false)} />}
-      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => { setPlan(null); objectsChanged(qc, sid); qc.invalidateQueries(); notify('Changes sent') }} />}
+      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => { const closed = afterPlan(plan.then); setPlan(null); objectsChanged(qc, sid); qc.invalidateQueries(); notify(closed ? `Changes sent.${closed}` : 'Changes sent') }} />}
       {pending && machine.current && (
         <div className="popover fixed right-3 bottom-3 z-[45] w-[min(900px,calc(100vw-24px))] grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-x-[18px] gap-y-[3px] px-3.5 py-3 max-h-[60vh] overflow-auto text-small" role="status" aria-label="Keys after the prefix">
           <div className={`${WK_ROW} col-span-full mb-1.5 text-caption font-semibold text-ink-3`}><kbd>{display(km!.prefix)}</kbd> then</div>
