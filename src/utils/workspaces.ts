@@ -53,3 +53,20 @@ export function dropWorkspace(name: string) { const l = lastWorkspaces(); if (na
 // the start page reopens the last workspaces once per browser tab
 export const reopenDue = () => get(sessionStorage, REOPENED) === null && Object.keys(openSessions()).length === 0
 export const markReopened = () => set(sessionStorage, REOPENED, '1')
+
+// What this browser remembers under a connection's name, moved to its new one: the open workspace, the one to reopen, the colours and
+// folded groups of the object list, and the diagram's layout and colours. The server moves the rest.
+const PER_CONNECTION = ['manydb-objcolors:', 'manydb.folded.']
+const PER_SCHEMA = ['manydb-er:', 'manydb-er-colors:'] // + name/database/schema
+export function renameConnection(from: string, to: string) {
+  const o = openSessions(); if (o[from]) { set(sessionStorage, OPEN, JSON.stringify(rekey(o, from, to))) }
+  const l = lastWorkspaces(); if (from in l) { set(localStorage, LAST, JSON.stringify(rekey(l, from, to))) }
+  let keys: string[] = []
+  try { keys = Object.keys(localStorage) } catch { return } // storage blocked: nothing was kept
+  const moved = keys.flatMap((k): [string, string][] => [
+    ...PER_CONNECTION.filter((p) => k === p + from).map((p): [string, string] => [k, p + to]),
+    ...PER_SCHEMA.filter((p) => k.startsWith(`${p}${from}/`)).map((p): [string, string] => [k, p + to + k.slice(p.length + from.length)]),
+  ])
+  for (const [k, n] of moved) { set(localStorage, n, get(localStorage, k)); set(localStorage, k, null) }
+}
+const rekey = (o: Record<string, string>, from: string, to: string) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k === from ? to : k, v])) // keeps the order: the last one opened is shown
