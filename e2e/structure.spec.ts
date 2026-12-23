@@ -56,6 +56,11 @@ test('The structure editor by keyboard: the focus stays with what was pressed, m
   await page.getByRole('menuitem', { name: 'New view…' }).press('Enter')
   await expect(page.locator('.cm-content').last()).toBeFocused()
 
+  await button(page, 'Open anything').first().click() // the search field says which result Enter would take
+  await page.keyboard.type('customers')
+  await expect(page.getByRole('combobox', { name: 'Search', exact: true })).toHaveAttribute('aria-activedescendant', (await page.getByRole('option', { name: 'customers' }).first().getAttribute('id'))!)
+  await page.keyboard.press('Escape')
+
   // the columns are there before the indexes: a row added in between would be lost, so the editor waits
   await page.route('**/object/indexes?*', async (r) => { await new Promise((f) => setTimeout(f, 1500)); await r.continue() })
   await item(page, 'customers').click({ button: 'right' })
