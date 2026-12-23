@@ -598,7 +598,15 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       case 'copy_name': return void copyText(db).then(() => notify('Copied the name'), (e) => notify(String(e)))
       case 'new_database': return kick('new_database')
       case 'rename': { const n = await ask(`Rename ${db} to`, db); if (n && n !== db) dbAdmin('rename_database', db, { new_name: n }); return }
-      case 'drop': { const t = await askMatch(`Type ${db} to drop it`, db, `On ${i.name}`); if (t === null) return; if (t !== db) return notify('The names did not match; nothing dropped.'); return dbAdmin('drop_database', db) }
+      case 'drop': {
+        const noun = i.caps.DatabaseNoun || 'database', empties = !!i.caps.NoNewDB // Redis: a db index is emptied, and only the open one can be
+        if (empties && db !== i.database) return notify(`only the open ${noun} can be emptied; open ${db} first`)
+        if (!empties && db === i.database) return notify('the open database cannot be dropped; open another one first')
+        const t = await askMatch(empties ? `Empty ${noun} ${db}? This deletes everything in it. Type ${db} to confirm` : `Type ${db} to drop it`, db, `On ${i.name}`)
+        if (t === null) return
+        if (t !== db) return notify(`The names did not match; nothing ${empties ? 'deleted' : 'dropped'}.`)
+        return dbAdmin('drop_database', db)
+      }
     }
   }
   const onPlugin = () => {
