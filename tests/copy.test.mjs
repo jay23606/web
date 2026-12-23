@@ -22,6 +22,14 @@ test('what the app copied pastes back as the same cells', () => {
   same(rows, formatRows('CSV', [{ name: 'a' }, { name: 'b' }], rows, {}, 'postgres'))
   assert.deepEqual(readClip('two\nlines'), [['two'], ['lines']]) // text from elsewhere: every line is a row
 })
+test('engine#568: NULL and the word NULL stay apart in the copied text', () => {
+  const rows = [['1', null, 'NULL', '']]
+  assert.equal(plainText(rows), '1\tNULL\t"NULL"\t')
+  assert.deepEqual(parseTabs(plainText(rows)), rows)
+  const col = [null, 'NULL', 'x']
+  assert.deepEqual(parseTabs(columnText(3, 0, (r) => col[r])), col.map((v) => [v]))
+  assert.equal(columnText(1, 0, () => 'NULL'), 'NULL') // one value is copied as it is
+})
 test('#50: text from elsewhere', () => {
   assert.deepEqual(parseTabs('a\tb\r\nc\td\r\n\r\n'), [['a', 'b'], ['c', 'd']]) // trailing blank lines are no rows
   assert.deepEqual(parseTabs('"a\tb'), [['"a', 'b']]) // a quote that never closes is text
