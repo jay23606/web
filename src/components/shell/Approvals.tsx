@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, ApiError } from '../../utils/api'
+import { quietSince } from '../../utils/quiet'
 import { visible } from '../../utils/visible'
 import { Dialog } from './Dialogs'
 import { ACTIONS } from './ui'
@@ -25,16 +26,21 @@ export function Approvals() {
   return approval ? <ApprovalDialog key={approval.id} approval={approval} answer={answer} /> : null
 }
 
-// ApprovalDialog: Deny has focus, and clicks and keys are ignored for 700 ms so a keystroke meant for the editor cannot approve a write.
+// ApprovalDialog opens over whatever the user is doing, so a key or click meant for that must not answer, in either direction: no button
+// has the focus, and nothing answers until the sheet has been there for a moment and the typing has stopped (quietSince).
 function ApprovalDialog({ approval, answer }: { approval: Approval; answer: (ok: boolean) => void }) {
-  const [armed, setArmed] = useState(false)
-  useEffect(() => { const t = setTimeout(() => setArmed(true), 700); return () => clearTimeout(t) }, [])
-  const go = (ok: boolean) => { if (armed || !ok) answer(ok) }
+  const [quiet] = useState(() => quietSince(performance.now()))
+  useEffect(() => {
+    const key = () => quiet.key(performance.now())
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [quiet])
+  const go = (ok: boolean) => { if (quiet.over(performance.now())) answer(ok) }
   return (
-    <Dialog title="MCP client wants to run a statement" onClose={() => answer(false)}>
+    <Dialog title="MCP client wants to run a statement" onClose={() => go(false)} unasked>
       <div className="text-ink-2 mb-2">Token <b>{visible(approval.token)}</b> on connection <b>{visible(approval.connection)}</b></div>
       <pre>{visible(approval.sql)}</pre>
-      <div className={ACTIONS}><button autoFocus onClick={() => go(false)}>Deny</button><button className="btn-primary" onClick={() => go(true)}>Approve</button></div>
+      <div className={ACTIONS}><button onClick={() => go(false)}>Deny</button><button className="btn-primary" onClick={() => go(true)}>Approve</button></div>
     </Dialog>
   )
 }
