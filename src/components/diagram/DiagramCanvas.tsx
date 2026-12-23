@@ -162,10 +162,11 @@ export function DiagramCanvas({ tables, storageKey, query, centerOn, canLink, co
         <button onClick={() => fit()} title="Fit every table on the canvas">Fit</button>
         <button onClick={() => { const a = autoLayout(tables); setPos(a); setTimeout(() => fit(a), 0) }} title="Forget the arrangement and lay the tables out again">Reset layout</button>
       </div>
-      <svg ref={svg} tabIndex={0} className="w-full h-full touch-none cursor-grab active:cursor-grabbing select-none font-mono focus-visible:outline-none" role="img" aria-label="Entity relationship diagram: drag the background or scroll to pan, pinch, Ctrl+wheel or + and − to zoom, 0 for 100%, drag a table's header to move it"
+      <svg ref={svg} tabIndex={0} className="w-full h-full touch-none cursor-grab active:cursor-grabbing select-none font-mono focus-visible:-outline-offset-2" role="img" aria-label="Entity relationship diagram; the List button shows it as text. Drag the background, scroll or use the arrow keys to pan, pinch, Ctrl+wheel or + and − to zoom, 0 for 100%, drag a table's header to move it"
         onKeyDown={(e) => {
           if (e.metaKey || e.ctrlKey || e.altKey) return
-          if (e.key === '+' || e.key === '=') zoomAt(1.25); else if (e.key === '-' || e.key === '_') zoomAt(0.8); else if (e.key === '0') zoomAt(1 / view.k); else return
+          if (e.key === '+' || e.key === '=') zoomAt(1.25); else if (e.key === '-' || e.key === '_') zoomAt(0.8); else if (e.key === '0') zoomAt(1 / view.k)
+          else if (e.key.startsWith('Arrow')) { const dx = { ArrowLeft: 60, ArrowRight: -60 }[e.key] ?? 0, dy = { ArrowUp: 60, ArrowDown: -60 }[e.key] ?? 0; setView((v) => clampView({ ...v, x: v.x + dx, y: v.y + dy })) } else return
           e.preventDefault()
         }}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}

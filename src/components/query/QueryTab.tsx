@@ -74,7 +74,7 @@ const tabText = (stmt: string) => { const code = stmt.replace(/^(?:\s*(?:--[^\n]
 // built is the query builder's: its statement runs here in place of the editor's, and its controls stand where the editor does
 export type Built = { sql: string; write: () => Promise<string>; above: ReactNode; tools: ReactNode }
 
-export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, shown, autorun, tabKey, saved: savedTo, onText, onCancel, onDirty, onTx, onClose, onSaved, onSql }: { built?: Built; onBuild?: () => void; sid: string; info: SessionInfo; meta: Meta; initial: string; tabKey: string; notify: (m: string) => void; shown?: boolean; autorun?: boolean; saved?: SavedRef; onText?: (t: string) => void; onCancel?: () => void; onDirty?: (dirty: boolean, lost?: number) => void; onTx?: (open: boolean) => void; onClose?: () => void; onSaved?: (q?: SavedRef) => void; onSql?: (text: string) => void }) {
+export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, shown, autorun, fresh, tabKey, saved: savedTo, onText, onCancel, onDirty, onTx, onClose, onSaved, onSql }: { built?: Built; onBuild?: () => void; sid: string; info: SessionInfo; meta: Meta; initial: string; tabKey: string; notify: (m: string) => void; shown?: boolean; autorun?: boolean; fresh?: boolean; saved?: SavedRef; onText?: (t: string) => void; onCancel?: () => void; onDirty?: (dirty: boolean, lost?: number) => void; onTx?: (open: boolean) => void; onClose?: () => void; onSaved?: (q?: SavedRef) => void; onSql?: (text: string) => void }) {
   const [vimOn, setVimOn] = useState(() => flag('manydb-vim'))
   const [invis, setInvis] = useState(() => flag('manydb-invisibles'))
   const ed = meta.config.editor
@@ -220,7 +220,12 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     } catch (e) {
       txLost(e)
       refused = e instanceof ApiError && e.status === 409 && !!e.body.gate
-      if (e instanceof DOMException && e.name === 'AbortError') setError(`Cancelled after ${Math.round(performance.now() - t0)} ms.`)
+      if (e instanceof DOMException && e.name === 'AbortError') {
+        const said = `Cancelled after ${Math.round(performance.now() - t0)} ms.`
+        setError(said)
+        // the closed request brings no answer any more: ask whether a write was saved before the cancel reached the server
+        api<{ note: string }>('GET', `/sessions/${sid}/exec/late?tab=${encodeURIComponent(pinId)}`).then((r) => { if (r.note) setError((now) => (now === said ? `${said} ${r.note}` : now)) }, () => {})
+      }
       else if (e instanceof ApiError && e.status === 422 && e.body.params) {
         setVars({ names: e.body.params, body })
       } else if (e instanceof ApiError && refused) {
@@ -848,7 +853,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         className={showRes && (results.length > 0 || running || error) ? 'h-1/2 flex-none border-b border-rule' : 'flex-1 min-h-0'}>{built.above}</div> : <div className={`relative border-b border-rule ${second === null && pane === 0 ? '' : ''}`} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
         {/* over the editor, not in the toolbar: a chip there pushes the buttons into a second line */}
         {blockOn && <span className="absolute right-2 top-1 z-[3] px-2 border border-rule-2 rounded-[2px] bg-panel text-[11.5px] text-ink-2 pointer-events-none" role="status">Block selection</span>}
-        <CodeMirror value={text} height={second === null ? `${edH}px` : `${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={(t) => { setText(t); syncFolds() }} onCreateEditor={(v) => { views.current[0] = v; view.current = v; restoreFolds(v) }} basicSetup={setup} />
+        <CodeMirror value={text} height={second === null ? `${edH}px` : `${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={(t) => { setText(t); syncFolds() }} onCreateEditor={(v) => { views.current[0] = v; view.current = v; restoreFolds(v); if (fresh && !matchMedia('(pointer: coarse)').matches) setTimeout(() => v.focus()) }} basicSetup={setup} />
         {second === null && <div role="separator" aria-orientation="horizontal" aria-label="Resize the editor" aria-valuenow={edH} aria-valuemin={80} aria-valuemax={900} tabIndex={0} title="Drag to resize the editor (or focus it and use the up and down arrows)"
           onKeyDown={(e) => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); e.stopPropagation(); const h = Math.max(80, Math.min(900, edH + (e.key === 'ArrowDown' ? 20 : -20))); setEdH(h); try { localStorage.setItem('manydb-editor-h', String(h)) } catch { /* private mode */ } }}
           className="absolute left-0 right-0 -bottom-[3px] h-[6px] z-[3] cursor-row-resize hover:bg-accent/40 active:bg-accent/60" onMouseDown={dragH} onDoubleClick={() => { setEdH(220); try { localStorage.removeItem('manydb-editor-h') } catch { /* private mode */ } }} />}

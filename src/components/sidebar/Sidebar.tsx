@@ -123,8 +123,8 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
     if (typed === null) return
     if (typed !== o.Name) return notify(`Type "${o.Name}" to confirm; nothing changed.`)
     const opts: Record<string, string> = {}
-    // dependents exist only on SQL engines; the answer goes into the preview, which still asks before anything is sent
-    if (info.caps.Editor === 'sql' && !info.caps.NoDesign && await confirm(`Also ${op === 'drop' ? 'drop' : 'truncate'} everything that depends on ${o.Name}?`, undefined, op === 'drop' ? 'Drop with dependents' : 'Truncate with dependents', op === 'drop' ? 'Drop only this' : 'Truncate only this')) opts.cascade = 'true'
+    // the answer goes into the preview, which still asks before anything is sent; the same rule as Capabilities.CanCascade
+    if (info.caps.Cascade && (o.Kind === 'table' || info.caps.Dialect === 'postgres') && await confirm(`Also ${op === 'drop' ? 'drop' : 'truncate'} everything that depends on ${o.Name}?`, undefined, op === 'drop' ? 'Drop with dependents' : 'Truncate with dependents', op === 'drop' ? 'Drop only this' : 'Truncate only this')) opts.cascade = 'true'
     if (op === 'truncate' && info.caps.Dialect === 'postgres' && await confirm('Also reset the sequences of the table (restart identity)?', undefined, 'Reset the sequences', 'Keep the sequences')) opts.restart_identity = 'true'
     admin(op, o, opts)
   }
@@ -139,7 +139,9 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
     if (typed === null) return
     admin(op, list[0], undefined, list)
   }
-  const toggleMark = (o: DbObject) => setMarked((m) => { const n = new Map(m); const k = keyOf(o); n.has(k) ? n.delete(k) : n.set(k, o); return n })
+  // a function may share its name with a table and with other functions
+  const markKey = (o: ObjRef) => `${o.Kind} ${keyOf(o)}${o.Args ?? ''}`
+  const toggleMark = (o: DbObject) => setMarked((m) => { const n = new Map(m); const k = markKey(o); n.has(k) ? n.delete(k) : n.set(k, o); return n })
   const newSchema = async () => { setCreate(''); const n = await ask('New schema name'); if (n) admin('create_schema', { Schema: n, Name: '', Kind: '' }) }
   const dropSchema = async () => {
     setCreate('')
@@ -169,11 +171,11 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   }
   const script = async (o: ObjRef, kind: string) => { // "Copy script: ..." puts the script on the clipboard
     setMenu(null)
-    try { await copyText((await api<{ text: string }>('GET', `/sessions/${sid}/object/script` + qs({ schema: o.Schema, name: o.Name, kind: o.Kind, script: kind }))).text); notify(`Copied the ${kind === 'select100' ? 'SELECT' : kind.toUpperCase()} script`) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
+    try { await copyText((await api<{ text: string }>('GET', `/sessions/${sid}/object/script` + qs({ schema: o.Schema, name: o.Name, kind: o.Kind, args: o.Args, script: kind }))).text); notify(`Copied the ${kind === 'select100' ? 'SELECT' : kind.toUpperCase()} script`) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
   const ddl = async (o: ObjRef, what: 'ddl' | 'definition' = 'ddl') => { // definition: a script that replaces the object when it runs
     setMenu(null)
-    try { onQueryText((await api<{ text: string }>('GET', `/sessions/${sid}/object/${what}` + qs({ schema: o.Schema, name: o.Name, kind: o.Kind }))).text) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
+    try { onQueryText((await api<{ text: string }>('GET', `/sessions/${sid}/object/${what}` + qs({ schema: o.Schema, name: o.Name, kind: o.Kind, args: o.Args }))).text) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
 
   const copyName = (o: ObjRef) => copyText(o.Schema ? `${o.Schema}.${o.Name}` : o.Name).then(() => notify('Copied the name'), (e) => notify(String(e)))
@@ -200,7 +202,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
       case 'export': return setTool({ kind: 'export', obj: o })
       case 'export_many': return setMany([o])
       case 'import': return setTool({ kind: 'import', obj: o })
-      case 'clone': { const n = await ask('Clone as'); if (!n) return; const withData = info.caps.Dialect === 'cql' ? false : await confirm('Copy the rows too, or only the structure?', undefined, 'Structure and rows', 'Structure only'); admin('clone', o, { new_name: n, with_data: String(withData) }); return }
+      case 'clone': { const n = await ask('Clone as'); if (!n) return; const withData = info.caps.Dialect === 'cql' ? false : await confirm('Copy the rows too, or only the structure?', info.caps.CloneNote || undefined, 'Structure and rows', 'Structure only'); admin('clone', o, { new_name: n, with_data: String(withData) }); return }
       case 'rename': { const n = await ask('New name', o.Name); if (n) admin('rename', o, { new_name: n }); return }
       case 'truncate': return dropOrTruncate('truncate', o)
       case 'delete_item': return dropOrTruncate('drop', o)
@@ -217,7 +219,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   }
   const objectItems = (o: DbObject): [string, () => void, string?][] => {
     const inGroups = groups.filter((g) => g.items.includes(keyOf(o)))
-    const list = filterMenu(meta.menus?.sidebar_object ?? [{ label: 'Open', action: 'open' }], { kind: o.Kind, caps: info.caps as unknown as Record<string, unknown>, marked: marked.has(keyOf(o)), inGroup: inGroups.length > 0 }).filter((it) => !info.readOnly || !WRITES.has(it.action))
+    const list = filterMenu(meta.menus?.sidebar_object ?? [{ label: 'Open', action: 'open' }], { kind: o.Kind, caps: info.caps as unknown as Record<string, unknown>, marked: marked.has(markKey(o)), inGroup: inGroups.length > 0 }).filter((it) => !info.readOnly || !WRITES.has(it.action))
     // one "Remove from group" entry per group the item is in
     return list.flatMap((it: MenuItem): [string, () => void, string?][] => it.action === 'group_remove'
       ? inGroups.map((g) => [inGroups.length > 1 ? `${it.label} ${g.name}` : it.label, () => doObject('group_remove:' + g.name, o)])
@@ -267,14 +269,14 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   const toggle = (k: string) => setExpanded((x) => { const n = new Set(x); n.has(k) ? n.delete(k) : n.add(k); return n })
   const withCols = (o: ObjRef) => sb.ShowColumns && ['table', 'view', 'matview'].includes(o.Kind)
   // qualify: Pinned and Recent mix schemas, so an item from a schema other than the one shown carries its schema
-  const item = (o: DbObject, qualify = false) => (<div key={o.Schema + '.' + o.Name + o.Kind}>
-    <div className={`group flex items-center gap-2 h-[26px] pl-3 pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW} ${marked.has(keyOf(o)) ? 'bg-raised shadow-[inset_3px_0_0_var(--accent)]' : isCur(o) ? SB_OPEN : ''} ${over === keyOf(o) ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} data-sb-item tabIndex={0} role="treeitem" aria-selected={marked.has(keyOf(o)) || undefined} aria-current={isCur(o) || undefined}
+  const item = (o: DbObject, qualify = false) => (<div key={o.Schema + '.' + o.Name + o.Kind + (o.Args ?? '')}>
+    <div className={`group flex items-center gap-2 h-[26px] pl-3 pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW} ${marked.has(markKey(o)) ? 'bg-raised shadow-[inset_3px_0_0_var(--accent)]' : isCur(o) ? SB_OPEN : ''} ${over === keyOf(o) ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} data-sb-item tabIndex={0} role="treeitem" aria-selected={marked.has(markKey(o)) || undefined} aria-current={isCur(o) || undefined}
       onClick={() => { last.current = o; clearTimeout(click.current); click.current = setTimeout(() => onOpen(o), 200) }}
       onDoubleClick={() => { clearTimeout(click.current); last.current = o; fireOpen(o, { newTab: true }) }}
       onKeyDown={(e) => rowKey(o, e)} onContextMenu={(e) => { e.preventDefault(); last.current = o; setMenu(o, { x: e.clientX, y: e.clientY }) }}
       onDragOver={(e) => { if (o.Kind === 'table' && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(keyOf(o)) } }} onDragLeave={() => setOver('')} onDrop={(e) => dropFile(o, e)}>
       {withCols(o) && <button className="btn-ghost -ml-2 px-1" aria-label={expanded.has(keyOf(o)) ? 'Hide columns' : 'Show columns'} aria-expanded={expanded.has(keyOf(o))} onClick={(e) => { e.stopPropagation(); toggle(keyOf(o)) }}><Icon n="caret" size={12} className={expanded.has(keyOf(o)) ? '' : '-rotate-90'} /></button>}
-      {colors[keyOf(o)] && <span className="w-2 h-2 rounded-full flex-none" style={{ background: themed(colors[keyOf(o)]) }} aria-hidden />}<span className="flex-1 truncate" title={`${o.Name} (${o.Kind})`}>{marked.has(keyOf(o)) ? <span className="text-accent-ink">● </span> : ''}{qualify && o.Schema && o.Schema !== schema ? <span className="text-ink-3">{o.Schema}.</span> : null}{o.Name}</span>
+      {colors[keyOf(o)] && <span className="w-2 h-2 rounded-full flex-none" style={{ background: themed(colors[keyOf(o)]) }} aria-hidden />}<span className="flex-1 truncate" title={`${o.Name} (${o.Kind})`}>{marked.has(markKey(o)) ? <span className="text-accent-ink">● </span> : ''}{qualify && o.Schema && o.Schema !== schema ? <span className="text-ink-3">{o.Schema}.</span> : null}{o.Name}</span>
       {o.Detail && <span className={`font-mono text-[11px] leading-[normal] ${isCur(o) ? 'text-ink-2' : 'text-ink-3'} max-w-[7em] truncate text-right group-hover:hidden group-[:is(:focus-visible,:focus-within:not(:focus))]:hidden`} title={o.Detail}>{o.Detail}</span>}
       {/* also while the row or one of these has the keyboard focus; :has() is updated too late, and Tab would land nowhere */}
       <span className="hidden group-hover:flex group-[:is(:focus-visible,:focus-within:not(:focus))]:flex">
