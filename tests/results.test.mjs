@@ -1,7 +1,7 @@
 // Run: node --test tests/results.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { compareValues, normItem, pinIdOf, rowOrder, stmtAt } from '../src/utils/results.ts'
+import { compareValues, normItem, pinIdOf, rowOrder, startsWith, stmtAt } from '../src/utils/results.ts'
 
 test('W-P1-01: a failed statement gets empty cells and columns', () => {
   const x = normItem({ stmt: 'select x from nope', error: 'ERROR', cells: null, columns: null })
@@ -49,4 +49,13 @@ test('a large result: the order of the rows is worked out once per rows array, n
   assert.notEqual(rowOrder(sorted), first)
   assert.equal(rowOrder(sorted).split('\x00')[0], 'r999')
   assert.equal(rowOrder([]), '')
+})
+
+test('startsWith tells a second run that goes on from one in another order', () => {
+  const r = (...ids) => ids.map((id) => [id, null])
+  assert.ok(startsWith(r('1', '2', '3'), r('1', '2')))
+  assert.ok(startsWith(r('1'), []))
+  assert.ok(!startsWith(r('2', '1', '3'), r('1', '2')))
+  assert.ok(!startsWith(r('1'), r('1', '2')))
+  assert.ok(!startsWith([[null]], [['']]))
 })

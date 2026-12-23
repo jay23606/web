@@ -1,6 +1,10 @@
 // normItem: the server sends cells/columns as null for a failed statement; the result tabs always hold arrays.
 export const normItem = <T extends { cells?: unknown[] | null; columns?: unknown[] | null }>(x: T): T => ({ ...x, cells: x.cells ?? [], columns: x.columns ?? [] })
 
+// startsWith: whether the rows of a second run begin with old, the ones of the first.
+export const startsWith = (rows: (string | null)[][], old: (string | null)[][]): boolean =>
+  rows.length >= old.length && old.every((r, i) => r.length === rows[i].length && r.every((c, j) => c === rows[i][j]))
+
 // stmtAt picks the statement around offset from POST /split ranges, like db.StatementAt: the one holding it, else the last one before it, else the first.
 export function stmtAt(ranges: [number, number][], offset: number): [number, number] | null {
   let prev: [number, number] | null = null
