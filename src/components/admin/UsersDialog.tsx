@@ -86,11 +86,12 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
           <div className={`${FRAME} max-h-[36vh]`}>
             <table className={`${TABLE} ${CARDS}`}>
               <thead><tr>{['User', pg ? 'Attributes' : 'Global privileges', 'Grants', ''].map((h) => <th key={h} className={TH}>{h}</th>)}</tr></thead>
+              {/* long names wrap: the buttons at the end of the row stay inside the dialog */}
               <tbody>{q.data.users.map((u) => (
                 <tr key={u.Name + '@' + u.Host} className={CARD}>
-                  <td className={`${TD} whitespace-nowrap`}>{u.Name}{u.Host && <span className="text-ink-2">@{u.Host}</span>}</td>
-                  <td className={`${TD} max-[760px]:empty:!hidden`}>{(u.Attrs ?? []).join(', ')}</td>
-                  <td className={`${TD} max-[760px]:empty:!hidden`}>{(u.Grants ?? []).map((g, k) => <div key={g.Object + k}>{g.Object}: <span className="text-ink-2">{g.Columns?.length ? g.Privs.map((x) => `${x} (${g.Columns!.join(', ')})`).join(', ') : g.Privs.join(', ')}</span></div>)}</td>
+                  <td className={`${TD} wrap-anywhere min-w-[16ch]`}>{u.Name}{u.Host && <span className="text-ink-2">@{u.Host}</span>}</td>
+                  <td className={`${TD} max-[760px]:empty:!hidden wrap-anywhere min-w-[12ch]`}>{(u.Attrs ?? []).join(', ')}</td>
+                  <td className={`${TD} max-[760px]:empty:!hidden wrap-anywhere min-w-[16ch]`}>{(u.Grants ?? []).map((g, k) => <div key={g.Object + k}>{g.Object}: <span className="text-ink-2">{g.Columns?.length ? g.Privs.map((x) => `${x} (${g.Columns!.join(', ')})`).join(', ') : g.Privs.join(', ')}</span></div>)}</td>
                   <td className={`${TD} py-0.5 whitespace-nowrap font-sans max-[760px]:whitespace-normal max-[760px]:!pl-0`}>
                     <button className="btn-ghost" aria-label={`Password: ${nameOf(u)}`} onClick={() => open({ kind: 'password', user: u })}>Password</button>
                     <button className="btn-ghost" aria-label={`${pg ? 'Attributes' : 'Privileges'}: ${nameOf(u)}`} onClick={() => open({ kind: 'attrs', user: u })}>{pg ? 'Attributes' : 'Privileges'}</button>
