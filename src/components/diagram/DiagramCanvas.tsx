@@ -8,7 +8,8 @@ import { fkTarget, validColour } from '../../utils/diagram'
 import { copyText } from '../../utils/copy'
 import { menuKeys } from '../shell/Layer'
 
-const BW = 230, HEAD = 28, ROWH = 20, GAP = 60, MIN_K = 0.2, MAX_K = 2.5, DOT = 20
+// the canvas's own units, scaled by its zoom: so the type steps are the numbers they are at 13px (13, 12, 11) and not the classes
+const BW = 240, HEAD = 28, R = 8, ROWH = 20, GAP = 60, MIN_K = 0.2, MAX_K = 2.5, DOT = 20
 type Pos = { x: number; y: number }
 type View = { x: number; y: number; k: number }
 type Drag =
@@ -95,19 +96,27 @@ export function DiagramCanvas({ tables, storageKey, query, centerOn, canLink, co
     return () => el.removeEventListener('wheel', on)
   }, [])
   const fit = (pos = posNow) => { // Reset layout passes the new positions: this render's state still holds the old ones
-    const r = svg.current?.getBoundingClientRect(); if (!r || !tables.length) return
+    const r = svg.current?.getBoundingClientRect(); if (!r?.width || !tables.length) return
     const xs = tables.map((t) => pos[tk(t.ref)]).filter(Boolean)
     const x0 = Math.min(...xs.map((p) => p.x)), y0 = Math.min(...xs.map((p) => p.y))
     const x1 = Math.max(...tables.map((t) => (pos[tk(t.ref)]?.x ?? 0) + BW)), y1 = Math.max(...tables.map((t) => (pos[tk(t.ref)]?.y ?? 0) + boxH(t)))
     const k = Math.min(1.2, Math.max(MIN_K, Math.min((r.width - 40) / (x1 - x0), (r.height - 40) / (y1 - y0))))
     setView({ k, x: 20 - x0 * k + (r.width - 40 - (x1 - x0) * k) / 2, y: 20 - y0 * k })
   }
-  useEffect(() => { fit() }, [tables.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  // a diagram tab that is restored behind another one has no size yet: it is fitted when it is first on screen, not to nothing
+  const [sized, setSized] = useState(false)
+  useEffect(() => {
+    const el = svg.current; if (!el || sized) return
+    const ro = new ResizeObserver(() => { if (el.clientWidth) setSized(true) })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [sized])
+  useEffect(() => { fit() }, [tables.length, sized]) // eslint-disable-line react-hooks/exhaustive-deps
   // opened from a table's menu: that table sits in the middle of the canvas at full size
   useEffect(() => {
     const t = centerOn && byKey.get(centerOn), p = t && pos[tk(t.ref)], r = svg.current?.getBoundingClientRect()
-    if (t && p && r) setView(clampView({ k: 1, x: r.width / 2 - (p.x + BW / 2), y: r.height / 2 - (p.y + boxH(t) / 2) }))
-  }, [centerOn, tables.length]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (t && p && r?.width) setView(clampView({ k: 1, x: r.width / 2 - (p.x + BW / 2), y: r.height / 2 - (p.y + boxH(t) / 2) }))
+  }, [centerOn, tables.length, sized]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const down = (e: React.PointerEvent) => {
     if (e.button === 2) return // the right button opens a table's menu: with the pointer captured, that event would name the canvas and not the table
@@ -187,16 +196,16 @@ export function DiagramCanvas({ tables, storageKey, query, centerOn, canLink, co
             const fkCols = new Set(t.fks.flatMap((f) => f.columns)), match = !q || t.ref.Name.toLowerCase().includes(q)
             return (
               <g key={k} data-tbl={k} transform={`translate(${p.x} ${p.y})`} opacity={match ? 1 : 0.3}>
-                <rect width={BW} height={boxH(t)} rx={2} fill="var(--panel)" stroke={tint(t) ?? `hsl(${hue(t)} 40% 50% / .7)`} />
-                <rect width={BW} height={HEAD} rx={2} fill={tint(t) ?? `hsl(${hue(t)} 45% 50% / .28)`} fillOpacity={tint(t) ? 0.3 : 1} data-head={k} className="cursor-move"><title>Drag to move</title></rect>
+                <rect width={BW} height={boxH(t)} rx={R} fill="var(--panel)" stroke={tint(t) ?? `hsl(${hue(t)} 40% 50% / .7)`} />
+                <path d={`M0,${HEAD} V${R} Q0,0 ${R},0 H${BW - R} Q${BW},0 ${BW},${R} V${HEAD} Z`} fill={tint(t) ?? `hsl(${hue(t)} 45% 50% / .28)`} fillOpacity={tint(t) ? 0.3 : 1} data-head={k} className="cursor-move"><title>Drag to move</title></path>
                 <g data-open transform={`translate(${BW - 52} 5)`} className="cursor-pointer" role="button" aria-label={`Open the structure of ${t.ref.Name}`} onClick={() => onStructure(t.ref)}>
-                  <rect width={46} height={18} rx={2} fill="var(--canvas)" stroke="var(--rule-2)" /><text x={23} y={12.5} fontSize={10.5} textAnchor="middle" fill="var(--ink-2)">Open</text>
+                  <rect width={46} height={18} rx={4} fill="var(--canvas)" stroke="var(--rule-2)" /><text x={23} y={12.5} fontSize={11} className="font-sans" fontWeight={500} textAnchor="middle" fill="var(--ink-2)">Open</text>
                 </g>
-                <text x={10} y={18} fontSize={12.5} fontWeight={600} fill="var(--ink)" pointerEvents="none">{t.ref.Name.length > 20 ? t.ref.Name.slice(0, 19) + '…' : t.ref.Name}</text>
+                <text x={10} y={18} fontSize={13} fontWeight={600} fill="var(--ink)" pointerEvents="none">{t.ref.Name.length > 20 ? t.ref.Name.slice(0, 19) + '…' : t.ref.Name}</text>
                 {t.columns.map((c, i) => (
                   <g key={c.name} data-col={c.name} transform={`translate(0 ${HEAD + i * ROWH})`}>
-                    <text x={10} y={14} fontSize={11.5} fill={c.pk ? 'var(--accent)' : 'var(--ink)'} pointerEvents="none">{c.pk ? '# ' : fkCols.has(c.name) ? '→ ' : '  '}{c.name.length > 16 ? c.name.slice(0, 15) + '…' : c.name}</text>
-                    <text x={BW - 22} y={14} fontSize={10.5} fill="var(--ink-3)" textAnchor="end" pointerEvents="none">{c.type.length > 12 ? c.type.slice(0, 11) + '…' : c.type}</text>
+                    <text x={10} y={14} fontSize={12} fill={c.pk ? 'var(--accent)' : 'var(--ink)'} pointerEvents="none">{c.pk ? '# ' : fkCols.has(c.name) ? '→ ' : '  '}{c.name.length > 16 ? c.name.slice(0, 15) + '…' : c.name}</text>
+                    <text x={BW - 22} y={14} fontSize={11} fill="var(--ink-3)" textAnchor="end" pointerEvents="none">{c.type.length > 12 ? c.type.slice(0, 11) + '…' : c.type}</text>
                     {canLink && <circle cx={BW - 10} cy={10} r={4.5} data-link={c.name} data-t={k} className="cursor-crosshair" fill="var(--canvas)" stroke={edge(t, tint(t))}><title>Drag onto another table to add a foreign key from {c.name}</title></circle>}
                   </g>
                 ))}

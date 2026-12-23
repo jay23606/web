@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type FilterSet, type ObjRef, type Plan } from '../../utils/api'
+import { INTRO } from './form'
 import { Dialog } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { ACTIONS, ROW, msg } from '../shell/ui'
@@ -24,10 +25,10 @@ export function BulkUpdateDialog({ sid, obj, filters, columns, first, onPlan, on
   }
   return (
     <Dialog title={`Bulk update ${obj.Name}`} onClose={onClose}>
-      <p className="mt-0 text-ink-2">{active ? <>Sets these columns on every row the current filter matches{n.data ? <>: <b className="text-ink font-semibold">{n.data.n} row{n.data.n === 1 ? '' : 's'}</b></> : ''}.</> : 'Add a filter first: a bulk update without one is refused, so a slip cannot rewrite the whole table.'}</p>
+      <p className={INTRO}>{active ? <>Sets these columns on every row the current filter matches{n.data ? <>: <b className="text-ink font-semibold">{n.data.n} row{n.data.n === 1 ? '' : 's'}</b></> : ''}.</> : 'Add a filter first: a bulk update without one is refused, so a slip cannot rewrite the whole table.'}</p>
       {rows.map((r, i) => (
         <div key={i} className={ROW}>
-          <Select className="w-44 flex-none" aria-label={`Column ${i + 1}`} value={r.col} onChange={(v) => set(i, { col: v })} options={columns} />
+          <Select className="w-44 flex-none max-[760px]:w-full" aria-label={`Column ${i + 1}`} value={r.col} onChange={(v) => set(i, { col: v })} options={columns} />
           <span className="font-mono text-ink-2">=</span>
           <input className="flex-1 min-w-0" aria-label={`Value ${i + 1}`} disabled={r.isNull} value={r.isNull ? '' : r.val} onChange={(e) => set(i, { val: e.target.value })} />
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={r.isNull} onChange={(e) => set(i, { isNull: e.target.checked })} />NULL</label>

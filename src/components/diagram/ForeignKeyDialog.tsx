@@ -9,7 +9,7 @@ import { Dialog, askMatch } from '../shell/Dialogs'
 import { Icon } from '../shell/Icon'
 import { Select } from '../shell/Select'
 import { ACTIONS, ROW, msg } from '../shell/ui'
-import { FIELD, LABEL } from '../tools/form'
+import { CHECK, FIELD, INTRO, LABEL } from '../tools/form'
 
 // FkDialog loads the source table's definition, adds the key to the "new" side and posts old / new to /structure/plan.
 export function FkDialog({ sid, from, col, to, onPlan, onClose }: { sid: string; from: DiagramTable; col: string; to: DiagramTable; onPlan: (p: Plan) => void; onClose: () => void }) {
@@ -40,16 +40,17 @@ export function FkDialog({ sid, from, col, to, onPlan, onClose }: { sid: string;
   return (
     <Dialog title="Add foreign key" onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); go() }}>
-        <p className="text-ink-2 mt-0"><b className="font-mono text-small font-medium text-ink">{from.ref.Name}</b> references <b className="font-mono text-small font-medium text-ink">{to.ref.Name}</b>. You preview the statement before it is sent.</p>
+        <p className={INTRO}><b className="font-mono text-small font-medium text-ink">{from.ref.Name}</b> references <b className="font-mono text-small font-medium text-ink">{to.ref.Name}</b>. You preview the statement before it is sent.</p>
         {defQ.isLoading && <div className="text-ink-2">Loading the table…</div>}
         {defQ.error && <div className="text-del">{defQ.error.message}</div>}
         {pairs.map((p, i) => (
           <div key={i} className={ROW}>
+            <span className={`${LABEL} ${i ? 'max-[760px]:hidden' : ''}`} aria-hidden>{i ? '' : 'Columns'}</span>
             <Select className={FIELD} aria-label={`Column ${i + 1}`} value={p[0]} onChange={(v) => setPair(i, 0, v)} options={mine} /><Icon n="right" className="text-ink-3" />
             <Select className={FIELD} aria-label={`Referenced column ${i + 1}`} value={p[1]} onChange={(v) => setPair(i, 1, v)} options={theirs} />
             {pairs.length > 1 && <button type="button" className="btn-ghost" aria-label={`Remove pair ${i + 1}`} onClick={() => setPairs(pairs.filter((_, j) => j !== i))}>Remove</button>}
           </div>))}
-        <button type="button" onClick={() => setPairs([...pairs, [mine.find((m) => !pairs.some((p) => p[0] === m)) ?? mine[0], nextRef()]])}>Add column pair</button>
+        <div className={CHECK}><button type="button" onClick={() => setPairs([...pairs, [mine.find((m) => !pairs.some((p) => p[0] === m)) ?? mine[0], nextRef()]])}>Add column pair</button></div>
         <div className={ROW}><label className={LABEL} htmlFor="fk-name">Name</label><input id="fk-name" className={FIELD} value={name} onChange={(e) => setName(e.target.value)} /></div>
         <div className={ROW}><label className={LABEL}>On update</label><Select className={FIELD} aria-label="On update" value={onUpdate} onChange={setUpd} options={FK_ACTIONS} /></div>
         <div className={ROW}><label className={LABEL}>On delete</label><Select className={FIELD} aria-label="On delete" value={onDelete} onChange={setDel} options={FK_ACTIONS} /></div>

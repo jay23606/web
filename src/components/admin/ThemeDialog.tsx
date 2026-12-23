@@ -61,7 +61,7 @@ function ThemePreview({ name }: { name: string }) {
     <figure className="m-0 flex flex-col min-h-0 min-w-0" aria-label={`Preview of ${name}`}>
       <div data-theme={t.data?.Name === 'light' ? 'light' : 'dark'} style={style} aria-hidden
         className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-lg border border-rule-2 bg-[var(--window-bg,var(--canvas))] text-ink font-mono text-small leading-[1.5] [color-scheme:inherit]">
-        <div className="flex items-center gap-2 px-2.5 py-1.5 bg-[var(--tabs-bg,var(--panel))] border-b border-rule">
+        <div className="flex items-center gap-2 px-2.5 py-1.5 whitespace-nowrap overflow-hidden bg-[var(--tabs-bg,var(--panel))] border-b border-rule">
           <span className="px-2 rounded-sm bg-accent text-on-accent font-semibold">◆ shop</span>
           <span className="px-1.5 rounded-sm border border-[var(--c-green,#9ece6a)] text-[var(--c-green,#9ece6a)] text-caption">development</span>
           <span className="text-ink-3">localhost</span>
@@ -75,7 +75,7 @@ function ThemePreview({ name }: { name: string }) {
             <div className="px-2.5 text-ink-2">ƒ total()</div>
           </div>
           <div className="flex flex-col min-w-0 min-h-0">
-            <div className="flex bg-[var(--tabs-bg,var(--panel))] border-b border-rule">
+            <div className="flex whitespace-nowrap overflow-hidden bg-[var(--tabs-bg,var(--panel))] border-b border-rule">
               <span className="px-3 py-1 border-b-2 border-accent bg-[var(--tab-active-bg,transparent)] text-ink">customers</span>
               <span className="px-3 py-1 text-ink-2">orders</span><span className="px-3 py-1 text-ink-2">SQL 1</span>
             </div>

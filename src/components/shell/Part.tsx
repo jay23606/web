@@ -41,9 +41,9 @@ export function part<P extends object>(name: string, load: () => Promise<Compone
     if (!state || state === 'here') return null
     const failed = state === 'failed'
     const said = <p className="m-0" role="alert">{name} could not be loaded. Check that manydb is running, then try again. If manydb was updated after this page was opened, reload the page.</p>
-    const ways = <><button className="btn-primary" onClick={() => { held.current = true; setState(''); setTries((n) => n + 1) }}>Try again</button><button onClick={() => location.reload()}>Reload the page</button></>
-    if (dialog) return <Dialog title={failed ? 'Not loaded' : 'Loading…'} onClose={(p as { onClose?: () => void }).onClose ?? (() => {})}>{failed ? <>{said}<div className={ACTIONS}>{ways}</div></> : <Loading />}</Dialog>
-    return failed ? <div ref={box} className="px-8 py-14 max-w-[56ch] text-ink-2 text-title leading-normal">{said}<p className="mt-4 mb-0 flex flex-wrap gap-2">{ways}</p></div> : <Loading />
+    const again = <button className="btn-primary" onClick={() => { held.current = true; setState(''); setTries((n) => n + 1) }}>Try again</button>, reload = <button onClick={() => location.reload()}>Reload the page</button>
+    if (dialog) return <Dialog title={failed ? 'Not loaded' : 'Loading…'} onClose={(p as { onClose?: () => void }).onClose ?? (() => {})}>{failed ? <>{said}<div className={ACTIONS}>{reload}{again}</div></> : <Loading />}</Dialog>
+    return failed ? <div ref={box} className="px-8 py-14 max-w-[56ch] text-ink-2 text-title leading-normal">{said}<p className="mt-4 mb-0 flex flex-wrap gap-2">{again}{reload}</p></div> : <Loading />
   }
   return Part
 }

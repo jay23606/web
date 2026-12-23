@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { ApiError, api, type SessionInfo } from '../../utils/api'
 import { Dialog, confirm } from './Dialogs'
+import { INTRO } from '../tools/form'
 import { Icon } from './Icon'
 import { ACTIONS, msg } from './ui'
 
@@ -33,12 +34,13 @@ export function SafeModeDialog({ sid, info, onClose, onDone }: { sid: string; in
         </div>
       ) : (
         <form onSubmit={(e) => { e.preventDefault(); go(pick, pw) }}>
-          <p className="text-ink-2 mt-0">Enter the database password to change safe mode.</p>
+          <p className={INTRO}>Enter the database password to change safe mode.</p>
           <input type="password" autoFocus className="w-full" aria-label="Database password" value={pw} onChange={(e) => setPw(e.target.value)} />
+          {err && <div role="alert" className="text-del mt-2">{err}</div>}
           <div className={ACTIONS}><button type="button" onClick={() => { setPick(null); setErr('') }}>Back</button><button className="btn-primary" type="submit" disabled={!pw}>Change</button></div>
         </form>
       )}
-      {err && <div role="alert" className="text-del mt-2">{err}</div>}
+      {pick === null && err && <div role="alert" className="text-del mt-2">{err}</div>}
     </Dialog>
   )
 }

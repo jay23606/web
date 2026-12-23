@@ -30,7 +30,7 @@ export function PluginsDialog({ sid, ctx, onClose, onSql, notify }: { sid: strin
   }
   return (
     <Dialog title={out ? out.name : 'Plugins'} onClose={onClose}>
-      {out ? <pre>{out.text || '(no output)'}</pre> : (
+      {out ? <pre className="wrap-anywhere">{out.text || '(no output)'}</pre> : (
         <>
           {q.isLoading && <div className="text-ink-2">Loading…</div>}
           {q.error && <div className="text-del">{q.error.message}</div>}

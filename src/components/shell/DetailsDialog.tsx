@@ -19,10 +19,10 @@ export function DetailsDialog({ sid, info, onClose, onSaved }: { sid: string; in
   return (
     <Dialog title="Connection details" onClose={onClose}>
       <div className="grid grid-cols-[128px_minmax(0,1fr)] gap-x-3 gap-y-2 items-baseline">{rows.filter(([, v]) => v).map(([k, v]) => <Fragment key={k}><span className="text-ink-2">{k}</span><span className={`wrap-anywhere ${WORDS.has(k) ? '' : 'font-mono text-small'}`}>{v}</span></Fragment>)}</div>
-      <div className="flex items-center gap-2 mt-4 max-[760px]:flex-wrap"><span className="w-32 flex-none mr-1 text-ink-2">Colour</span>
+      <div className="flex items-start gap-3 mt-4"><span className="w-32 flex-none text-ink-2">Colour</span><div className="flex-1 min-w-0 flex flex-wrap items-center gap-2 -mt-0.5">
         {SWATCHES.map((c) => <button key={c} className={`w-6 h-6 p-0 rounded-md ${color === c ? 'outline outline-2 outline-offset-2 outline-ink' : ''}`} style={{ background: themed(c) }} aria-label={`Use ${presetName(c) ?? c}`} aria-pressed={color === c} onClick={() => setColor(c)} />)}
         <input type="color" aria-label="Pick a colour" className="w-8 h-6 p-0.5" value={/^#[0-9a-f]{6}$/i.test(color) ? color : '#7aa2f7'} onChange={(e) => setColor(e.target.value)} />
-        <button className="btn-ghost" disabled={!color} onClick={() => setColor('')}>Default</button></div>
+        <button className="btn-ghost" disabled={!color} onClick={() => setColor('')}>Default</button></div></div>
       {err && <div role="alert" className="text-del mt-2">{err}</div>}
       <div className={ACTIONS}><button onClick={onClose}>Close</button><button className="btn-primary" disabled={color === (info.color || '')} onClick={save}>Save colour</button></div>
     </Dialog>

@@ -42,7 +42,7 @@ export function PublishDialog({ what, notify, onClose }: { what: Publishing; not
       {q.error && <div className="text-del" role="alert">{q.error.message}</div>}
       {q.data?.length === 0 && NONE}
       {dest && <form onSubmit={(e) => { e.preventDefault(); publish() }}>
-        <div className={ROW}><label className={LABEL}>Shared folder</label><Select className={FIELD} look="choice" aria-label="Shared folder" value={dest.path} onChange={setTo} options={q.data!.map((f) => ({ value: f.path, label: label(f, q.data!) }))} /></div>
+        <div className={ROW}><label className={LABEL}>Shared folder</label><Select className={FIELD} aria-label="Shared folder" value={dest.path} onChange={setTo} options={q.data!.map((f) => ({ value: f.path, label: label(f, q.data!) }))} /></div>
         <div className={ROW}><label className={LABEL} htmlFor="pub-name">Name</label><input id="pub-name" className={FIELD} value={name} onChange={(e) => setName(e.target.value)} /></div>
         {!what.board && <div className={ROW}><label className={LABEL} htmlFor="pub-folder">Folder in it</label><input id="pub-folder" className={FIELD} placeholder="empty: the top level" value={folder} onChange={(e) => setFolder(e.target.value)} /></div>}
         {err && <div className="text-del" role="alert">{err}</div>}
@@ -84,7 +84,7 @@ export function SharedDialog({ notify, onClose }: { notify: (m: string) => void;
         <div className="text-ink-2 mb-2 [overflow-wrap:anywhere]">To <span className="font-mono text-small text-ink">{look.remote}</span></div>
         {look.files.length > 0 && <div className="mb-3">Files to commit:<ul className="m-0 mt-1 pl-5 font-mono text-small">{look.files.map((c) => <li key={c.path}>{c.path} <span className="font-sans text-ink-2">{c.new ? 'new' : 'changed'}</span></li>)}</ul></div>}
         {look.commits.length > 0 && <div className="mb-3">Commits that were not pushed yet:<ul className="m-0 mt-1 pl-5 text-small">{look.commits.map((c, k) => <li key={k}>{c}</li>)}</ul></div>}
-        {look.diff && <pre className="overscroll-contain" aria-label="What will be committed" tabIndex={0}>{look.diff}</pre>}
+        {look.diff && <pre className="overscroll-contain wrap-anywhere" aria-label="What will be committed" tabIndex={0}>{look.diff}</pre>}
         {look.files.length > 0 && <div className={ROW}><label className={LABEL} htmlFor="push-message">Message</label><input id="push-message" className={`${FIELD} font-sans text-body`} value={message} onChange={(e) => setMessage(e.target.value)} /></div>}
         <div className={ACTIONS}><button type="button" onClick={() => setLook(null)}>Back</button><button className="btn-primary" disabled={!!busy || (look.files.length > 0 && !message.trim())}>{busy ? 'Pushing…' : look.files.length ? 'Commit and push' : 'Push'}</button></div>
       </form>}
