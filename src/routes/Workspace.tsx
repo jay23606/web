@@ -1185,14 +1185,13 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
   const renameQuery = async (s: { Path: string; Name: string }) => {
     const n = (await ask('Rename saved query', s.Name))?.trim()
     if (!n || n === s.Name) return
-    const dirPart = s.Path.includes('/') ? s.Path.slice(0, s.Path.lastIndexOf('/') + 1) : ''
-    try { await api('POST', '/queries/rename', { from: s.Path, to: dirPart + (n.endsWith('.sql') ? n : n + '.sql') }); saved.refetch() } catch (e) { fail('Could not rename')(e) }
+    try { await api('POST', '/queries/rename', { from: s.Path, name: n }); saved.refetch() } catch (e) { fail('Could not rename')(e) }
   }
   const delQuery = async (s: { Path: string; Name: string }) => {
     if (!(await confirm(`Delete the saved query ${s.Name}?`, undefined, 'Delete'))) return
     try { await api('DELETE', '/queries/' + encPath(s.Path)); saved.refetch() } catch (e) { fail('Could not delete')(e) }
   }
-  const moveQuery = async (s: { Path: string }, folder: string) => { // POST /queries/rename moves the file; a folder is part of the path
+  const moveQuery = async (s: { Path: string }, folder: string) => { // the same file name in another folder: the query keeps its name
     const base = s.Path.slice(s.Path.lastIndexOf('/') + 1), to = (folder ? folder.replace(/\/$/, '') + '/' : '') + base
     if (to === s.Path) return
     try { await api('POST', '/queries/rename', { from: s.Path, to }); saved.refetch() } catch (e) { fail('Could not move')(e) }
