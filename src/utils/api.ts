@@ -45,10 +45,12 @@ export class ApiError extends Error {
 }
 
 // Requests that run user queries are tracked, so cancel_queries can abort whatever is in flight.
-const inflight = new Set<AbortController>()
+const inflight = new Map<AbortController, string>() // -> its path
 const CANCELLABLE = /^\/sessions\/[^/]+\/(exec|rows|count|explain)(\/|$)/
 export const inflightCount = () => inflight.size
-export function cancelInflight() { const n = inflight.size; inflight.forEach((c) => c.abort()); inflight.clear(); return n }
+// statementRuns: leaving the page cancels it, so the browser asks first. Not for rows and counts that only load a table.
+export const statementRuns = () => [...inflight.values()].some((p) => /\/exec(\/|$)/.test(p))
+export function cancelInflight() { const n = inflight.size; inflight.forEach((_, c) => c.abort()); inflight.clear(); return n }
 
 // RAN is sent once a statement ran or a change was sent, also one that failed or was cancelled: the server has added it to the history.
 export const RAN = 'manydb:ran'
@@ -61,7 +63,7 @@ export const etags: Record<string, string> = {}
 export async function api<T = any>(method: string, path: string, body?: unknown, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> {
   let own: AbortController | undefined
   if (method === 'POST' && CANCELLABLE.test(path)) {
-    own = new AbortController(); inflight.add(own)
+    own = new AbortController(); inflight.set(own, path)
     signal?.addEventListener('abort', () => own!.abort())
     signal = own.signal
   }
@@ -73,19 +75,31 @@ function signedOut(path: string, status: number, body: any) { if (status === 401
 // told announces that a session is on another database or schema than this page shows (Workspace.tsx answers)
 function told(path: string, body: any) { const m = movedTo(path, body); if (m) window.dispatchEvent(new CustomEvent('manydb:moved', { detail: m })) }
 
+// NoAnswer: manydb itself did not answer. The browser's own words ("Failed to fetch", "Load failed") say nothing to anybody.
+export class NoAnswer extends Error {}
+const cut = (path: string) => (e: unknown): never => {
+  throw e instanceof TypeError ? new NoAnswer(`The manydb server does not answer: it was stopped, or the network is down.${/\/exec(\/|$)/.test(path) ? ' If the statement was under way, look whether it ran before you run it again.' : ''}`) : e
+}
+const reach = (path: string, init: RequestInit) => fetch('/api' + path, init).catch(cut(path))
+
+// troubled announces that a statement ran but could not be written to the history (Workspace.tsx shows it). A moment later: "saved" and
+// the like come right after the answer, and there is one message line.
+export function troubled(d: any) { if (d?.trouble) setTimeout(() => window.dispatchEvent(new CustomEvent('manydb:trouble', { detail: d.trouble })), 100) }
+
 async function send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> {
-  const res = await fetch('/api' + path, {
+  const res = await reach(path, {
     method, signal,
     headers: { Authorization: 'Bearer ' + token(), ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...placeHeaders(path), ...headers },
     body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
   })
   const tag = res.headers.get('ETag')
   if (tag && method === 'GET') etags[path] = tag
-  const text = await res.text() // an aborted or truncated body throws here instead of becoming {}
+  const text = await res.text().catch(cut(path)) // an aborted or truncated body throws here instead of becoming {}
   let data: any = {}
   if (text) { try { data = JSON.parse(text) } catch (e) { if (res.ok) throw e } }
   if (res.status === 423) window.dispatchEvent(new Event('manydb:lock')) // the server is locked (another tab, or a restart): show the lock (Lock.tsx LOCK_EVENT)
   told(path, data)
+  troubled(data)
   signedOut(path, res.status, data)
   if (!res.ok) throw new ApiError(res.status, data.error ?? res.statusText, data)
   return data as T
@@ -95,9 +109,9 @@ async function send<T>(method: string, path: string, body?: unknown, signal?: Ab
 // carry the bearer token, so this reads the body itself. An error before the stream starts is the usual JSON error (ApiError).
 export async function stream(method: string, path: string, body: unknown, onEvent: (name: string, data: any) => void, signal?: AbortSignal): Promise<void> {
   let own: AbortController | undefined
-  if (method === 'POST' && CANCELLABLE.test(path)) { own = new AbortController(); inflight.add(own); signal?.addEventListener('abort', () => own!.abort()); signal = own.signal }
+  if (method === 'POST' && CANCELLABLE.test(path)) { own = new AbortController(); inflight.set(own, path); signal?.addEventListener('abort', () => own!.abort()); signal = own.signal }
   try {
-    const res = await fetch('/api' + path, { method, signal, headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json', ...placeHeaders(path) }, body: body === undefined ? undefined : JSON.stringify(body) })
+    const res = await reach(path, { method, signal, headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json', ...placeHeaders(path) }, body: body === undefined ? undefined : JSON.stringify(body) })
     if (!res.ok) {
       const text = await res.text(); let data: any = {}
       try { data = JSON.parse(text) } catch { /* not JSON */ }
@@ -107,7 +121,7 @@ export async function stream(method: string, path: string, body: unknown, onEven
     const rd = res.body!.getReader(), dec = new TextDecoder()
     let buf = ''
     for (;;) {
-      const { value, done } = await rd.read()
+      const { value, done } = await rd.read().catch(cut(path))
       if (done) break
       buf += dec.decode(value, { stream: true })
       for (let at = buf.indexOf('\n\n'); at >= 0; at = buf.indexOf('\n\n')) {
@@ -124,7 +138,7 @@ function decodeName(n: string) { try { return decodeURIComponent(n) } catch { re
 
 // download posts a request (a GET when there is no body) whose answer is a file and returns it with the name the server chose.
 export async function download(path: string, body?: unknown): Promise<{ blob: Blob; name: string }> {
-  const res = await fetch('/api' + path, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json', ...placeHeaders(path) }, body: body === undefined ? undefined : JSON.stringify(body) })
+  const res = await reach(path, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json', ...placeHeaders(path) }, body: body === undefined ? undefined : JSON.stringify(body) })
   if (!res.ok) {
     let msg = res.statusText
     try { const b = await res.json(); msg = b.error ?? msg; signedOut(path, res.status, b) } catch { /* not JSON */ }
@@ -190,6 +204,7 @@ export type SessionInfo = {
   level: string; levelLabel: string; rowLimit: number; color: string; tag: string; encoding?: string
   readOnly?: boolean; open?: OpenTarget | null; pinnable?: boolean
   host?: string; port?: number; user?: string; sslMode?: string; ssh?: boolean
+  place?: string // a mark of the server, account or file the connection leads to; equal marks = the same place
 }
 export type ObjRef = { Schema: string; Name: string; Kind: string }
 export type DbObject = ObjRef & { Detail: string }
