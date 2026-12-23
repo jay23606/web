@@ -95,3 +95,32 @@ test('The structure editor by keyboard: the focus stays with what was pressed, m
   await page.keyboard.press('Escape')
   await expect(button(page, 'Preview changes')).toBeFocused()
 })
+
+test('The prefix keys act on the structure draft while it shows, not on the rows staged behind it', async ({ page }) => {
+  const press = async (k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await expect(item(page, 'customers')).toBeVisible()
+  await item(page, 'customers').click()
+  await expect(page.getByRole('gridcell', { name: 'Ann', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Add row' }).first().click() // staged in the data view
+  await page.getByRole('button', { name: 'View', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: 'Structure' }).click()
+  await expect(page.getByLabel('Column 2 name')).toHaveValue('name')
+  await press('s')
+  await expect(page.getByText('No structure changes').first()).toBeVisible()
+  for (const key of ['P', 's']) {
+    await page.getByLabel('Column 2 name').fill('full_name')
+    await press(key)
+    await expect(page.getByRole('dialog')).toContainText('RENAME COLUMN')
+    await expect(page.getByRole('dialog')).not.toContainText('INSERT')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+  await press('Backspace')
+  await expect(page.getByLabel('Column 2 name')).toHaveValue('name')
+  await press('z')
+  await page.getByRole('button', { name: 'View', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: 'Data' }).click()
+  await expect(page.getByText('new row').first()).toBeVisible() // the staged row is still there
+})
