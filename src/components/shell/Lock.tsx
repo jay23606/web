@@ -1,9 +1,11 @@
 // The passcode lock. With [security] passcode set the page asks for it at start, after lock_after_mins without input, and on the `lock` action.
 // The page behind is hidden (display: none and inert), not covered, so nothing is readable or focusable; it stays mounted so unsent edits survive.
+// Its open menus are in there too (LAYERS), and no key gets to it (keysLocked in utils/keys.ts).
 // The server refuses every API call but the lock screen's while locked (passcode.go), so the token in sessionStorage is no way around it.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '../../utils/api'
+import { LAYERS, useReturnFocus } from './Layer'
 
 export const LOCK_EVENT = 'manydb:lock'
 
@@ -32,14 +34,11 @@ export function Lock({ on, afterMins, ready = true, children }: { on: boolean; a
     ev.forEach((e) => window.addEventListener(e, bump, { passive: true }))
     return () => { clearTimeout(t); ev.forEach((e) => window.removeEventListener(e, bump)) }
   }, [on, locked, afterMins])
-  // while locked no key reaches the workspace's shortcuts (this listener is registered first, so it runs first)
-  useEffect(() => {
+  useLayoutEffect(() => { // while locked no key reaches the page (keysLocked)
     if (!locked) return
     document.documentElement.dataset.locked = '1'
-    const stop = (e: KeyboardEvent) => { if (e.target !== input.current) { e.stopImmediatePropagation(); e.preventDefault() } }
-    window.addEventListener('keydown', stop, true)
     input.current?.focus()
-    return () => { delete document.documentElement.dataset.locked; window.removeEventListener('keydown', stop, true) }
+    return () => { delete document.documentElement.dataset.locked }
   }, [locked])
   const unlock = async () => {
     setBusy(true); setErr('')
@@ -48,9 +47,10 @@ export function Lock({ on, afterMins, ready = true, children }: { on: boolean; a
   if (!ready) return null // meta is not known yet: a passcode may be set, so the workspace does not render (or query) first
   return (
     <>
-      {built.current && <div className="h-full" hidden={locked} {...(locked ? { inert: true } : {})}>{children}</div>}
+      {built.current && <div className="h-full" hidden={locked} {...(locked ? { inert: true } : {})}>{children}<div id={LAYERS} /></div>}
       {locked && (
         <form className="max-w-[360px] mx-auto mt-[18vh] px-4 flex flex-col gap-3" role="dialog" aria-modal="true" aria-label="Locked" onSubmit={(e) => { e.preventDefault(); if (pw) unlock() }}>
+          <GiveBack />
           <h1 className="m-0 text-display leading-[1.1] tracking-[-.02em] font-semibold">Locked</h1>
           <input ref={input} type="password" autoFocus autoComplete="off" aria-label="Passcode" placeholder="Passcode" value={pw} onChange={(e) => setPw(e.target.value)} />
           {err && <div className="text-del" role="alert">{err}</div>}
@@ -60,3 +60,6 @@ export function Lock({ on, afterMins, ready = true, children }: { on: boolean; a
     </>
   )
 }
+
+// GiveBack: after unlocking the focus is where it was, in the cell editor or the SQL
+function GiveBack() { useReturnFocus(); return null }
