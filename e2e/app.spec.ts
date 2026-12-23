@@ -65,6 +65,28 @@ test.describe('connections page', () => {
     await expect(page.getByLabel('Host', { exact: true })).toBeVisible()
   })
 
+  test('the section list of the form goes to a group and follows the scroll, and a file has no sign-in', async ({ page }) => {
+    await page.goto('/')
+    await page.getByTitle('New PostgreSQL connection').click()
+    const list = page.getByRole('navigation', { name: 'Sections' }), entry = (name: string) => list.getByRole('button', { name, exact: true })
+    await expect(entry('Where')).toHaveAttribute('aria-current', 'true')
+    for (const name of ['Safety', 'Organise', 'Sign-in']) { // the last two groups are too near the end to reach the top
+      await entry(name).click()
+      await expect(page.getByRole('heading', { name, exact: true })).toBeInViewport()
+      await expect(entry(name)).toHaveAttribute('aria-current', 'true')
+      await expect(list.locator('[aria-current]')).toHaveCount(1)
+    }
+    await page.getByLabel('Host', { exact: true }).hover()
+    await page.mouse.wheel(0, 5000)
+    await expect(entry('Safety')).toHaveAttribute('aria-current', 'true')
+    await page.mouse.wheel(0, -5000)
+    await expect(entry('Where')).toHaveAttribute('aria-current', 'true')
+    await page.keyboard.press('Escape')
+    await page.getByTitle('New SQLite connection').click()
+    await expect(entry('Network')).toBeVisible()
+    await expect(entry('Sign-in')).toHaveCount(0)
+  })
+
   test('an error of Save is in view, wherever the form is scrolled to', async ({ page }) => {
     await page.goto('/')
     await page.getByTitle('New MySQL connection').click()
