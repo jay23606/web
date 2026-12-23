@@ -555,10 +555,10 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       case 'rename_tab': return rename(id)
       case 'move_tab_left': return moveTab(id, -1)
       case 'move_tab_right': return moveTab(id, 1)
-      case 'copy_link': { // (a plain link: the token fragment would hand the API to whoever the link is pasted to) a table or saved-query tab copies its own link, any other tab the workspace link
+      case 'copy_link': { // (a plain link: the token fragment would hand the API to whoever the link is pasted to) a table or saved-query tab copies its own link, any other tab the workspace link. The database is left out only where there is one and never another
         const t = tabs.find((x) => x.id === id), path = t?.kind === 'query' ? t.saved?.Path : undefined
         const fs = t ? liveFilters.current[t.id] ?? (t.kind === 'table' ? t.filters : undefined) : undefined // the filters applied now, not the ones the tab opened with
-        const rel = t?.kind === 'table' ? tableLink(sid, t.obj.Schema, t.obj.Name, i.caps.NoDatabases ? '' : showing(sid)?.database ?? i.database, fs?.Filters?.length ? fs : undefined) : path ? queryLink(sid, path) : `/s/${sid}`
+        const rel = t?.kind === 'table' ? tableLink(sid, t.obj.Schema, t.obj.Name, (nDbs ?? 0) < 2 && i.caps.NoDatabases ? '' : showing(sid)?.database ?? i.database, fs?.Filters?.length ? fs : undefined) : path ? queryLink(sid, path) : `/s/${sid}`
         return void copyText(location.origin + rel).then(() => notify('Copied the link'), (e) => notify(String(e)))
       }
       case 'open_window': return openWindow(`/s/${sid}`) // the token is handed over through storage, not the URL (WU-5)

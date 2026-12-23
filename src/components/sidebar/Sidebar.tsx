@@ -178,7 +178,7 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
   const schemaOps = info.caps.Schemas && info.caps.Dialect === 'postgres'
   onAction.current = (a) => {
     switch (a) {
-      case 'new_database': if (info.caps.NoDatabases) notify(cannot(info.driver, `create a ${info.caps.DatabaseNoun || 'database'}`)); else setCreate('database'); return true // the database picker's menu asks for it
+      case 'new_database': if (info.caps.NoDatabases || info.caps.NoNewDB) notify(cannot(info.driver, `create a ${info.caps.DatabaseNoun || 'database'}`)); else setCreate('database'); return true // the database picker's menu asks for it
       case 'sidebar_search': filterBox.current?.focus(); filterBox.current?.select(); return true
       case 'new_schema': if (schemaOps) newSchema(); else notify(noSchemas(info.caps, info.driver)); return true
       case 'mark': if (last.current) toggleMark(last.current); else notify('Click an item in the list first'); return true
