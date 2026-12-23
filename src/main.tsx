@@ -13,6 +13,7 @@ import { SqlViewer, Workspace, viewerCode, workspaceCode } from './components/pa
 import { Loading, PATIENCE } from './components/shell/Part'
 import { Lock } from './components/shell/Lock'
 import { parseFilter } from './utils/links'
+import { warm } from './utils/warm'
 import { Prompts } from './components/shell/Dialogs'
 import { applyPaneSizes } from './components/shell/Splitter'
 
@@ -23,6 +24,8 @@ window.addEventListener('hashchange', () => { if (/[#&]token=/.test(location.has
 
 // networkMode: manydb and the database are often on this machine, so a laptop without a network must not put requests on hold
 const qc = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false, networkMode: 'always' }, mutations: { networkMode: 'always' } } })
+// the start page has its list: the workspace's code (and the SQL editor's, which it cannot open without) comes in the quiet that follows, so Connect finds it there
+const listed = qc.getQueryCache().subscribe(({ query }) => { if (query.queryKey[0] !== 'conns' || query.state.status !== 'success') return; listed(); warm(workspaceCode.get) })
 
 const root = createRootRoute({ component: function Root() {
   const meta = useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('GET', '/meta'), staleTime: Infinity })
