@@ -17,7 +17,7 @@ import { ExportDialog } from '../tools/ExportDialog'
 import { ImportDialog } from '../tools/ImportDialog'
 import { PageDialog } from './PageDialog'
 import { SetValueDialog } from './SetValueDialog'
-import { dupVals, emptyPend, leftOver, pendCount, rowsText, selectedRows, takeStep, toggleMarks, type Pend, type Step } from '../../utils/pending'
+import { discardQuestion, dupVals, emptyPend, leftOver, pendCount, rowsText, selectedRows, takeStep, toggleMarks, type Pend, type Step } from '../../utils/pending'
 import { SortDialog } from './SortDialog'
 import { TabMenu } from '../shell/TabMenu'
 import { Tree } from './Tree'
@@ -185,6 +185,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   useEffect(() => { onHold?.(() => (pending ? { pend: now, filters, sort, offset, limit } : null)) })
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const clearPending = () => { hist.current = []; undone.current = []; setPend(emptyPend()); setSelected(null) }
+  const discard = async () => {
+    const q = discardQuestion(pending)
+    if (!q || (await confirm(q, undefined, 'Discard'))) clearPending()
+  }
   const guard = async () => pending === 0 || (await confirm('Discard pending changes?', undefined, 'Discard'))
   // the columns are read again too: the structure draft starts from them, so unsent structure changes are asked about
   const reload = async () => { if (structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; if (await guard()) { clearPending(); setNonce((n) => n + 1); cols.refetch() } }
@@ -504,7 +508,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const canChange = (f: () => void) => (res?.editable ? f() : notify(readOnlyWhy))
   const keyActions: Record<string, () => void> = {
     reload_tab: reload, filters: () => setShowBar(!showBar), columns: () => colsMenu.current?.toggle(),
-    add_row: () => (view === 'structure' ? structCtl.current?.add() : canChange(addRow)), duplicate_rows: () => canChange(duplicate), delete_rows: () => (view === 'structure' ? structCtl.current?.del() : canChange(del)), commit, preview: previewSql, discard: clearPending,
+    add_row: () => (view === 'structure' ? structCtl.current?.add() : canChange(addRow)), duplicate_rows: () => canChange(duplicate), delete_rows: () => (view === 'structure' ? structCtl.current?.del() : canChange(del)), commit, preview: previewSql, discard,
     undo: () => step(hist.current, undone.current, 'Nothing to undo'), redo: () => step(undone.current, hist.current, 'Nothing to redo'),
     set_value: () => { if (view === 'structure') return structCtl.current?.toggle(); if (!res?.editable || !selRow || selRow.state === 'deleted') return notify(res?.editable ? 'Select a row first' : 'This result is not editable'); setDlg('setvalue') },
     paste_rows: pasteRows, paste_cells: pasteCells, quick_filter: quickFilter, follow_fk: followFk,
@@ -621,7 +625,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
             <div className="tool-group">
             <button onClick={() => setTrayOpen(!trayOpen)} aria-expanded={trayOpen}>{trayOpen ? 'Hide list' : 'Show list'}</button>
             <button onClick={previewSql}>Preview SQL</button>
-            <button onClick={clearPending}>Discard all</button>
+            <button onClick={discard}>Discard all</button>
             <button className="btn-primary" onClick={commit}>Send changes</button>
             </div>
           </div>
