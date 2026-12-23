@@ -247,7 +247,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     if (!ran.current) return
     ran.current = false
     const on = document.activeElement as HTMLButtonElement | null, v = view.current // a disabled button keeps the focus until the next frame
-    if ((!on || on === document.body || on.disabled) && v?.dom.checkVisibility()) v.focus()
+    if ((!on || on === document.body || on.disabled) && shown && v?.dom.checkVisibility()) v.focus()
   }, [running])
   // POST .../exec/stream: columns, then rows in batches, then done per statement. A cancel keeps the rows that arrived.
   const runStream = async (req: Record<string, unknown>, signal: AbortSignal, keep: ExecItem[], ranOn: (db: string) => void) => {
