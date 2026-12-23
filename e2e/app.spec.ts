@@ -1161,6 +1161,41 @@ test.describe('keyboard', () => {
     await expect(page.getByRole('toolbar', { name: 'Query toolbar' })).toBeVisible()
   })
 
+  test('the connection menu opened by its key takes the keys, and gives the focus back', async ({ page }) => {
+    let slow = false
+    await page.route('**/api/connections', async (r) => { if (slow) await new Promise((d) => setTimeout(d, 600)); await r.continue() })
+    await connect(page, 'shop')
+    slow = true
+    await page.reload() // the start page has read the list of connections already
+    await item(page, 'orders').click()
+    const grid = page.getByRole('grid', { name: 'Table data' }), menu = page.getByRole('menu', { name: 'Connections' }), entry = (n: string) => menu.getByRole('menuitem', { name: n })
+    const press = async (k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }
+    await grid.getByRole('gridcell', { name: '10.5', exact: true }).click()
+    await press('Shift+K')
+    await expect(menu).toBeFocused() // the list is still on its way
+    await page.keyboard.press('Enter')
+    await expect(entry('shop')).toBeFocused()
+    await page.keyboard.press('End')
+    await page.keyboard.press('ArrowUp')
+    await expect(entry('MCP activity')).toBeFocused()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.keyboard.press('Escape') // one press, also with a cell selected
+    await expect(menu).toHaveCount(0)
+    await expect(grid).toBeFocused()
+    await expect(grid.locator('[data-rk][aria-selected=true]')).toContainText('10.5')
+    // from the editor: what is typed does not reach the SQL
+    await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+    const sql = page.locator('.cm-content').last()
+    await sql.click()
+    await page.keyboard.insertText('select 1')
+    await press('Shift+K')
+    await expect(entry('shop')).toBeFocused()
+    await page.keyboard.type('pg')
+    await page.keyboard.press('Escape')
+    await expect(sql).toBeFocused()
+    await expect(sql).toHaveText('select 1')
+  })
+
   test('focus left and right reach the object list and the grid, and a menu gives the focus back', async ({ page }) => {
     await connect(page, 'shop')
     await item(page, 'orders').click()
