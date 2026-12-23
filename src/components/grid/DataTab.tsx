@@ -18,7 +18,7 @@ import { ImportDialog } from '../tools/ImportDialog'
 import { PageDialog } from './PageDialog'
 import { pageBefore } from '../../utils/paging'
 import { SetValueDialog } from './SetValueDialog'
-import { discardQuestion, dupVals, emptyPend, insertsBody, leftOver, pendCount, rowsText, selectedRows, takeStep, toggleMarks, type Insert, type Pend, type Step } from '../../utils/pending'
+import { discardQuestion, dupVals, emptyPend, insertsBody, leftOver, lostSources, moveSources, pendCount, rowsText, selectedRows, takeStep, toggleMarks, type Insert, type Pend, type Step } from '../../utils/pending'
 import { SortDialog } from './SortDialog'
 import { TabMenu } from '../shell/TabMenu'
 import { Tree } from './Tree'
@@ -232,11 +232,14 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     if (!res || stale || seen.current === res) return
     const first = seen.current === undefined
     seen.current = res
-    if ((first && !carried) || (!Object.keys(edits).length && !deletes.size)) return
+    if ((first && !carried) || (!Object.keys(edits).length && !deletes.size && !inserts.length)) return
     const gone = [...Object.keys(edits), ...deletes].filter((k) => !keyed.hasKey || !keyed.byKey.has(k)).length
     if (!keyed.hasKey) { setEdits({}); setDeletes(new Set()) }
     else { setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k]) => keyed.byKey.has(k)))); setDeletes((d) => new Set([...d].filter((k) => keyed.byKey.has(k)))) }
-    if (gone) { hist.current = []; undone.current = [] }
+    const src = moveSources(inserts, (k) => (keyed.hasKey && keyed.byKey.has(k) ? k : undefined))
+    if (src.lost) setInserts(src.inserts)
+    if (gone || src.lost) { hist.current = []; undone.current = [] }
+    if (src.lost) notify(lostSources(src.lost))
     if (gone) notify('The table was reloaded: pending changes to rows that moved or are gone were dropped')
   }, [res, stale]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -308,8 +311,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     if (!picked.length || !res) return
     record()
     const add = picked.map((r): Insert => {
-      const like = r.state === 'new' ? inserts.find((n) => 'n' + n.id === r.key)?.like : res.docs?.[rowIdx(r.key)]
-      return { id: nextId.current++, like, vals: r.state === 'new' ? { ...editedAll[r.key] } : dupVals(res.columns, r.cells, editedAll[r.key], show, like) }
+      const { like, from } = r.state === 'new' ? inserts.find((n) => 'n' + n.id === r.key)! : { like: res.docs?.[rowIdx(r.key)], from: r.key }
+      return { id: nextId.current++, like, from, vals: r.state === 'new' ? { ...editedAll[r.key] } : dupVals(res.columns, r.cells, editedAll[r.key], show, like) }
     })
     setInserts((l) => [...l, ...add]); setSelected('n' + add[0].id)
   }
@@ -332,7 +335,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     updates: Object.entries(edits).filter(([k]) => !deletes.has(k)).map(([k, set]) => ({ row: rowIdx(k), set, key: keyOfRow(k) })),
     deletes: [...deletes].map(rowIdx),
     deleteKeys: [...deletes].map(keyOfRow),
-    ...insertsBody(inserts),
+    ...insertsBody(inserts, rowIdx),
   })
   const makePlan = async (): Promise<Plan | null> => {
     sent.current = now

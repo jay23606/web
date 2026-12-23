@@ -33,7 +33,7 @@ import { downHint, saveFailed } from '../../utils/failure'
 import { foldedIndexes, loadHashes, saveHashes, stmtHash } from '../../utils/folds'
 import { ItemMenu } from '../grid/ItemMenu'
 import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfind'
-import { discardQuestion, dupVals, editedMap, emptyPend, leftOver, onNewRows, pendCount, pendOf, planBody, rowNo, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
+import { discardQuestion, dupVals, editedMap, emptyPend, leftOver, lostSources, onNewRows, pendCount, pendOf, planBody, rowNo, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
 import { CellEditor, type CellTarget } from '../grid/CellEditor'
 import { ExplainDialog } from './ExplainDialog'
 import { atLimit } from '../../utils/cutlist'
@@ -713,8 +713,8 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const duplicate = () => {
     if (!canEdit || !picked.length) return notify('Select a row first')
     const add = picked.map((r) => {
-      const like = r.state === 'new' ? P.inserts.find((n) => 'n' + n.id === r.key)?.like : cur?.docs?.[rowNo(r.key)]
-      return { id: nextId.current++, like, vals: r.state === 'new' ? { ...edited[r.key] } : dupVals(curCols, r.cells, edited[r.key], show, like) }
+      const { like, from } = r.state === 'new' ? P.inserts.find((n) => 'n' + n.id === r.key)! : { like: cur?.docs?.[rowNo(r.key)], from: r.key }
+      return { id: nextId.current++, like, from, vals: r.state === 'new' ? { ...edited[r.key] } : dupVals(curCols, r.cells, edited[r.key], show, like) }
     })
     change((p) => ({ ...p, inserts: [...p.inserts, ...add] })); setSel('n' + add[0].id)
   }
@@ -745,10 +745,11 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       }
       const late = pendsNow.current[item.resultId ?? '']
       if (pendCount(late)) { // edited while the changes were on their way: the edits move to the same rows of the new result
-        const { p, lost } = onNewRows(late, item.columns, item.cells, next.cells)
+        const { p, lost, uncopied } = onNewRows(late, item.columns, item.cells, next.cells)
         dropPend(item.resultId ?? '')
         if (next.resultId) setPends((m) => ({ ...m, [next.resultId!]: p }))
         if (lost) notify('Changes to rows that moved or are gone were dropped')
+        if (uncopied) notify(lostSources(uncopied))
       }
       setResults((all) => all.map((x, i) => (i === idx ? { ...next, pinned: x.pinned } : x)))
     } catch (e) { txLost(e); notify(e instanceof Error ? e.message : String(e)) }
