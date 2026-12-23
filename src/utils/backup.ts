@@ -13,6 +13,14 @@ export function commonBackupOptions(driver: string, restore: boolean): BackupOpt
   return []
 }
 
+// extraExample shows two options the tool takes and the dialog has no box for; '' when there are none.
+export function extraExample(o: { options: BackupOption[]; extra: string[] } | undefined): string {
+  return (o?.extra ?? []).filter((x) => !/[ =]/.test(x) && !o!.options.some((c) => c.Flag === x)).slice(0, 2).join(' ')
+}
+
+// plainName: the terminal remembers whole paths; the server takes only the name of a file in its backups folder.
+export const plainName = (file: string | undefined) => !!file && !/[\\/]/.test(file)
+
 // extraArgs joins the ticked common options with the free-form text (split on spaces, double quotes group), in that order, without repeats.
 export function extraArgs(picked: string[], text: string): string[] {
   const out = [...picked]
