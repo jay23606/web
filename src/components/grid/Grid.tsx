@@ -256,7 +256,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
   // the focus stays on the grid: this names the cursor's cell to a screen reader. A row that is scrolled away is not in the page
   const active = curRow >= 0 && col < columns.length && items.some((v) => v.index === curRow) ? `${uid}-${curRow}-${col}` : undefined
   return (
-    <div className="flex-1 min-h-0 overflow-auto relative text-small bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-multiselectable={onMark ? true : undefined} aria-activedescendant={active} aria-rowcount={rows.length + 1} aria-colcount={columns.length}>
+    <div className="flex-1 min-h-30 overflow-auto relative text-small bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-multiselectable={onMark ? true : undefined} aria-activedescendant={active} aria-rowcount={rows.length + 1} aria-colcount={columns.length}>
       <div className="sticky top-0 z-[3] flex min-w-full bg-panel border-b border-rule" style={{ width }} data-fill="1" role="row" aria-rowindex={1} onFocus={(e) => setHeld(Number((e.target as HTMLElement).closest<HTMLElement>('[data-h]')?.dataset.h ?? -1))}>
         {/* a cell over the row numbers, or every header would be read for the column beside it */}
         {onMark
