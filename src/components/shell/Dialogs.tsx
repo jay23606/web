@@ -27,6 +27,7 @@ export async function openSession(name: string): Promise<SessionInfo> {
 export async function openAgain(was: SessionInfo): Promise<SessionInfo> {
   let at = await openSession(was.name)
   try {
+    if (at.place !== was.place && !at.host) return at // another file or account has other databases; the caller asks before it goes there
     if (at.database !== was.database) at = await api<SessionInfo>('POST', `/sessions/${at.id}/database`, { Name: was.database })
     if (at.database !== was.database) throw new Error(`the connection opened on ${at.database || 'another database'}, not on ${was.database}`)
     if (was.schema && at.schema !== was.schema && was.caps.Schemas) at = await api<SessionInfo>('POST', `/sessions/${at.id}/schema`, { Name: was.schema })

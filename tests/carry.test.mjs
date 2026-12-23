@@ -23,5 +23,7 @@ test('a connection that was edited to another server is told apart', () => {
   assert.match(otherServer(pg, { ...pg, host: 'db2' }), /on db1:5432, now it goes to db2:5432/)
   assert.match(otherServer(pg, { ...pg, port: 5433 }), /db1:5433/)
   assert.match(otherServer(pg, { ...pg, driver: 'mysql' }), /\(postgres\).*\(mysql\)/)
+  assert.match(otherServer({ ...pg, place: 'a' }, { ...pg, place: 'b' }), /another SSH host, proxy, file or account/)
+  assert.equal(otherServer({ ...pg, place: 'a' }, { ...pg, place: 'a' }), '')
   assert.equal(otherServer({ driver: 'sqlite' }, { driver: 'sqlite', host: '', port: 0 }), '')
 })

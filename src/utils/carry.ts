@@ -11,11 +11,13 @@ export function hold(c: Carried): string { const id = `c${++n}`; held.set(id, c)
 export const carriedOf = (id: string | undefined): Carried | undefined => (id ? held.get(id) : undefined)
 export const letGo = (id: string) => { held.delete(id) }
 
-type Server = { driver: string; host?: string; port?: number }
+type Server = { driver: string; host?: string; port?: number; place?: string }
 // otherServer says when a connection was edited while it was open and now goes to another server: '' for the same one. Unsent changes
-// must not follow it there: the keys they hold are those of other rows.
+// must not follow it there: the keys they hold are those of other rows. The engine's place mark sees what host and port do not: behind an SSH
+// tunnel the host is often localhost on both sides, and a file has none.
 export function otherServer(was: Server, now: Server): string {
-  if (was.driver === now.driver && (was.host ?? '') === (now.host ?? '') && (was.port ?? 0) === (now.port ?? 0)) return ''
+  if (was.driver === now.driver && (was.host ?? '') === (now.host ?? '') && (was.port ?? 0) === (now.port ?? 0))
+    return (was.place ?? '') === (now.place ?? '') ? '' : 'It was edited since it was opened, and now leads to another place: another SSH host, proxy, file or account.'
   const name = (s: Server) => `${s.host || s.driver}${s.port ? `:${s.port}` : ''}`
   return `It was edited since it was opened. It was on ${name(was)}${was.driver === now.driver ? '' : ` (${was.driver})`}, now it goes to ${name(now)}${was.driver === now.driver ? '' : ` (${now.driver})`}.`
 }

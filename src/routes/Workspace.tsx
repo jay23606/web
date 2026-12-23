@@ -166,7 +166,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   // auto_save_tabs: the open tabs are saved (debounced) and restored once per workspace; texts holds each editor's current content
   const texts = useRef<Record<number, string>>({})
   const built = useRef<Record<number, Query>>({}) // what the query builder tabs hold, so a reload of the page brings it back
-  const saveReady = useRef(false), saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined), saveNow = useRef<() => void>(() => {})
+  const saveReady = useRef(false), saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined), saveNow = useRef<() => void>(() => {}), tabsUnsaved = useRef(false)
   const autoSave: string = meta.data?.config.editor.AutoSaveTabs || 'none'
   const schedule = () => { if (!saveReady.current || autoSave === 'none') return; clearTimeout(saveTimer.current); saveTimer.current = setTimeout(() => saveNow.current(), 800) }
   // a reload comes back to the tabs this browser tab had open (per session, editor text included); only a fresh session reads auto_save_tabs
@@ -265,6 +265,11 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
 
   // A toast is one short line; a server error can run to pages, so the rest waits behind "Details" and the toast stays until dismissed.
   const notify = useCallback((m: string) => { setToast(m); setDetails(''); if (m.length <= 140 && !m.includes('\n')) setTimeout(() => setToast((t) => (t === m ? '' : t)), 3500) }, [])
+  useEffect(() => { // joined to the message that is there ("saved"), and stays until it is dismissed
+    const h = (e: Event) => { const m = 'It ran, but was ' + (e as CustomEvent<string>).detail; setToast((t) => (t ? `${t} · ${m}` : m)); setDetails('') }
+    window.addEventListener('manydb:trouble', h)
+    return () => window.removeEventListener('manydb:trouble', h)
+  }, [])
   useEffect(() => { const a = schedAlerts.data?.alerts ?? []; if (a.length) notify(a.map((x) => x.message).join('\n')) }, [schedAlerts.data, notify])
   const wasLost = useRef(false) // the server pings the database every 30 seconds ([general] keep_alive); like the terminal, say when it stops and starts answering
   useEffect(() => {
@@ -300,7 +305,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const i = info.data
   saveNow.current = () => {
     const list = tabs.flatMap((t): { kind: string; name?: string; text?: string; database?: string }[] => (t.kind === 'query' ? [{ kind: 'sql', text: texts.current[t.id] ?? t.text }] : t.kind === 'table' ? [{ kind: 'table', name: recentKey(t.obj), database: showing(sid)?.database ?? i.database }] : []))
-    api('PUT', '/state/tabs' + qs({ conn: i.name }), autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list).catch(() => {})
+    api('PUT', '/state/tabs' + qs({ conn: i.name }), autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list).then(() => { tabsUnsaved.current = false },
+      (e) => { if (e instanceof ApiError && !tabsUnsaved.current) { tabsUnsaved.current = true; notify(`Could not remember the open tabs: ${e.message}`) } }) // once until it works again; no answer at all is said elsewhere
   }
   persistTabs.current = (carry = {}) => saveTabs(sid, {
     tabs: tabs.map((t) => ({ ...t, id: undefined, carry: carry[t.id], ...(t.kind === 'query' ? { text: texts.current[t.id] ?? t.text, autorun: false } : t.kind === 'builder' ? { query: built.current[t.id] ?? t.query } : {}) })),

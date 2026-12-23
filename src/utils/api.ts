@@ -73,6 +73,10 @@ function signedOut(path: string, status: number, body: any) { if (status === 401
 // told announces that a session is on another database or schema than this page shows (Workspace.tsx answers)
 function told(path: string, body: any) { const m = movedTo(path, body); if (m) window.dispatchEvent(new CustomEvent('manydb:moved', { detail: m })) }
 
+// troubled announces that a statement ran but could not be written to the history (Workspace.tsx shows it). A moment later: "saved" and
+// the like come right after the answer, and there is one message line.
+export function troubled(d: any) { if (d?.trouble) setTimeout(() => window.dispatchEvent(new CustomEvent('manydb:trouble', { detail: d.trouble })), 100) }
+
 async function send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> {
   const res = await fetch('/api' + path, {
     method, signal,
@@ -86,6 +90,7 @@ async function send<T>(method: string, path: string, body?: unknown, signal?: Ab
   if (text) { try { data = JSON.parse(text) } catch (e) { if (res.ok) throw e } }
   if (res.status === 423) window.dispatchEvent(new Event('manydb:lock')) // the server is locked (another tab, or a restart): show the lock (Lock.tsx LOCK_EVENT)
   told(path, data)
+  troubled(data)
   signedOut(path, res.status, data)
   if (!res.ok) throw new ApiError(res.status, data.error ?? res.statusText, data)
   return data as T
@@ -190,6 +195,7 @@ export type SessionInfo = {
   level: string; levelLabel: string; rowLimit: number; color: string; tag: string; encoding?: string
   readOnly?: boolean; open?: OpenTarget | null; pinnable?: boolean
   host?: string; port?: number; user?: string; sslMode?: string; ssh?: boolean
+  place?: string // a mark of the server, account or file the connection leads to; equal marks = the same place
 }
 export type ObjRef = { Schema: string; Name: string; Kind: string }
 export type DbObject = ObjRef & { Detail: string }
