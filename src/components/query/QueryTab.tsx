@@ -203,6 +203,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     if (!ed.QueryParams && body.vars === undefined && Object.keys(savedVars[sid] ?? {}).some((k) => new RegExp(`:${k.replace(/\W/g, '')}\\b`).test(String(body.text ?? '')))) notify('Parameters are off: set [editor] query_params = true to bind :name on every run')
     const mine = ctrl.current = new AbortController()
     setRunning(true); setError(''); setGate(null)
+    let refused = false // safe mode sent it back: the dialog opens again with what was typed
     const t0 = performance.now()
     try {
       const keep = meta.config.editor.ResultMode === 'append' ? results : results.filter((r) => r.pinned) // append: earlier result tabs stay; a pinned one always does
@@ -213,17 +214,21 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       else { const r = await api<{ results: ExecItem[]; pinned?: boolean; inTx?: boolean; autoPinned?: boolean; objects?: boolean; database?: string }>('POST', `/sessions/${sid}/exec`, req, mine.signal); txState(r); items = r.results.map(normItem); ranOn = r.database }
       if (!pinnedRef.current) items = items.map((x) => ({ ...x, db: ranOn }))
       const at = items.findIndex((x) => x.error)
-      setResults([...keep, ...items]); setJson(false); setChart(false); setFind(null); setFocusCell(null); setSel(null); setActive(items.length ? keep.length + Math.max(0, at) : Math.max(0, keep.length - 1)); setPassword('')
+      setResults([...keep, ...items]); setJson(false); setChart(false); setFind(null); setFocusCell(null); setSel(null); setActive(items.length ? keep.length + Math.max(0, at) : Math.max(0, keep.length - 1))
       if (!items.length) setError('Nothing ran. Type a statement first.')
     } catch (e) {
       txLost(e)
+      refused = e instanceof ApiError && e.status === 409 && !!e.body.gate
       if (e instanceof DOMException && e.name === 'AbortError') setError(`Cancelled after ${Math.round(performance.now() - t0)} ms.`)
       else if (e instanceof ApiError && e.status === 422 && e.body.params) {
         setVars({ names: e.body.params, body })
-      } else if (e instanceof ApiError && e.status === 409 && e.body.gate) {
+      } else if (e instanceof ApiError && refused) {
         setGate({ body, gate: e.body.gate, statements: e.body.statements ?? [], on: e.body.on, label: e.body.level ?? '', error: password ? e.message : undefined })
       } else setError(e instanceof Error ? e.message : String(e))
-    } finally { setRunning(false) }
+    } finally {
+      setRunning(false)
+      if (!refused) setPassword('') // the run it was typed for is over, however it ended: the next one asks again
+    }
   }
   // Run and Cancel are disabled in turn, which drops the focus from the one that was pressed: when the run is over the editor takes it
   const ran = useRef(false)
@@ -280,6 +285,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     send({ text: doc, current: true, offset: new TextEncoder().encode(doc.slice(0, sel.head)).length })
   }
   const runRef = useRef(run); runRef.current = run
+  const closeGate = () => { setGate(null); setPassword('') } // a password typed for a run that was called off must not wait in the box for the next one
   useEffect(() => { if (built) setTextState(built.sql) }, [built?.sql]) // what Save query saves
   const limitBox = useRef<SelectHandle>(null)
   // Fold by statement: statement offsets come from the server's db.Split so indexes match the terminal's. The hidden part starts at the end of the statement's first line.
@@ -918,15 +924,17 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         </Dialog>
       )}
       {gate && (
-        <Dialog title="Run these statements?" onClose={() => setGate(null)}>
+        <Dialog title="Run these statements?" onClose={closeGate}>
+          <form onSubmit={(e) => { e.preventDefault(); send({ ...gate.body, confirmed: true, password }) }}>
           <On sid={sid} text={gate.on && `On ${whereIs(sid, undefined, gate.on)}, the connection of this tab`} />
           <pre>{visible(gate.statements.join('\n'))}</pre>
           <GateFields gate={gate.gate} label={gate.label} password={password} setPassword={setPassword} onEnter={() => send({ ...gate.body, confirmed: true, password })} />
           {gate.error && <div className="text-del" style={{ marginTop: 8 }}>{gate.error}</div>}
           <div className="flex justify-end gap-2 mt-[18px]">
-            <button onClick={() => setGate(null)}>Cancel</button>
-            <button className="btn-primary" disabled={gate.gate.password && !password} onClick={() => send({ ...gate.body, confirmed: true, password })}>Run</button>
+            <button type="button" onClick={closeGate}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={gate.gate.password && !password}>Run</button>
           </div>
+          </form>
         </Dialog>
       )}
     </div>
