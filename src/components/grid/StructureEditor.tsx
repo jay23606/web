@@ -28,12 +28,13 @@ const FIELD = '[field-sizing:content] min-w-[max(13ch,100%)] bg-canvas px-1 py-0
 const IN = `${FIELD} max-w-[clamp(13ch,45vw-310px,48ch)]`
 const IN_FK = `${FIELD} max-w-[clamp(13ch,45vw-370px,48ch)]` // two more drop-downs in the row
 const DEFAULTS = ['NULL', "''", '0', 'true', 'false', 'CURRENT_TIMESTAMP', 'now()', 'gen_random_uuid()', 'uuid()']
+const NO_COLUMNS: Column[] = []
 type Sec = 'columns' | 'indexes' | 'fks'
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 // StructureEditor is the TUI's structure view on the web: columns, indexes and foreign keys are edited in place as a draft,
 // and the draft is posted as an old / new TableDef to /structure/plan; the plan then goes through the usual preview / safe-mode / apply dialog.
-export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], total, section, selected, onSelect, creating, nonce = 0, ctl, onDirty, onSql }: Props) {
+export function StructureEditor({ sid, caps, obj, notify, onPlan, columns: given, total, section, selected, onSelect, creating, nonce = 0, ctl, onDirty, onSql }: Props) {
   const idxQ = useQuery({ queryKey: ['obj', sid, 'indexes', obj, nonce], queryFn: () => api<any[]>('GET', `/sessions/${sid}/object/indexes?${new URLSearchParams({ schema: obj.Schema, name: obj.Name, kind: obj.Kind })}`), enabled: !creating && caps.Indexes, gcTime: 0 })
   const fkQ = useQuery({ queryKey: ['obj', sid, 'fks', obj, nonce], queryFn: () => api<any[]>('GET', `/sessions/${sid}/object/fks?${new URLSearchParams({ schema: obj.Schema, name: obj.Name, kind: obj.Kind })}`), enabled: !creating && caps.ForeignKeys, gcTime: 0 })
   const trgQ = useQuery({ queryKey: ['obj', sid, 'triggers', obj, nonce], queryFn: () => api<any[]>('GET', `/sessions/${sid}/object/triggers?${new URLSearchParams({ schema: obj.Schema, name: obj.Name, kind: obj.Kind })}`), enabled: !creating && caps.Triggers, gcTime: 0 })
@@ -44,7 +45,8 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
   const types = typesQ.data?.types?.length ? typesQ.data.types : caps.Types ?? []
   const tables = (tablesQ.data ?? []).filter((o) => o.Kind === 'table').map((o) => o.Name)
 
-  const loaded = creating || (!columns.length ? false : (!caps.Indexes || idxQ.isSuccess || idxQ.isError) && (!caps.ForeignKeys || fkQ.isSuccess || fkQ.isError))
+  const columns = given ?? NO_COLUMNS // undefined while loading; a PostgreSQL table may really have none
+  const loaded = creating || (!given ? false : (!caps.Indexes || idxQ.isSuccess || idxQ.isError) && (!caps.ForeignKeys || fkQ.isSuccess || fkQ.isError))
   const base = useMemo<Draft>(() => (creating
     ? { name: obj.Name, cols: [{ orig: '', name: 'id', type: types[0] ?? 'integer', nullable: false, def: '', pk: true, extra: '' }], idx: [], fks: [] }
     : draftOf(obj.Name, columns, idxQ.data ?? [], fkQ.data ?? [], obj.Schema)),
@@ -52,7 +54,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
   [creating, obj.Name, columns, idxQ.data, fkQ.data])
   const [d, setD] = useState<Draft>(base)
   const seen = useRef<Draft | null>(null)
-  // a new table's draft is set once: its base is rebuilt on every render (the columns prop defaults to a fresh []), and resetting it would undo each edit
+  // a new table's draft is set once: its base is rebuilt on every render (its options are read meanwhile), and resetting it would undo each edit
   useEffect(() => { if (loaded && seen.current !== base && !(creating && seen.current)) { seen.current = base; setD(base) } }, [loaded, base])
 
   const changed = creating || dirty(d, base)
