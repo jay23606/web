@@ -664,7 +664,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
                   {/* the count and the list's toggle are one item, the three actions the other: in a narrow pane the actions go to a line of their own, together */}
                   <div className="flex flex-auto items-center gap-2">
                   <strong className="flex-none flex items-center gap-2 font-semibold"><b className="inline-grid place-items-center min-w-5 h-5 px-1.5 rounded-[5px] bg-edit text-on-edit font-mono font-bold text-caption">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
-                  <span className="min-w-0 text-ink-2 truncate hidden @min-[850px]:block">{sending ? '' : 'Nothing is sent until you choose Send changes.'}</span>
+                  <span className="min-w-0 text-ink-2 truncate hidden @min-[850px]:block">{sending || plan ? '' : 'Nothing is sent until you choose Send changes.'}</span>
                   <button className="btn-ghost ml-auto" onClick={() => setTrayOpen(!trayOpen)} aria-expanded={trayOpen}>{trayOpen ? 'Hide list' : 'Show list'}</button>
                   </div>
                   <div className="flex flex-wrap justify-end gap-1.5 ml-auto">
