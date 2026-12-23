@@ -199,6 +199,9 @@ export type Caps = {
   NoEdit?: boolean; NoDesign?: boolean; NoBulkUpdate?: boolean; NoDrop?: boolean; NoDatabases?: boolean; NoSubquery?: boolean; Explain?: string
   QueryBuilder?: boolean // an engine whose SELECT the query builder writes
 }
+
+// documentJSON is db.DocumentJSON: the engines whose rows are whole documents in JSON exports and imports.
+export const documentJSON = (caps: Pick<Caps, 'Dialect'>) => caps.Dialect === 'mongo' || caps.Dialect === 'partiql'
 export type SessionInfo = {
   id: string; name: string; driver: string; caps: Caps; serverInfo: string; database: string; schema: string
   level: string; levelLabel: string; rowLimit: number; color: string; tag: string; encoding?: string
