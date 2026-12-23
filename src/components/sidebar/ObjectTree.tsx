@@ -3,7 +3,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useQueries } from '@tanstack/react-query'
-import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual'
+import { defaultRangeExtractor, measureElement, useVirtualizer, type Range } from '@tanstack/react-virtual'
 import { api, keyOf, qs, type Column, type DbObject } from '../../utils/api'
 import { placeRows } from '../../utils/treeplace'
 
@@ -65,6 +65,8 @@ export function ObjectTree({ sid, sort, rows: given, top, children }: { sid: str
   const virt = useVirtualizer({
     count: rows.length, getScrollElement: () => scroller.current, overscan: 12, scrollMargin: margin,
     estimateSize: (i) => rows[i].h,
+    // a hidden sidebar reports a height of 0 for its rows: they keep the one they had, or the list scrolls up by it
+    measureElement: (el, entry, v) => { const i = v.indexFromElement(el); return el.getClientRects().length ? measureElement(el, entry, v) : v.itemSizeCache.get(rows[i]?.key) ?? rows[i]?.h ?? 0 },
     getItemKey: useCallback((i: number) => rows[i].key, [rows]),
     rangeExtractor: useCallback((r: Range) => [...new Set([...defaultRangeExtractor(r), ...keep])].sort((a, b) => a - b), [keep]),
   })

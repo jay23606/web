@@ -228,3 +228,40 @@ test('folders of Redis keys: each level counts its own rows', async ({ page }) =
   await expect(item(page, '400')).toHaveAttribute('aria-setsize', '500')
   expect(await rows.count()).toBeLessThan(80)
 })
+
+// place is what stands still when the list goes away and comes back: its scroll position and the first row in view.
+const place = (page: Page) => tree(page).evaluate((el) => {
+  const top = el.getBoundingClientRect().top
+  return { top: el.scrollTop, first: [...el.querySelectorAll('[data-sb-item]')].find((r) => r.getBoundingClientRect().bottom > top + 1)?.textContent }
+})
+const settle = (page: Page) => page.evaluate(() => new Promise((r) => setTimeout(r, 200))) // sizes are reported after the next frame
+
+for (const [where, top] of [['far down', 26 * 1500], ['near the top', 300]] as const) {
+  test(`hiding and showing the sidebar ${where} leaves the list where it was`, async ({ page }) => {
+    await open(page, { objects: tables(3000), pinned: ['.' + name(9)], recent: ['.' + name(3)] }) // three headings above the rows
+    await scrollTo(page, top); await settle(page)
+    const was = await place(page)
+    expect(was.top).toBe(top)
+    for (let i = 0; i < 3; i++) {
+      for (const shown of [false, true]) {
+        await page.keyboard.press('Control+d'); await page.keyboard.press('0')
+        await expect(tree(page)).toBeVisible({ visible: shown }); await settle(page)
+      }
+      expect(await place(page)).toEqual(was)
+    }
+  })
+}
+
+test('the list keeps its place through a narrow window, the phone overlay and another browser tab', async ({ page, context }) => {
+  await open(page, { objects: tables(3000), pinned: ['.' + name(9)] })
+  await scrollTo(page, 26 * 1500); await settle(page)
+  const was = await place(page)
+  for (const width of [700, 320, 1280]) { await page.setViewportSize({ width, height: 800 }); await settle(page); expect(await place(page)).toEqual(was) }
+  await page.setViewportSize({ width: 375, height: 800 })
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('Control+d'); await page.keyboard.press('0'); await settle(page); expect(await place(page)).toEqual(was) } // slides in and out
+  await page.setViewportSize({ width: 1280, height: 800 }); await settle(page)
+  const other = await context.newPage()
+  await other.goto('about:blank'); await other.bringToFront(); await settle(other)
+  await page.bringToFront(); await settle(page); await other.close()
+  expect(await place(page)).toEqual(was)
+})
