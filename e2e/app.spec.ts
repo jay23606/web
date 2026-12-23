@@ -177,7 +177,7 @@ test.describe('browsing', () => {
     await item(page, 'customers').click()
     const grid = page.getByRole('grid', { name: 'Table data' })
     await expect(grid.getByRole('gridcell', { name: 'ann@x.io' })).toBeVisible()
-    await expect(grid).toHaveAttribute('aria-rowcount', '4')
+    await expect(grid).toHaveAttribute('aria-rowcount', '5') // the header is a row
     await expect(grid.getByRole('columnheader')).toHaveText([/id/, 'name', 'email', 'city'])
     await expect(page.getByText('1–4 of 4')).toBeVisible()
   })
@@ -323,7 +323,7 @@ test.describe('SQL editor', () => {
     await runSQL(page, 'select id, name from customers order by id')
     const res = page.getByRole('grid', { name: 'Query result' })
     await expect(res.getByRole('gridcell', { name: 'Ann' })).toBeVisible()
-    await expect(res.getByRole('row')).toHaveCount(4)
+    await expect(res.getByRole('row')).toHaveCount(5) // with the header
     await expect(page.getByText(/4 rows in \d+ ms/)).toBeVisible()
   })
 
@@ -395,7 +395,7 @@ test.describe('SQL editor', () => {
     await runSQL(page, 'select id, name from customers where 1 = 0')
     const res = page.getByRole('grid', { name: 'Query result' })
     await expect(res.getByRole('columnheader')).toHaveCount(2)
-    await expect(res.getByRole('row')).toHaveCount(0)
+    await expect(res.getByRole('row')).toHaveCount(1) // the header
     await expect(res.getByText('The query returned no rows.')).toBeVisible()
   })
 
@@ -549,7 +549,7 @@ test.describe('query builder', () => {
     await page.getByRole('toolbar', { name: 'Query toolbar' }).last().getByRole('button', { name: 'Run', exact: true }).click()
     const res = page.getByRole('grid', { name: 'Query result' })
     await expect(res.getByRole('gridcell', { name: 'Ann' })).toBeVisible()
-    await expect(res.getByRole('row')).toHaveCount(1)
+    await expect(res.getByRole('row')).toHaveCount(2) // with the header
     await expect(res.getByRole('gridcell', { name: '2', exact: true })).toBeVisible() // Ann's two orders above 6
 
     // saving works from the builder too (by its shortcut, there is no button), and the tab stays tied to what it saved
@@ -1190,7 +1190,7 @@ test.describe('keyboard', () => {
     await page.keyboard.press('ControlOrMeta+Enter')
     await expect(grid).toBeFocused()
     await page.keyboard.press('ArrowDown')
-    await expect(grid.getByRole('row').nth(1)).toHaveAttribute('aria-selected', 'true')
+    await expect(grid.locator('[data-rk]').nth(1)).toHaveAttribute('aria-selected', 'true')
     await page.keyboard.press('Enter')
     await page.keyboard.press('Tab') // saves, and edits the next cell
     await expect(page.getByRole('textbox', { name: 'Value of email' })).toBeFocused()
@@ -1291,7 +1291,7 @@ test.describe('keyboard', () => {
     await connect(page, 'shop')
     await item(page, 'orders').click()
     const grid = page.getByRole('grid', { name: 'Table data' })
-    await expect(grid).toHaveAttribute('aria-rowcount', '3')
+    await expect(grid).toHaveAttribute('aria-rowcount', '4')
     await grid.focus()
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Shift+F10')
