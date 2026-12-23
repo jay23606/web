@@ -68,7 +68,7 @@ export const SUPPORTED = new Set(['help', 'new_query_tab', 'new_tab', 'close_tab
 // plugin shortcuts are bindings named plugin:<plugin name> (config.KeymapWith); the web runs them through POST /plugins/run
 const supported = (a: string) => SUPPORTED.has(a) || a.startsWith('plugin:')
 
-type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl'; carry?: string } | { kind: 'query'; n: number; text: string; autorun?: boolean; saved?: SavedRef; fresh?: boolean } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' | 'assistant' } | { kind: 'builder'; first?: ObjRef; query?: Query }
+type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl'; carry?: string } | { kind: 'query'; n: number; text: string; autorun?: boolean; saved?: SavedRef; fresh?: boolean } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' } | { kind: 'assistant'; first?: string } | { kind: 'builder'; first?: ObjRef; query?: Query }
 type Tab = Body & { id: number; pane: number; name?: string } // pane 0 = left group, 1 = right group; name is a rename
 const PAGES = { builder: 'Query builder', diagram: 'Diagram', metrics: 'Metrics', assistant: 'Assistant' }
 const tabText = (t: Tab): string => (t.name ? t.name : t.kind === 'table' ? t.obj.Name : t.kind === 'query' ? `Query ${t.n}` : String(PAGES[t.kind])) // tabLabel as plain text, for accessible names
@@ -697,7 +697,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       case 'lock': return meta.data.security?.passcode ? void window.dispatchEvent(new Event(LOCK_EVENT)) : notify('No passcode is set: run manydb -set-passcode and add the [security] line')
       case 'assistant_new': case 'assistant_clear': case 'assistant_history': { // the assistant tab answers; open (or show) it first
         const ex = tabs.find((t) => t.kind === 'assistant')
-        if (!ex || actives[ex.pane] !== ex.id) { openPage('assistant'); return kick(action) }
+        if (!ex) return addTab({ kind: 'assistant', first: action }) // its code may still be on the way: the tab does it when it is there, where a timer would come too early, or after the first typed words
+        if (actives[ex.pane] !== ex.id) { openPage('assistant'); return kick(action) }
         break
       }
       case 'close_tab': return active && close(active)
@@ -917,7 +918,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
                   : t.kind === 'builder' ? <BuilderTab sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/builder${t.id}`} first={t.first} initial={t.query} onQuery={(q) => { built.current[t.id] = q; draft.current.touch() }} shown={live} notify={notify} onSql={newQuery} onCancel={afterCancel} onDirty={(d, n) => markDirty(t.id, d, n)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)} />
                   : t.kind === 'diagram' ? <DiagramTab sid={sid} info={i} focus={t.focus} onStructure={(r) => openObj(r, true, 'structure')} onPlan={setPlan} />
                   : t.kind === 'metrics' ? <MetricsTab sid={sid} info={i} shown={shownHere} others={openSessions()} notify={notify} />
-                  : <AssistantTab sid={sid} notify={notify} onRun={(q) => newQuery(q, true)} />}
+                  : <AssistantTab sid={sid} notify={notify} onRun={(q) => newQuery(q, true)} first={t.first} />}
               </div>
             )
           })}
