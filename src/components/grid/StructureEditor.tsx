@@ -14,8 +14,9 @@ import { Triggers } from './Triggers'
 import { Icon } from '../shell/Icon'
 import { CENTER, FACT, FACTS, FRAME, H, NONE, TABLE } from './ledger'
 
-// Handle the owner uses to answer the Structure-context keys (add_row, delete_rows, set_value) for whichever row has the focus.
-export type StructureCtl = { current: { add: () => void; del: () => void; toggle: () => void } | null }
+// Handle the owner uses to answer the Structure-context keys (add_row, delete_rows, set_value) for whichever row has the focus,
+// and the ones for the whole draft (preview, commit, discard).
+export type StructureCtl = { current: { add: () => void; del: () => void; toggle: () => void; preview: () => void; discard: () => void } | null }
 
 type Props = {
   sid: string; caps: SessionInfo['caps']; obj: ObjRef; notify: (m: string) => void
@@ -102,6 +103,8 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns: given
     if (!q || (await confirm(q, undefined, 'Discard'))) { setD(base); setErr('') }
   }
   const ops = {
+    preview: () => { if (!changed) notify('No structure changes'); else if (!busy) preview() },
+    discard,
     add: () => ({ columns: addCol, indexes: addIdx, fks: addFk })[cur.current.sec](),
     del: () => {
       const { sec, i } = cur.current
@@ -111,7 +114,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns: given
     },
     toggle: () => { const { sec, i } = cur.current; if (sec === 'columns') setD((x) => (x.cols[i] ? { ...x, cols: x.cols.map((c, j) => (j === i ? { ...c, nullable: !c.nullable } : c)) } : x)); else notify('Set value toggles Null on a column row') },
   }
-  if (ctl) ctl.current = loaded ? ops : { add: wait, del: wait, toggle: wait }
+  if (ctl) ctl.current = loaded ? ops : { add: wait, del: wait, toggle: wait, preview: wait, discard: wait }
 
   const failed = [idxQ.isError && 'indexes', fkQ.isError && 'foreign keys', trgQ.isError && 'triggers'].filter(Boolean).join(' and ')
 
