@@ -106,3 +106,11 @@ test('a result nobody changed has the same pending state on every render, and a 
   assert.deepEqual(pendOf({}, 'a'), emptyPend())
   assert.throws(() => { none.inserts = [{ id: 1, vals: {} }] }, TypeError)
 })
+
+test('a copy of a document sends the document along, for the types its text does not show', () => {
+  const p = { ...emptyPend(), inserts: [{ id: 1, vals: { a: '5' }, like: '{"a":5}' }, { id: 2, vals: { a: '6' } }] }
+  const b = planBody('r', [{ name: 'a' }], [], setEdit(p, 'n1', 'b', 'x'))
+  assert.deepEqual(b.inserts, [{ a: '5', b: 'x' }, { a: '6' }])
+  assert.deepEqual(b.like, ['{"a":5}', ''])
+  assert.equal(planBody('r', [], [], { ...p, inserts: [p.inserts[1]] }).like, undefined)
+})

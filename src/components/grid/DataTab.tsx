@@ -18,7 +18,7 @@ import { ImportDialog } from '../tools/ImportDialog'
 import { PageDialog } from './PageDialog'
 import { pageBefore } from '../../utils/paging'
 import { SetValueDialog } from './SetValueDialog'
-import { discardQuestion, dupVals, emptyPend, leftOver, pendCount, rowsText, selectedRows, takeStep, toggleMarks, type Pend, type Step } from '../../utils/pending'
+import { discardQuestion, dupVals, emptyPend, insertsBody, leftOver, pendCount, rowsText, selectedRows, takeStep, toggleMarks, type Insert, type Pend, type Step } from '../../utils/pending'
 import { SortDialog } from './SortDialog'
 import { TabMenu } from '../shell/TabMenu'
 import { Tree } from './Tree'
@@ -39,7 +39,6 @@ import { Splitter } from '../shell/Splitter'
 import { JsonView } from './JsonView'
 
 type Edits = Record<string, Record<string, Val>>
-type Insert = { id: number; vals: Record<string, Val> }
 const NO_COLUMNS: Column[] = [] // one array for all renders: the structure draft starts again with a new one
 type View = 'data' | 'structure' | 'json' | 'tree' | 'ddl'
 
@@ -297,7 +296,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const duplicate = () => {
     if (!picked.length || !res) return
     record()
-    const add = picked.map((r) => ({ id: nextId.current++, vals: r.state === 'new' ? { ...editedAll[r.key] } : dupVals(res.columns, r.cells, editedAll[r.key], show, res.docs?.[rowIdx(r.key)]) }))
+    const add = picked.map((r): Insert => {
+      const like = r.state === 'new' ? inserts.find((n) => 'n' + n.id === r.key)?.like : res.docs?.[rowIdx(r.key)]
+      return { id: nextId.current++, like, vals: r.state === 'new' ? { ...editedAll[r.key] } : dupVals(res.columns, r.cells, editedAll[r.key], show, like) }
+    })
     setInserts((l) => [...l, ...add]); setSelected('n' + add[0].id)
   }
   const del = () => {
@@ -319,7 +321,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     updates: Object.entries(edits).filter(([k]) => !deletes.has(k)).map(([k, set]) => ({ row: rowIdx(k), set, key: keyOfRow(k) })),
     deletes: [...deletes].map(rowIdx),
     deleteKeys: [...deletes].map(keyOfRow),
-    inserts: inserts.map((n) => n.vals),
+    ...insertsBody(inserts),
   })
   const makePlan = async (): Promise<Plan | null> => {
     sent.current = now
