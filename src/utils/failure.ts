@@ -10,12 +10,18 @@ export function downHint(detail: string): string {
   return ''
 }
 
-// saveFailed says what became of the changes that were sent. partial is the server's answer: whether a part may have been applied.
-export function saveFailed(message: string, partial?: boolean): string {
-  if (partial === undefined) return message // never reached the database (a refused plan, a wrong safe mode password)
-  if (partial) return 'A part of the changes may have been saved. Reload and check before you send them again.\n' + message
-  if (BROKE.test(message)) return 'The connection broke while saving. Reload to see whether the changes arrived; they are still here.\n' + message
-  return 'Nothing was saved. Your changes are still here.\n' + message
+// saveFailed says what became of the changes that were sent, from the error of /apply. The server knows: unknown = no answer to the
+// commit, partial = a part may have been applied. An error without an answer of manydb itself (it stopped, a proxy gave up) says as little.
+type SaveError = { status?: number; body?: { unknown?: boolean; partial?: boolean }; message?: string }
+const unanswered = ({ status, body }: SaveError) => status === undefined || !!body?.unknown || (body?.partial === undefined && status >= 500)
+export const mayHaveSaved = (e: unknown) => unanswered(e as SaveError) || !!(e as SaveError).body?.partial
+export function saveFailed(e: unknown): string {
+  const { body, message } = e as SaveError
+  const text = message ?? String(e)
+  if (unanswered(e as SaveError)) return 'It is not known whether the changes were saved: no answer came. They are still here. Compare them with the data before you send them again.\n' + text
+  if (body?.partial === undefined) return text // never reached the database (a refused plan, a wrong safe mode password)
+  if (body.partial) return 'A part of the changes may have been saved. Compare the data before you send them again.\n' + text
+  return 'Nothing was saved. Your changes are still here.\n' + text
 }
 
 // manyLines: Chromium needs seconds to focus a text box with tens of thousands of lines (18 s for 65,000), so such a text gets LongText.

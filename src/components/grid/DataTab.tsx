@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { liveSort, tableStateBody } from '../../utils/tablestate'
-import { api, ApiError, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
+import { api, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { PlanDialog, confirm } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { FilterBar } from './FilterBar'
@@ -30,7 +30,8 @@ import { cellsAs, columnText, rectOf, rectSize } from '../../utils/selection'
 import { cannot } from '../shell/Logo'
 import { columnDef, columnTip, listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
-import { downHint, saveFailed } from '../../utils/failure'
+import { carriedOf, letGo, type Carried } from '../../utils/carry'
+import { downHint, mayHaveSaved, saveFailed } from '../../utils/failure'
 import { ItemMenu } from './ItemMenu'
 import { Icon } from '../shell/Icon'
 import { Splitter } from '../shell/Splitter'
@@ -40,26 +41,28 @@ type Edits = Record<string, Record<string, Val>>
 type Insert = { id: number; vals: Record<string, Val> }
 type View = 'data' | 'structure' | 'json' | 'tree' | 'ddl'
 
-export function DataTab({ sid, info, meta, obj, notify, active, initFilters, initView, onFollow, onDirty, onFilters, onSql, onRenamed }: { onSql?: (sql: string) => void; onRenamed?: (name: string) => void; sid: string; info: SessionInfo; meta: Meta; obj: ObjRef; notify: (m: string) => void; active?: boolean; initFilters?: FilterSet; initView?: View; onFollow?: (ref: ObjRef, f: FilterSet) => void; onDirty?: (dirty: boolean) => void; onFilters?: (f: FilterSet) => void }) {
+export function DataTab({ sid, info, meta, obj, notify, active, initFilters, initView, carry, onHold, onFollow, onDirty, onFilters, onSql, onRenamed }: { carry?: string; onHold?: (get: () => Carried | null) => void; onSql?: (sql: string) => void; onRenamed?: (name: string) => void; sid: string; info: SessionInfo; meta: Meta; obj: ObjRef; notify: (m: string) => void; active?: boolean; initFilters?: FilterSet; initView?: View; onFollow?: (ref: ObjRef, f: FilterSet) => void; onDirty?: (dirty: boolean, lost?: number) => void; onFilters?: (f: FilterSet) => void }) {
   const base = `/sessions/${sid}`
   const refQ = qs({ schema: obj.Schema, name: obj.Name, kind: obj.Kind })
   const stateQ = qs({ conn: info.name, db: info.database, table: recentKey(obj) })
 
   const [view, setViewNow] = useState<View>(initView ?? 'data')
-  const [filters, setFilters] = useState<FilterSet>({ Filters: [], Or: false })
-  const [sort, setSort] = useState<Sort[]>([])
+  const [carried] = useState(() => carriedOf(carry)) // unsent changes from before a reconnect, with the page they belong to
+  useEffect(() => { if (carry) letGo(carry) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const [filters, setFilters] = useState<FilterSet>(carried?.filters ?? { Filters: [], Or: false })
+  const [sort, setSort] = useState<Sort[]>(carried?.sort ?? [])
   const [hidden, setHidden] = useState<string[]>([])
   const [showBar, setShowBar] = useState(false)
-  const [offset, setOffset] = useState(0)
-  const [limit, setLimit] = useState(info.rowLimit)
+  const [offset, setOffset] = useState(carried?.offset ?? 0)
+  const [limit, setLimit] = useState(carried?.limit ?? info.rowLimit)
   const page = info.rowLimit > 0 ? Math.min(limit, info.rowLimit) : limit // the server never returns more than [general] row_limit rows at once
   const [nonce, setNonce] = useState(0)
   const [exact, setExact] = useState(false)
   const [ready, setReady] = useState(false)
 
-  const [edits, setEdits] = useState<Edits>({})
-  const [deletes, setDeletes] = useState<Set<string>>(new Set())
-  const [inserts, setInserts] = useState<Insert[]>([])
+  const [edits, setEdits] = useState<Edits>(carried?.pend.edits ?? {})
+  const [deletes, setDeletes] = useState<Set<string>>(carried?.pend.deletes ?? new Set())
+  const [inserts, setInserts] = useState<Insert[]>(carried?.pend.inserts ?? [])
   const [selected, setSelected] = useState<string | null>(null)
   const [detail, setDetail] = useState(false)
   const [cell, setCell] = useState<CellTarget | null>(null)
@@ -103,7 +106,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const record = () => { undone.current = []; if (hist.current.at(-1)?.p !== now) hist.current.push({ id: 't', p: now }) } // before a change; one that touches several rows is one step
   const colRef = useRef(0)
   const cc = () => Math.max(0, Math.min(colRef.current, (rowsQ.data?.columns.length ?? 1) - 1)) // the cursor column, clamped: hiding it leaves colRef past the end
-  const nextId = useRef(1)
+  const nextId = useRef(Math.max(0, ...(carried?.pend.inserts ?? []).map((n) => n.id)) + 1)
   const colsMenu = useRef<{ toggle: () => void }>(null)
 
   // restore what the TUI (or an earlier visit) remembered for this table
@@ -116,8 +119,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       const dsort = String(cfg(meta, 'table', 'defaultSort', 'none'))
       if (dsort !== 'none' && !(s.sort?.length) && !s.sort_none && !cols.isSuccess && !cols.isError) return // wait for the columns, one fetch instead of two
       const pk = (cols.data ?? []).filter((c) => c.PK).map((c) => ({ Column: c.Name, Desc: dsort === 'pk_desc' }))
-      setFilters(initFilters ?? { Filters: s.filters?.Filters ?? [], Or: !!s.filters?.Or }) // a search hit brings its own filters
-      setSort(s.sort?.length ? s.sort : dsort !== 'none' && !s.sort_none ? pk : []); setHidden(s.hidden ?? []); setWidths(s.widths ?? {})
+      setFilters(carried?.filters ?? initFilters ?? { Filters: s.filters?.Filters ?? [], Or: !!s.filters?.Or }) // a search hit brings its own filters
+      setSort(carried ? carried.sort : s.sort?.length ? s.sort : dsort !== 'none' && !s.sort_none ? pk : []); setHidden(s.hidden ?? []); setWidths(s.widths ?? {})
       // [table] filter_state: remember (what the table had), show or hide the filter bar on open; a search hit always shows it
       const fs = String(cfg(meta, 'table', 'filterState', 'remember'))
       setShowBar(!!initFilters || (fs === 'show' ? true : fs === 'hide' ? false : !!s.show_filters)); setReady(true)
@@ -178,7 +181,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const readOnlyWhy = rowsQ.data?.editable && keyHidden ? `The primary key column ${keyHidden} is hidden. Show it (Columns) to edit the rows.` : 'These rows cannot be edited: the table has no usable primary key, or the connection is read only.'
   const stale = rowsQ.isPlaceholderData // the previous page stays on screen while reloading, but its server snapshot may be gone
   const pending = Object.keys(edits).length + deletes.size + inserts.length
-  useEffect(() => { onDirty?.(pending > 0 || structDirty) }, [pending, structDirty]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onDirty?.(pending > 0 || structDirty, structDirty ? 1 : 0) }, [pending, structDirty]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onHold?.(() => (pending ? { pend: now, filters, sort, offset, limit } : null)) })
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const clearPending = () => { hist.current = []; undone.current = []; setPend(emptyPend()); setSelected(null) }
   const guard = async () => pending === 0 || (await confirm('Discard pending changes?', undefined, 'Discard'))
@@ -214,7 +218,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     if (!res || stale || seen.current === res) return
     const first = seen.current === undefined
     seen.current = res
-    if (first || (!Object.keys(edits).length && !deletes.size)) return
+    if ((first && !carried) || (!Object.keys(edits).length && !deletes.size)) return
     const gone = [...Object.keys(edits), ...deletes].filter((k) => !keyed.hasKey || !keyed.byKey.has(k)).length
     if (!keyed.hasKey) { setEdits({}); setDeletes(new Set()) }
     else { setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k]) => keyed.byKey.has(k)))); setDeletes((d) => new Set([...d].filter((k) => keyed.byKey.has(k)))) }
@@ -337,8 +341,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const send = async () => {
     const p = await makePlan(); if (!p) return
     if (p.gate.confirm || p.gate.password) { ownPlan(p); return }
-    try { await api('POST', `${base}/apply`, { planId: p.planId, confirmed: true }); applied(true) } catch (e) { notify(e instanceof ApiError ? saveFailed(e.message, e.body?.partial) : String(e)) }
+    try { await api('POST', `${base}/apply`, { planId: p.planId, confirmed: true }); applied(true) } catch (e) { failed(e, true) }
   }
+  // after a save that may have arrived the rows are read again, with the changes still staged: the two can be compared
+  const failed = (e: unknown, tell: boolean) => { if (mayHaveSaved(e)) setNonce((n) => n + 1); if (tell) notify(saveFailed(e)) }
 
   const total = countQ.data
   const from = res && res.cells.length ? offset + 1 : 0
@@ -655,7 +661,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
             }} /></label>
         </div>
       )}
-      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => applied(planOwn)} />}
+      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => applied(planOwn)} onFailed={(e) => failed(e, false)} />}
       {dlg === 'export' && <ExportDialog sid={sid} notify={notify} onClose={() => setDlg('')} source={{ mode: 'table', ref: obj, filters: expFilters ?? filters, sort, columns: hidden.length ? visible : [], limit: expFilters ? 0 : limit, offset: expFilters ? 0 : offset }} />}
       {dlg === 'import' && <ImportDialog sid={sid} table={obj} notify={notify} onClose={() => setDlg('')} onDone={() => setNonce((n) => n + 1)} />}
       {hmenu && <ItemMenu x={hmenu.x} y={hmenu.y} label={`Column ${hmenu.col}`} onClose={() => setHmenu(null)} items={menuItems(listOf(meta.menus, 'header'), {}).filter((it) => it.action !== 'show_all_columns' || hidden.length > 0)} onPick={(it) => colAct(it.action, hmenu.col)} />}

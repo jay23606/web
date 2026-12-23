@@ -37,29 +37,34 @@ export function MultiExportDialog({ sid, info, initial, onClose, notify }: { sid
   const [header, setHeader] = useState(true), [pattern, setPattern] = useState('')
   const [state, setState] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   const abort = useRef<AbortController | null>(null)
-  useEffect(() => () => abort.current?.abort(), [])
+  const running = useRef('') // the server's job: a cancel stops it there too
+  const cancel = () => { abort.current?.abort(); if (running.current) api('DELETE', `/sessions/${sid}/jobs/${running.current}`).catch(() => {}); running.current = '' }
+  useEffect(() => cancel, []) // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = (keys: string[], on: boolean) => setPicked((p) => { const n = new Set(p); keys.forEach((k) => (on ? n.add(k) : n.delete(k))); return n })
   const list = [...picked].map((k) => { const [Schema, Name] = k.split('\u0000'); return { Schema, Name } })
   const several = new Set(list.map((o) => o.Schema)).size > 1
   const go = async () => {
-    if (list.length > 1 && pattern.trim() && !pattern.includes('{table}')) return setErr('With several tables the file name needs {table}, or every download gets the same name.')
+    const named = pattern.trim() || (several ? '{table}' : meta?.export?.filename || '{table}')
+    if (list.length > 1 && !named.includes('{table}')) return setErr('With several tables the file name needs {table}, or every download gets the same name.')
     setBusy(true); setErr('')
     const ac = abort.current = new AbortController()
+    let n = 0
     try {
-      let n = 0
       for (const ref of list) {
         setState(`${++n}/${list.length}: ${ref.Name}`)
         const { job } = await api<{ job: string }>('POST', `/sessions/${sid}/export`, { mode: 'table', ref: { ...ref, Kind: 'table' }, format, gzip: gzip && !BINARY.has(format), structure: structure && format === 'sql', job: true, header: format === 'csv' ? header : undefined, filename: pattern.trim() || undefined, fileName: pattern.trim() ? pattern.trim() : several ? `${ref.Schema}.${ref.Name}.${format}${gzip ? '.gz' : ''}` : undefined })
+        running.current = job
         const j = await watchJob(sid, job, () => {}, ac.signal)
+        running.current = ''
         if (j.error) throw new Error(`${ref.Name}: ${j.error}`)
         const f = await download(`/sessions/${sid}/jobs/${job}/file`)
         saveBlob(f.blob, f.name)
       }
       notify(`Exported ${list.length} table${list.length === 1 ? '' : 's'}, one file each`); onClose()
-    } catch (e) { if (!ac.signal.aborted) { setErr(msg(e)); setBusy(false) } }
+    } catch (e) { if (!ac.signal.aborted) { setErr(msg(e) + (list.length > 1 ? `\n${n - 1} of ${list.length} files were saved before that.` : '')); setState(''); setBusy(false) } }
   }
   return (
-    <Dialog title="Export tables" onClose={() => { abort.current?.abort(); onClose() }}>
+    <Dialog title="Export tables" onClose={() => { cancel(); onClose() }}>
       <div className="max-h-[36vh] overflow-auto border border-rule p-2 text-[12.5px]" role="group" aria-label="Tables to export" onKeyDown={(e) => enterSubmits(e, () => !busy && list.length > 0 && go())}>
         {schemas.map((s) => (
           <div key={s}>
@@ -77,8 +82,8 @@ export function MultiExportDialog({ sid, info, initial, onClose, notify }: { sid
       {format === 'csv' && meta?.csvWarning && <div className="text-edit text-[12px]" role="alert">{meta.csvWarning}</div>}
       <p className="text-ink-2 text-[12px]">{list.length} table{list.length === 1 ? '' : 's'} chosen. Each one is a separate download{several ? ', named schema.table' : ''}; the browser may ask to allow several downloads.</p>
       {state && <div className="text-[12.5px]" role="status">{state}</div>}
-      {err && <div role="alert" className="text-del mt-1">{err}</div>}
-      <div className="flex justify-end gap-2 mt-[18px]"><button onClick={() => { abort.current?.abort(); onClose() }}>Cancel</button><button className="btn-primary" disabled={busy || !list.length} onClick={go}>{busy ? 'Exporting…' : 'Export'}</button></div>
+      {err && <div role="alert" className="text-del mt-1 whitespace-pre-wrap">{err}</div>}
+      <div className="flex justify-end gap-2 mt-[18px]"><button onClick={() => { cancel(); onClose() }}>Cancel</button><button className="btn-primary" disabled={busy || !list.length} onClick={go}>{busy ? 'Exporting…' : 'Export'}</button></div>
     </Dialog>
   )
 }

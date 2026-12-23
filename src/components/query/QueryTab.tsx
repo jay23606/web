@@ -71,7 +71,7 @@ const tabText = (stmt: string) => { const code = stmt.replace(/^(?:\s*(?:--[^\n]
 // built is the query builder's: its statement runs here in place of the editor's, and its controls stand where the editor does
 export type Built = { sql: string; write: () => Promise<string>; above: ReactNode; tools: ReactNode }
 
-export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, shown, autorun, tabKey, saved: savedTo, onText, onCancel, onDirty, onTx, onClose, onSaved, onSql }: { built?: Built; onBuild?: () => void; sid: string; info: SessionInfo; meta: Meta; initial: string; tabKey: string; notify: (m: string) => void; shown?: boolean; autorun?: boolean; saved?: SavedRef; onText?: (t: string) => void; onCancel?: () => void; onDirty?: (dirty: boolean) => void; onTx?: (open: boolean) => void; onClose?: () => void; onSaved?: (q?: SavedRef) => void; onSql?: (text: string) => void }) {
+export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, shown, autorun, tabKey, saved: savedTo, onText, onCancel, onDirty, onTx, onClose, onSaved, onSql }: { built?: Built; onBuild?: () => void; sid: string; info: SessionInfo; meta: Meta; initial: string; tabKey: string; notify: (m: string) => void; shown?: boolean; autorun?: boolean; saved?: SavedRef; onText?: (t: string) => void; onCancel?: () => void; onDirty?: (dirty: boolean, lost?: number) => void; onTx?: (open: boolean) => void; onClose?: () => void; onSaved?: (q?: SavedRef) => void; onSql?: (text: string) => void }) {
   const [vimOn, setVimOn] = useState(() => flag('manydb-vim'))
   const [invis, setInvis] = useState(() => flag('manydb-invisibles'))
   const ed = meta.config.editor
@@ -140,7 +140,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const [plan, setPlan] = useState<Plan | null>(null)
   const busy = useRef(false)
   const pendingTotal = Object.values(pends).reduce((n, p) => n + pendCount(p), 0)
-  useEffect(() => { onDirty?.(pendingTotal > 0) }, [pendingTotal]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onDirty?.(pendingTotal > 0, pendingTotal) }, [pendingTotal]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [explain, setExplain] = useState<{ Text: string; Current?: boolean; Offset?: number } | null>(null)
   const pinId = tabKey.replace(/[^A-Za-z0-9_-]/g, '_')
@@ -728,7 +728,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     try {
       const p = await makePlan(); if (!p) return
       if (p.gate.confirm || p.gate.password) return setPlan(p)
-      try { await api('POST', `/sessions/${sid}/apply`, { planId: p.planId, confirmed: true }); applied() } catch (e) { txLost(e); notify(e instanceof ApiError ? saveFailed(e.message, e.body?.partial) : String(e)) }
+      try { await api('POST', `/sessions/${sid}/apply`, { planId: p.planId, confirmed: true }); applied() } catch (e) { txLost(e); notify(saveFailed(e)) }
     } finally { busy.current = false }
   }
   // find / replace over the result's rows; replace edits through the pending changes, so it is offered only when the result is editable

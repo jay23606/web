@@ -574,6 +574,71 @@ test.describe('editing', () => {
     await expect(more).toBeFocused() // a menu gives the focus back
   })
 
+  test('an unanswered save reads the rows again and keeps the changes, a reconnect keeps them too', async ({ page }) => {
+    await connect(page, 'shop')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' }).locator('visible=true'), staged = page.getByRole('region', { name: 'Staged changes' })
+    await grid.getByRole('gridcell', { name: 'Oslo', exact: true }).first().dblclick()
+    await page.getByRole('textbox', { name: 'Value of city' }).fill('Carried')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.route('**/apply', (r) => r.fulfill({ status: 400, json: { error: 'commit: unexpected EOF', partial: false, unknown: true } }))
+    const again = page.waitForRequest('**/rows')
+    await staged.getByRole('button', { name: 'Send changes' }).click()
+    await expect(page.getByText('It is not known whether the changes were saved')).toBeVisible()
+    await again
+    await expect(staged).toContainText('Carried')
+    await page.unroute('**/apply')
+
+    await page.getByTitle(/^Reconnect: closes/).click()
+    await expect(page.getByText('1 unsent change in table tabs is kept.')).toBeVisible()
+    const old = page.url()
+    await page.getByRole('button', { name: 'Reconnect', exact: true }).click()
+    await expect(page).not.toHaveURL(old)
+    await expect(staged).toContainText('Carried')
+    await expect(grid.getByRole('gridcell', { name: 'Carried', exact: true })).toBeVisible()
+  })
+
+  test('a reconnect goes back to the open database, or keeps the old session', async ({ page }) => {
+    await connect(page, 'shop')
+    await item(page, 'customers').click()
+    const grid = page.getByRole('grid', { name: 'Table data' }).locator('visible=true'), staged = page.getByRole('region', { name: 'Staged changes' })
+    await grid.getByRole('gridcell', { name: 'Oslo', exact: true }).first().dblclick()
+    await page.getByRole('textbox', { name: 'Value of city' }).fill('Carried')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    // the connection opens on its default database, which is not the one the workspace is on
+    let info: { database: string }, works = false
+    await page.route('**/api/sessions', async (r) => { if (r.request().method() !== 'POST') return r.fallback(); const a = await r.fetch(); info = await a.json(); await r.fulfill({ response: a, json: { ...info, database: 'elsewhere' } }) })
+    await page.route('**/api/sessions/*/database', (r) => (works && r.request().postDataJSON().Name === info.database ? r.fulfill({ json: info }) : r.fulfill({ status: 400, json: { error: 'no such database' } })))
+    const old = page.url(), reconnect = async () => { await page.getByTitle(/^Reconnect: closes/).click(); await page.getByRole('button', { name: 'Reconnect', exact: true }).click() }
+    await reconnect()
+    await expect(page.getByText('Could not reconnect: no such database')).toBeVisible()
+    await expect(page).toHaveURL(old)
+    await expect(staged).toContainText('Carried')
+    works = true
+    await reconnect()
+    await expect(page).not.toHaveURL(old)
+    await expect(staged).toContainText('Carried')
+  })
+
+  test('import: a file for another table is not loaded, and becomes a new table when asked', async ({ page }) => {
+    await connect(page, 'shop')
+    await item(page, 'customers').click()
+    await page.getByRole('button', { name: 'More actions', exact: true }).click()
+    await page.getByRole('menuitem', { name: /^Import/ }).click()
+    const dlg = page.getByRole('dialog', { name: 'Import into customers' }), go = dlg.getByRole('button', { name: 'Import', exact: true })
+    await dlg.getByLabel('File', { exact: true }).setInputFiles({ name: 'parts.csv', mimeType: 'text/csv', buffer: Buffer.from('part,weight\nbolt,3\n') })
+    await expect(dlg.getByText('Skipped, customers has no column of that name: part, weight.')).toBeVisible()
+    await expect(go).toBeDisabled()
+    await dlg.getByLabel('Create the table').check()
+    await dlg.getByLabel('New table').fill('parts_in')
+    await go.click()
+    await expect(dlg.getByText('Done. 1 row in 1 batch.')).toBeVisible()
+    await dlg.getByRole('button', { name: 'Close' }).last().click()
+    await expect(item(page, 'parts_in')).toBeVisible()
+    await runSQL(page, 'drop table parts_in') // the schema diff test counts the tables
+    await expect(page.getByRole('tab', { name: 'ok 1 drop table parts_in' })).toBeVisible()
+  })
+
   test('rows are read only while the primary key column is hidden, and the page says why', async ({ page }) => {
     await connect(page, 'masked')
     await item(page, 'customers').click()
