@@ -5,6 +5,7 @@ import { api, qs, type DbObject, type Val } from '../../utils/api'
 import { Dialog, confirm } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { ACTIONS } from '../shell/ui'
+import { PICK } from './ledger'
 
 // Set Value menu: EMPTY / NULL / DEFAULT / NOW(), a date, or a file. Cells of binary columns travel as \x<hex> text (db.FormatValue), so a file is sent that way on PostgreSQL.
 // shortcut: on other engines a file that is not valid UTF-8 text is also sent as \x<hex>, which they store as text; native binary literals are the upgrade.
@@ -40,16 +41,16 @@ export function SetValueDialog({ sid, schema, col, dialect, onPick, onClose }: {
         <button onClick={() => onPick({ $expr: 'NOW()' })}>NOW()</button>
         {dialect === 'postgres' && <button onClick={() => onPick({ $expr: 'gen_random_uuid()' })}>gen_random_uuid()</button>}
       </div>
-      <div className="flex items-center gap-2 mt-3"><label className="w-24 text-ink-2">Date</label>
+      <div className="flex items-center gap-2.5 mt-3"><label className="w-24 text-ink-2">Date</label>
         <input type="datetime-local" step={1} aria-label="Date" value={date} onChange={(e) => setDate(e.target.value)} />
         <button disabled={!date} onClick={() => onPick(date.replace('T', ' '))}>Set date</button></div>
-      <div className="flex items-center gap-2 mt-3"><label className="w-24 text-ink-2">File</label>
+      <div className="flex items-center gap-2.5 mt-3"><label className="w-24 text-ink-2">File</label>
         <input type="file" aria-label="Add a file" onChange={(e) => file(e.target.files?.[0])} /></div>
-      <div className="flex items-center gap-2 mt-3"><label className="w-24 text-ink-2">Advanced</label>
-        <input className="flex-1 min-w-0 font-mono" aria-label="SQL expression" placeholder="now() + interval '1 day'" value={expr} onChange={(e) => setExpr(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && expr.trim()) expression(expr.trim(), onPick) }} />
+      <div className="flex items-center gap-2.5 mt-3"><label className="w-24 text-ink-2">Advanced</label>
+        <input className="flex-1 min-w-0" aria-label="SQL expression" placeholder="now() + interval '1 day'" value={expr} onChange={(e) => setExpr(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && expr.trim()) expression(expr.trim(), onPick) }} />
         <button disabled={!expr.trim()} onClick={() => expression(expr.trim(), onPick)}>Use expression</button></div>
-      {seqs.length > 0 && <div className="flex items-center gap-2 mt-3"><label className="w-24 text-ink-2">Sequence</label>
-        <Select aria-label="Sequence" value={seq} onChange={setSeq} options={[{ value: '', label: 'pick a sequence' }, ...seqs]} />
+      {seqs.length > 0 && <div className="flex items-center gap-2.5 mt-3"><label className="w-24 text-ink-2">Sequence</label>
+        <Select className={PICK} aria-label="Sequence" value={seq} onChange={setSeq} options={[{ value: '', label: 'pick a sequence' }, ...seqs]} />
         <button disabled={!seq} onClick={() => expression(`nextval('${seq.replace(/'/g, "''")}'::regclass)`, onPick)}>Use nextval</button></div>}
       {err && <div role="alert" className="text-del mt-2">{err}</div>}
       <div className={ACTIONS}><button onClick={onClose}>Cancel</button></div>

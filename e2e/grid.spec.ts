@@ -134,8 +134,8 @@ test('a range over columns that are not in the page is selected and copied whole
   await cell(grid, 1, 2).click()
   await scrollTo(grid, 1e6)
   await cell(grid, 3, N - 2).click({ modifiers: ['Shift'] })
-  await expect(cell(grid, 2, N - 3)).toHaveClass(/accent\)_12%/) // drawn as selected
-  await expect(cell(grid, 2, N - 1)).not.toHaveClass(/accent\)_12%/)
+  await expect(cell(grid, 2, N - 3)).toHaveAttribute('data-selected', '') // drawn as selected
+  await expect(cell(grid, 2, N - 1)).not.toHaveAttribute('data-selected')
   await copy()
   await expect.poll(copied).toEqual(want(1, 3, 2, N - 2))
   // the keyboard: Shift+End and one row down

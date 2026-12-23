@@ -4,7 +4,7 @@ import { jsonTree, type JsonNode } from '../../utils/jsonText'
 
 
 export function Tree({ docs }: { docs: string[] }) {
-  return <div className="flex-1 overflow-auto px-4 py-3 text-small font-mono" data-ctx="tree">{docs.map((d, i) => <Node key={i} k={`#${i + 1}`} v={jsonTree(d) ?? { leaf: JSON.stringify(d) }} open={docs.length <= 10} />)}</div>
+  return <div className="flex-1 overflow-auto px-5 py-[18px] text-small font-mono" data-ctx="tree">{docs.map((d, i) => <Node key={i} k={`#${i + 1}`} v={jsonTree(d) ?? { leaf: JSON.stringify(d) }} open={docs.length <= 10} />)}</div>
 }
 function Node({ k, v, open }: { k: string; v: JsonNode; open?: boolean }) {
   const [shown, setShown] = useState(!!open) // a closed branch renders nothing inside it, so a large document costs only what is opened

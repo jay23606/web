@@ -9,6 +9,7 @@ import { reformat } from '../../utils/jsonText'
 import { keepBreaks } from '../../utils/lineBreaks'
 import { draw, geomOf, wkt } from '../../utils/wkb'
 import { manyLines } from '../../utils/failure'
+import { ACTIONS } from '../shell/ui'
 
 export type CellTarget = { row: string; col: string; readOnly?: boolean }
 
@@ -100,48 +101,48 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
   }
   return (
     <Dialog title={readOnly ? col : `Edit ${col}`} onClose={() => onDone(undefined)}>
-      {value === null && <p className="text-ink-2" style={{ margin: '0 0 6px' }}>This cell is NULL.</p>}
-      <div className="flex items-center gap-2 mb-2 flex-wrap">
-        <div role="group" aria-label="View" className="flex gap-1">
-          <button disabled={!!badHex} aria-pressed={mode === 'text'} className={mode === 'text' ? 'btn-on' : ''} onClick={() => view('text')}>{isJson ? 'Raw' : 'Text'}</button>
-          {isJson && <button disabled={!!badHex} aria-pressed={mode === 'tree'} className={mode === 'tree' ? 'btn-on' : ''} onClick={() => view('tree')}>Tree</button>}
-          <button aria-pressed={mode === 'hex'} className={mode === 'hex' ? 'btn-on' : ''} onClick={() => view('hex')}>Hex</button>
-          {bin && <button disabled={!!badHex} aria-pressed={mode === 'base64'} className={mode === 'base64' ? 'btn-on' : ''} onClick={() => view('base64')}>Base64</button>}
-          {media?.kind === 'image' && <button disabled={!!badHex} aria-pressed={mode === 'image'} className={mode === 'image' ? 'btn-on' : ''} onClick={() => view('image')}>Image</button>}
-          {geo && <button disabled={!!badHex} aria-pressed={mode === 'wkt'} className={mode === 'wkt' ? 'btn-on' : ''} onClick={() => view('wkt')}>WKT</button>}
-          {drawing && <button disabled={!!badHex} aria-pressed={mode === 'map'} className={mode === 'map' ? 'btn-on' : ''} onClick={() => view('map')}>Map</button>}
+      {value === null && <p className="m-0 mb-2 text-ink-2">This cell is NULL.</p>}
+      <div className="flex items-center gap-2 mb-2.5 flex-wrap">
+        <div role="group" aria-label="View" className="seg">
+          <button disabled={!!badHex} aria-pressed={mode === 'text'} onClick={() => view('text')}>{isJson ? 'Raw' : 'Text'}</button>
+          {isJson && <button disabled={!!badHex} aria-pressed={mode === 'tree'} onClick={() => view('tree')}>Tree</button>}
+          <button aria-pressed={mode === 'hex'} onClick={() => view('hex')}>Hex</button>
+          {bin && <button disabled={!!badHex} aria-pressed={mode === 'base64'} onClick={() => view('base64')}>Base64</button>}
+          {media?.kind === 'image' && <button disabled={!!badHex} aria-pressed={mode === 'image'} onClick={() => view('image')}>Image</button>}
+          {geo && <button disabled={!!badHex} aria-pressed={mode === 'wkt'} onClick={() => view('wkt')}>WKT</button>}
+          {drawing && <button disabled={!!badHex} aria-pressed={mode === 'map'} onClick={() => view('map')}>Map</button>}
         </div>
         {media?.kind === 'pdf' && <button onClick={openPdf}>Open in viewer</button>}
-        {mode === 'text' && isJson && !readOnly && <div role="group" aria-label="JSON" className="flex gap-1">
+        {mode === 'text' && isJson && !readOnly && <div role="group" aria-label="JSON" className="flex gap-1.5">
           <button onClick={() => setText(pretty(text))}>Pretty</button><button onClick={() => setText(minify(text))}>Minify</button></div>}
       </div>
       {mode === 'tree'
-        ? <div className="min-h-[40vh] max-h-[60vh] overflow-auto bg-canvas border border-rule px-3 py-2.5 text-body"><Tree docs={[text]} /></div>
+        ? <div className="min-h-[40vh] max-h-[60vh] overflow-auto overscroll-contain bg-canvas border border-rule rounded-lg px-3 py-2.5 text-body"><Tree docs={[text]} /></div>
         : mode === 'image' && imgUrl
-          ? <div className="min-h-[40vh] max-h-[60vh] overflow-auto bg-canvas border border-rule p-3 grid place-items-center">{imgBad ? <p className="m-0 text-ink-2">This value is not an image the browser can show.</p> : <img src={imgUrl} alt={`${col} (${media?.mime})`} className="max-w-full max-h-[56vh] object-contain" onError={() => setImgBad(true)} />}</div>
+          ? <div className="min-h-[40vh] max-h-[60vh] overflow-auto overscroll-contain bg-canvas border border-rule rounded-lg p-3 grid place-items-center">{imgBad ? <p className="m-0 text-ink-2">This value is not an image the browser can show.</p> : <img src={imgUrl} alt={`${col} (${media?.mime})`} className="max-w-full max-h-[56vh] object-contain" onError={() => setImgBad(true)} />}</div>
           : mode === 'map' && drawing
-            ? <div className="min-h-[40vh] max-h-[60vh] bg-canvas border border-rule p-3 grid place-items-center">
+            ? <div className="min-h-[40vh] max-h-[60vh] bg-canvas border border-rule rounded-lg p-3 grid place-items-center">
               <svg role="img" aria-label={`Map of ${col}`} viewBox={drawing.viewBox} className="w-full h-[52vh]" preserveAspectRatio="xMidYMid meet">
                 {drawing.polys.map((d, i) => <path key={'p' + i} d={d} fillRule="evenodd" fill="color-mix(in srgb, var(--accent) 25%, transparent)" stroke="var(--accent)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />)}
                 {drawing.lines.map((d, i) => <path key={'l' + i} d={d} fill="none" stroke="var(--accent)" strokeWidth={2} vectorEffect="non-scaling-stroke" />)}
                 {drawing.points.map(([x, y], i) => <circle key={'c' + i} cx={x} cy={y} r={drawing.r} fill="var(--accent)" />)}
               </svg></div>
-            : long ? <div className="bg-canvas min-h-[50vh]" onKeyDownCapture={keys}><LongText label={`Value of ${col}`} value={shown} readOnly={readOnlyView} onChange={setText} /></div>
-            : <div className="relative bg-canvas">
-              {coloured && <div ref={layer} aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none font-mono text-body leading-[1.45] px-3 pt-2.5 pb-[26px] border border-transparent whitespace-pre" dangerouslySetInnerHTML={{ __html: colour(shown, null) + '\n' }} />}
-              <textarea className={`font-mono w-full min-h-[40vh] max-h-[60vh] resize-y text-body leading-[1.45] px-3 py-2.5 bg-canvas${coloured ? ' relative !bg-transparent text-transparent caret-ink whitespace-pre overflow-auto' : ''}`} aria-label={`Value of ${col}`} value={shown} readOnly={readOnlyView} autoFocus spellCheck={false} wrap={coloured ? 'off' : undefined} onScroll={(e) => { const l = layer.current; if (l) { l.scrollTop = e.currentTarget.scrollTop; l.scrollLeft = e.currentTarget.scrollLeft } }}
+            : long ? <div className="bg-canvas min-h-[50vh] rounded-lg" onKeyDownCapture={keys}><LongText label={`Value of ${col}`} value={shown} readOnly={readOnlyView} onChange={setText} /></div>
+            : <div className="relative bg-canvas rounded-lg">
+              {coloured && <div ref={layer} aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none font-mono text-body leading-[1.6] px-3 pt-2.5 pb-[26px] border border-transparent whitespace-pre" dangerouslySetInnerHTML={{ __html: colour(shown, null) + '\n' }} />}
+              <textarea className={`block font-mono w-full rounded-lg min-h-[40vh] max-h-[60vh] resize-y text-body leading-[1.6] px-3 py-2.5 bg-canvas${coloured ? ' relative !bg-transparent text-transparent caret-ink whitespace-pre overflow-auto' : ''}`} aria-label={`Value of ${col}`} value={shown} readOnly={readOnlyView} autoFocus spellCheck={false} wrap={coloured ? 'off' : undefined} onScroll={(e) => { const l = layer.current; if (l) { l.scrollTop = e.currentTarget.scrollTop; l.scrollLeft = e.currentTarget.scrollLeft } }}
               onChange={(e) => (mode === 'hex' ? setHex(e.target.value) : setText(e.target.value))}
               onKeyDown={keys} />
             </div>}
-      {badHex && <div role="alert" className="text-del">{badHex}</div>}
-      <div className="mt-[18px] flex flex-col gap-2">
-        <div className="flex items-center gap-2 flex-wrap">
-          <button onClick={saveFile}>Save to file…</button>
-          <button onClick={() => openInWindow(col, mode === 'tree' ? text : shown)} title="Show this value in a window of its own">Open in window</button>
-        {!readOnly && <label className="inline-flex"><input type="file" className="sr-only peer" aria-label="Load from file" onChange={(e) => { load(e.target.files?.[0]); e.target.value = '' }} /><span className="border border-rule-2 rounded-sm px-2.5 py-[3px] leading-5 font-mono [font-stretch:80%] cursor-pointer hover:bg-raised peer-focus-visible:outline">Load from file…</span></label>}
+      {badHex && <div role="alert" className="mt-2 text-del">{badHex}</div>}
+      <div>
+        <div className="flex items-center gap-1.5 flex-wrap mt-3 mb-3.5">
+          <button className="btn-ghost" onClick={saveFile}>Save to file…</button>
+          <button className="btn-ghost" onClick={() => openInWindow(col, mode === 'tree' ? text : shown)} title="Show this value in a window of its own">Open in window</button>
+          {!readOnly && <label className="inline-flex"><input type="file" className="sr-only peer" aria-label="Load from file" onChange={(e) => { load(e.target.files?.[0]); e.target.value = '' }} /><span className="btn-ghost border border-transparent rounded-md font-medium leading-5 cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-accent">Load from file…</span></label>}
           {!readOnly && <span className="ml-auto whitespace-nowrap text-ink-2 font-mono text-small">{mode === 'hex' || bin ? `${hexBytes?.length ?? 0} bytes` : `${shown.length} characters`}</span>}
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className={`${ACTIONS} -mx-[18px] px-[18px] border-t border-rule max-[760px]:-mx-4 max-[760px]:px-4`}>
           {!readOnly && <>
             <button onClick={() => onDone({ $: 'null' })}>Set NULL</button>
             <button onClick={() => onDone({ $: 'default' })}>Set DEFAULT</button>
