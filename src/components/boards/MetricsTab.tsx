@@ -12,7 +12,7 @@ import { Select } from '../shell/Select'
 import { PublishDialog } from '../admin/SharedDialog'
 import { ImportDialog } from '../tools/ImportDialog'
 import { Plot } from '../query/Chart'
-import { msg } from '../shell/ui'
+import { ACTIONS, msg } from '../shell/ui'
 import { Icon } from '../shell/Icon'
 import { TabMenu } from '../shell/TabMenu'
 
@@ -139,20 +139,20 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <div className="toolbar bg-canvas">
-        {!!list.data?.some((b) => !b.error) && <Select placeholder="Pick a board" className="bg-raised border-transparent" aria-label="Board" value={name} onChange={setName} options={(list.data ?? []).filter((b) => !b.error).map((b) => b.name)} />}
+        {!!list.data?.some((b) => !b.error) && <Select placeholder="Pick a board" look="bar" aria-label="Board" value={name} onChange={setName} options={(list.data ?? []).filter((b) => !b.error).map((b) => b.name)} />}
         {board?.vars.map((v) => (
-          <label key={v.Name} className="flex items-center gap-1.5 text-[12px]">{v.Label || v.Name}
-            {v.Options?.length ? <Select className="bg-raised border-transparent" aria-label={v.Name} value={vals[v.Name] ?? ''} onChange={(x) => setVals({ ...vals, [v.Name]: x })} options={v.Options} />
+          <label key={v.Name} className="flex items-center gap-1.5 text-ink-2">{v.Label || v.Name}
+            {v.Options?.length ? <Select look="bar" className="font-mono text-small" aria-label={v.Name} value={vals[v.Name] ?? ''} onChange={(x) => setVals({ ...vals, [v.Name]: x })} options={v.Options} />
               : <input className="w-28" aria-label={v.Name} value={vals[v.Name] ?? ''} onChange={(e) => setVals({ ...vals, [v.Name]: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && run()} />}
           </label>))}
-        {conns.length > 1 && <label className="flex items-center gap-1.5 text-[12px]">Run on
-          <Select className="bg-raised border-transparent" aria-label="Run on connection" value={conns.find((c) => others[c] === runSid) ?? ''} onChange={(c) => { setRunSid(others[c]); setPanels([]) }} options={conns} /></label>}
+        {conns.length > 1 && <label className="flex items-center gap-1.5 text-ink-2">Run on
+          <Select look="bar" aria-label="Run on connection" value={conns.find((c) => others[c] === runSid) ?? ''} onChange={(c) => { setRunSid(others[c]); setPanels([]) }} options={conns} /></label>}
         <button onClick={() => { run(); loadOpts() }} disabled={!board}>Refresh</button>
-        {ranAt && <span className="text-ink-2 text-[12px]" role="status">Updated {ranAt.toLocaleTimeString()}</span>}
+        {ranAt && <span className="text-ink-2 text-small" role="status">Updated {ranAt.toLocaleTimeString()}</span>}
         {failed.length > 0 && <span className="relative">
           <button ref={errsBtn} className="btn-danger" aria-expanded={errsOpen} aria-haspopup="true" onClick={() => setErrsOpen(!errsOpen)}>{failed.length} error{failed.length === 1 ? '' : 's'}</button>
-          {errsOpen && <Layer onClose={() => setErrsOpen(false)}><div className={`${MENU} w-[min(420px,90vw)] p-2 text-[12px]`} style={errsBtn.current ? place(errsBtn.current.getBoundingClientRect(), { width: 420, height: 300 }) : undefined} role="dialog" aria-label="Panel errors" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setErrsOpen(false) } }}>
-            {failed.map((p) => <div key={p.title} className="mb-1.5"><b className="font-medium">{p.title}</b><div className="text-del whitespace-pre-wrap">{p.error}</div></div>)}
+          {errsOpen && <Layer onClose={() => setErrsOpen(false)}><div className={`${MENU} w-[min(420px,90vw)] p-2.5 overscroll-contain`} style={errsBtn.current ? place(errsBtn.current.getBoundingClientRect(), { width: 420, height: 300 }) : undefined} role="dialog" aria-label="Panel errors" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setErrsOpen(false) } }}>
+            {failed.map((p) => <div key={p.title} className="mb-1.5"><b className="font-medium">{p.title}</b><div className="text-del text-small whitespace-pre-wrap">{p.error}</div></div>)}
             <button className="btn-ghost" autoFocus onClick={() => setErrsOpen(false)}>Close</button>
           </div></Layer>}
         </span>}
@@ -160,53 +160,53 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
           ? <button key={a.Title} className="btn-primary" onClick={() => runPanel(a.Target ?? '')} title={`Runs the panel ${a.Target}`}>{a.Title}</button>
           : a.Kind === 'import' ? <button key={a.Title} onClick={() => importTo(a.Table ?? '')} title={`Import into ${a.Table}`}>{a.Title}</button>
           : a.Kind === 'exporter' ? <span key={a.Title} className="flex items-center gap-1">
-              <Select className="bg-raised border-transparent" aria-label={`${a.Title} format`} value={fmts[a.Title] || a.format || 'csv'} onChange={(v) => setFmts({ ...fmts, [a.Title]: v })} options={EXPORT_FORMATS} />
+              <Select look="bar" aria-label={`${a.Title} format`} value={fmts[a.Title] || a.format || 'csv'} onChange={(v) => setFmts({ ...fmts, [a.Title]: v })} options={EXPORT_FORMATS} />
               <button onClick={() => exportPanel(a)} title={`Exports the result of ${a.Title}`}>{a.Title}</button></span>
-          : a.var ? <label key={a.Title} className="flex items-center gap-1.5 text-[12px]">{a.Title}
+          : a.var ? <label key={a.Title} className="flex items-center gap-1.5 text-ink-2">{a.Title}
               {a.Kind === 'dropdown'
-                ? <Select className="bg-raised border-transparent" aria-label={a.Title} value={vals[a.var] ?? ''} onChange={(x) => { valsRef.current = { ...vals, [a.var!]: x }; setVals(valsRef.current); runRef.current() }} options={a.options?.length ? a.options : opts[a.Title] ?? []} />
+                ? <Select look="bar" className="font-mono text-small" aria-label={a.Title} value={vals[a.var] ?? ''} onChange={(x) => { valsRef.current = { ...vals, [a.var!]: x }; setVals(valsRef.current); runRef.current() }} options={a.options?.length ? a.options : opts[a.Title] ?? []} />
                 : <input className="w-28" aria-label={a.Title} value={vals[a.var] ?? ''} onChange={(e) => setVals({ ...vals, [a.var!]: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && run()} />}</label> : null)}
         <span className="flex-1 min-w-0" />
         {!board && <button onClick={() => setForm('new')}>New board…</button>}
         <button onClick={() => setForm('panel')} disabled={!board || board.shared} title={board?.shared ? SHARED : undefined}>Add panel…</button>
         {board && <button className="btn-icon" aria-label="More for this board" title="New board; rename, duplicate, publish or delete this one" aria-haspopup="menu" aria-expanded={!!more} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 2 }) }}><Icon n="more" /></button>}
         {layout.order.length + Object.keys(layout.span).length + Object.keys(layout.h).length > 0 && <button className="btn-ghost" onClick={() => setLayout({ order: [], span: {}, h: {} })} title="Forget the arrangement of the panels">Reset layout</button>}
-        {board && board.refreshSecs > 0 && <span className="text-ink-2 text-[12px]">every {board.refreshSecs}s</span>}
+        {board && board.refreshSecs > 0 && <span className="text-ink-2 text-small">every {board.refreshSecs}s</span>}
       </div>
       {more && board && <TabMenu x={more.x} y={more.y} label="Board" onClose={() => setMore(null)} items={[
         ['New board…', () => setForm('new')],
         ['Rename…', rename, board.shared ? SHARED : undefined], ['Duplicate', dup],
         ['Publish…', () => setPublish(true), board.shared ? 'This board is in a shared folder already' : undefined], ['Delete…', del, board.shared ? SHARED : undefined],
       ]} />}
-      {list.isLoading && <div className="p-2.5 text-[12.5px] text-ink-2">Loading…</div>}
-      {list.error && <div className="p-2.5 text-[12.5px] text-del">{list.error.message}</div>}
-      {list.data && !board && <div className="px-8 py-14 max-w-[56ch] text-ink-2 text-[15px] leading-normal">{list.data.length ? 'None of the boards can be read.' : 'No boards yet. Choose New board…, chart a query result and choose Add to Metrics Board, or put a .toml file in the boards folder of the data directory.'}</div>}
-      {err && <div className="p-2.5 text-[12.5px] text-del">{err}</div>}
-      <div ref={box} className="flex-1 min-h-0 overflow-auto p-3 grid gap-3 content-start" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+      {list.isLoading && <div className="p-2.5 text-ink-2">Loading…</div>}
+      {list.error && <div className="p-2.5 text-del">{list.error.message}</div>}
+      {list.data && !board && <div className="px-8 py-14 max-w-[56ch] text-ink-2 text-title leading-normal">{list.data.length ? 'None of the boards can be read.' : 'No boards yet. Choose New board…, chart a query result and choose Add to Metrics Board, or put a .toml file in the boards folder of the data directory.'}</div>}
+      {err && <div className="p-2.5 text-del">{err}</div>}
+      <div ref={box} className="flex-1 min-h-0 overflow-auto overscroll-contain p-3 grid gap-3 content-start" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {order.map((i, at) => {
           const p = panels[i], span = Math.min(cols, layout.span[i] ?? 1)
           return (
-            <section key={i} className="border border-rule bg-panel rounded-[2px] min-w-0 flex flex-col" style={{ gridColumn: `span ${span}` }}
+            <section key={i} className="border border-rule bg-panel rounded-lg min-w-0 flex flex-col" style={{ gridColumn: `span ${span}` }}
               onDragOver={(e) => { if (dragging.current !== null) e.preventDefault() }} onDrop={(e) => { e.preventDefault(); if (dragging.current !== null && dragging.current !== i) move(dragging.current, at); dragging.current = null }}>
-              <header draggable className="flex items-center gap-1 px-2.5 py-1.5 border-b border-rule font-medium text-[12.5px] cursor-grab active:cursor-grabbing" title="Drag to rearrange the panels"
+              <header draggable className="flex items-center gap-0.5 pl-3 pr-1.5 py-1 border-b border-hair font-medium cursor-grab active:cursor-grabbing" title="Drag to rearrange the panels"
                 onDragStart={(e) => { dragging.current = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)) }} onDragEnd={() => { dragging.current = null }}>
                 <span className="flex-1 min-w-0 truncate">{p.title}</span>
-                <button className="btn-ghost px-1" aria-label={`Run ${p.title} alone`} title="Run only this panel" onClick={() => runPanel(p.title)}><Icon n="refresh" /></button>
-                <button className="btn-ghost px-1" aria-label={`Move ${p.title} earlier`} disabled={at === 0} onClick={() => move(i, at - 1)}>◀</button>
-                <button className="btn-ghost px-1" aria-label={`Move ${p.title} later`} disabled={at === order.length - 1} onClick={() => move(i, at + 1)}>▶</button>
-                <button className="btn-ghost px-1" aria-label={`Make ${p.title} narrower`} disabled={span <= 1} onClick={() => setLayout({ ...layout, span: { ...layout.span, [i]: span - 1 } })}>−</button>
-                <button className="btn-ghost px-1" aria-label={`Make ${p.title} wider`} disabled={span >= cols} onClick={() => setLayout({ ...layout, span: { ...layout.span, [i]: span + 1 } })}>+</button>
+                <button className="btn-ghost btn-icon" aria-label={`Run ${p.title} alone`} title="Run only this panel" onClick={() => runPanel(p.title)}><Icon n="refresh" /></button>
+                <button className="btn-ghost btn-icon" aria-label={`Move ${p.title} earlier`} disabled={at === 0} onClick={() => move(i, at - 1)}><Icon n="left" /></button>
+                <button className="btn-ghost btn-icon" aria-label={`Move ${p.title} later`} disabled={at === order.length - 1} onClick={() => move(i, at + 1)}><Icon n="right" /></button>
+                <button className="btn-ghost btn-icon" aria-label={`Make ${p.title} narrower`} disabled={span <= 1} onClick={() => setLayout({ ...layout, span: { ...layout.span, [i]: span - 1 } })}>−</button>
+                <button className="btn-ghost btn-icon" aria-label={`Make ${p.title} wider`} disabled={span >= cols} onClick={() => setLayout({ ...layout, span: { ...layout.span, [i]: span + 1 } })}><Icon n="plus" /></button>
               </header>
-              <div className="p-2.5 overflow-auto max-h-[80vh] min-h-[90px] resize-y text-[12px] font-mono" style={{ height: layout.h[i] ?? 260 }}
+              <div className="p-2.5 overflow-auto max-h-[80vh] min-h-[90px] resize-y text-small font-mono" style={{ height: layout.h[i] ?? 260 }}
                 onMouseUp={(e) => { const h = Math.round(e.currentTarget.offsetHeight); if (Math.abs(h - (layout.h[i] ?? 0)) > 4 && e.currentTarget.dataset.resized === '1') setLayout({ ...layout, h: { ...layout.h, [i]: h } }) }}
                 onMouseDown={(e) => { const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.dataset.resized = e.clientY > r.bottom - 16 && e.clientX > r.right - 16 ? '1' : '0' }}>
                 {p.error ? <div className="text-del whitespace-pre-wrap">{p.error}</div>
-                  : p.kind === 'number' ? <div className="text-[40px] leading-none font-medium">{p.number}</div>
+                  : p.kind === 'number' ? <div className="text-display leading-none font-medium">{p.number}</div>
                   : p.kind === 'table' && p.result ? (
-                    <table className="border-collapse w-full"><thead><tr>{p.result.columns.map((c) => <th key={c.name} className="text-left p-1 border-b border-rule-2 font-medium text-ink-2">{c.name}</th>)}</tr></thead>
-                      <tbody>{p.result.cells.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k} className="p-1 border-b border-rule">{c ?? <span className="text-ink-3">NULL</span>}</td>)}</tr>)}
-                        {!p.result.cells.length && <tr><td className="p-1 text-ink-2" colSpan={p.result.columns.length}>No rows.</td></tr>}</tbody></table>)
-                  : p.values.length ? <Plot s={{ kind: p.kind, labels: p.labels, values: p.values, series: p.series }} /> : <span className="text-ink-2">No data.</span>}
+                    <table className="border-collapse w-full"><thead><tr>{p.result.columns.map((c) => <th key={c.name} className="text-left px-1.5 py-1 border-b border-rule font-medium text-ink-2">{c.name}</th>)}</tr></thead>
+                      <tbody>{p.result.cells.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k} className="px-1.5 py-1 border-b border-hair">{c ?? <span className="text-ink-3 italic">NULL</span>}</td>)}</tr>)}
+                        {!p.result.cells.length && <tr><td className="px-1.5 py-1 font-sans text-ink-2" colSpan={p.result.columns.length}>No rows.</td></tr>}</tbody></table>)
+                  : p.values.length ? <Plot s={{ kind: p.kind, labels: p.labels, values: p.values, series: p.series }} /> : <span className="font-sans text-ink-2">No data.</span>}
               </div>
             </section>)
         })}
@@ -240,24 +240,24 @@ function BoardForm({ mode, board, onSave, onClose }: { mode: 'new' | 'panel'; bo
   }
   return (
     <Dialog title={mode === 'new' ? 'New board' : `Add a panel to ${board!.name}`} onClose={onClose}>
-      <div className="grid grid-cols-[130px_1fr] gap-x-3 gap-y-2 items-center text-[12.5px] [&_label]:text-ink-2" onKeyDown={(e) => enterSubmits(e, () => ok && go())}>
-        {mode === 'new' && <><label>Board name</label><input aria-label="Board name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+      <div className="grid grid-cols-[128px_minmax(0,1fr)] gap-x-2.5 gap-y-2 items-center [&_label]:text-ink-2 max-[760px]:grid-cols-1 max-[760px]:gap-y-[3px] max-[760px]:[&_label]:mt-1.5" onKeyDown={(e) => enterSubmits(e, () => ok && go())}>
+        {mode === 'new' && <><label>Board name</label><input className="font-sans text-body" aria-label="Board name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
           <label>Refresh (seconds)</label><input aria-label="Refresh (seconds)" type="number" min={0} value={secs} onChange={(e) => setSecs(e.target.value)} /></>}
-        <label>Panel title</label><input aria-label="Panel title" autoFocus={mode === 'panel'} value={p.Title} onChange={(e) => set('Title', e.target.value)} />
-        <label>Kind</label><Select aria-label="Kind" value={p.Kind} onChange={(v) => set('Kind', v)} options={KINDS} />
-        {hasQuery && <><label>{p.Kind === 'dropdown' ? 'Options query' : 'Query'}</label><textarea className="font-mono min-h-[5em] bg-canvas" aria-label="Query" placeholder={p.Kind === 'dropdown' ? 'select name from regions (first column)' : 'select count(*) from orders'} value={p.Query} onChange={(e) => set('Query', e.target.value)} /></>}
+        <label>Panel title</label><input className="font-sans text-body" aria-label="Panel title" autoFocus={mode === 'panel'} value={p.Title} onChange={(e) => set('Title', e.target.value)} />
+        <label>Kind</label><Select look="choice" aria-label="Kind" value={p.Kind} onChange={(v) => set('Kind', v)} options={KINDS} />
+        {hasQuery && <><label className="self-start pt-1">{p.Kind === 'dropdown' ? 'Options query' : 'Query'}</label><textarea className="min-h-[5em]" aria-label="Query" placeholder={p.Kind === 'dropdown' ? 'select name from regions (first column)' : 'select count(*) from orders'} value={p.Query} onChange={(e) => set('Query', e.target.value)} /></>}
         {plot && <><label>Chart columns</label><input aria-label="Chart columns" placeholder="x: day, y: orders, refunds" value={p.Chart} onChange={(e) => set('Chart', e.target.value)} /></>}
         {p.Kind === 'button' && (titles.length
-          ? <><label>Runs panel</label><Select aria-label="Target" value={p.Target ?? ''} onChange={(v) => set('Target', v)} options={[{ value: '', label: 'pick a panel' }, ...titles]} /></>
-          : <><span /><p role="status" className="m-0 text-ink-2">A button runs another panel: add a panel that shows data first, then the button.</p></>)}
+          ? <><label>Runs panel</label><Select look="choice" aria-label="Target" value={p.Target ?? ''} onChange={(v) => set('Target', v)} options={[{ value: '', label: 'pick a panel' }, ...titles]} /></>
+          : <><span className="max-[760px]:hidden" /><p role="status" className="m-0 text-ink-2">A button runs another panel: add a panel that shows data first, then the button.</p></>)}
         {isVarPanel(p) && <><label>Variable</label><input aria-label="Variable" placeholder="region (used as $region in queries)" value={p.var ?? ''} onChange={(e) => set('var', e.target.value)} />
           <label>Default</label><input aria-label="Default" value={p.default ?? ''} onChange={(e) => set('default', e.target.value)} /></>}
         {p.Kind === 'dropdown' && <><label>Fixed options</label><input aria-label="Fixed options" placeholder="a, b, c (empty: use the query)" value={optText} onChange={(e) => setOptText(e.target.value)} /></>}
-        {p.Kind === 'exporter' && <><label>Format</label><Select aria-label="Format" value={p.format || 'csv'} onChange={(v) => set('format', v)} options={EXPORT_FORMATS} /></>}
+        {p.Kind === 'exporter' && <><label>Format</label><Select look="choice" aria-label="Format" value={p.format || 'csv'} onChange={(v) => set('format', v)} options={EXPORT_FORMATS} /></>}
         {p.Kind === 'import' && <><label>Import into</label><input aria-label="Table" placeholder="table name" value={p.Table ?? ''} onChange={(e) => set('Table', e.target.value)} /></>}
-        {runs && all.length > 0 && <><label>Refresh on</label><Select aria-label="Refresh on" value={p.RefreshOn ?? ''} onChange={(v) => set('RefreshOn', v)} options={[{ value: '', label: 'nothing' }, ...all]} /></>}
+        {runs && all.length > 0 && <><label>Refresh on</label><Select look="choice" aria-label="Refresh on" value={p.RefreshOn ?? ''} onChange={(v) => set('RefreshOn', v)} options={[{ value: '', label: 'nothing' }, ...all]} /></>}
       </div>
-      <div className="flex justify-end gap-2 mt-[18px]"><button onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!ok} onClick={go}>Save</button></div>
+      <div className={ACTIONS}><button onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!ok} onClick={go}>Save</button></div>
     </Dialog>
   )
 }

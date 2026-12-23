@@ -65,6 +65,28 @@ test.describe('connections page', () => {
     await expect(page.getByLabel('Host', { exact: true })).toBeVisible()
   })
 
+  test('the section list of the form goes to a group and follows the scroll, and a file has no sign-in', async ({ page }) => {
+    await page.goto('/')
+    await page.getByTitle('New PostgreSQL connection').click()
+    const list = page.getByRole('navigation', { name: 'Sections' }), entry = (name: string) => list.getByRole('button', { name, exact: true })
+    await expect(entry('Where')).toHaveAttribute('aria-current', 'true')
+    for (const name of ['Safety', 'Organise', 'Sign-in']) { // the last two groups are too near the end to reach the top
+      await entry(name).click()
+      await expect(page.getByRole('heading', { name, exact: true })).toBeInViewport()
+      await expect(entry(name)).toHaveAttribute('aria-current', 'true')
+      await expect(list.locator('[aria-current]')).toHaveCount(1)
+    }
+    await page.getByLabel('Host', { exact: true }).hover()
+    await page.mouse.wheel(0, 5000)
+    await expect(entry('Safety')).toHaveAttribute('aria-current', 'true')
+    await page.mouse.wheel(0, -5000)
+    await expect(entry('Where')).toHaveAttribute('aria-current', 'true')
+    await page.keyboard.press('Escape')
+    await page.getByTitle('New SQLite connection').click()
+    await expect(entry('Network')).toBeVisible()
+    await expect(entry('Sign-in')).toHaveCount(0)
+  })
+
   test('an error of Save is in view, wherever the form is scrolled to', async ({ page }) => {
     await page.goto('/')
     await page.getByTitle('New MySQL connection').click()
@@ -76,6 +98,41 @@ test.describe('connections page', () => {
     const alert = dialog.getByRole('alert')
     await expect(alert).toContainText('can only be edited in connections.toml')
     await expect(alert).toBeInViewport({ ratio: 1 })
+  })
+
+  test('Tab through the form never leaves the focus under the button row', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' }) // measured at once: a dialog that is still growing is not where it will be
+    await page.goto('/')
+    await page.getByTitle('New PostgreSQL connection').click()
+    const dialog = page.getByRole('dialog'), foot = (await dialog.getByRole('button', { name: 'Cancel', exact: true }).boundingBox())!.y - 13 // the row's top padding and its hairline
+    await dialog.getByLabel('Mask columns').fill('email, ') // tidied when it is left, which must not cost the focus
+    await dialog.getByLabel('Name', { exact: true }).focus()
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Tab')
+      const at = await page.evaluate(() => { const e = document.activeElement!; return { field: !!e.closest('[data-group]'), bottom: e.getBoundingClientRect().bottom, name: e.getAttribute('aria-label') ?? e.id } })
+      if (!at.field) break
+      expect(at.bottom, at.name).toBeLessThanOrEqual(foot)
+    }
+    await expect(dialog.getByRole('button', { name: 'Test', exact: true })).toBeFocused() // it went through all of them
+    await expect(dialog.getByLabel('Mask columns')).toHaveValue('email')
+  })
+
+  test('on a phone the form and Settings fill the window, with no sideways scroll and their buttons at the bottom', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' }) // measured at once: a dialog that is still growing is not where it will be
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/')
+    const open = { form: page.getByTitle('New PostgreSQL connection'), settings: page.getByRole('button', { name: 'Settings', exact: true }) }
+    for (const [name, opener] of Object.entries(open)) {
+      await opener.click()
+      const dialog = page.getByRole('dialog')
+      if (name === 'settings') await dialog.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'keymap' }).click()
+      const last = (await dialog.getByRole('button', { name: name === 'form' ? 'Cancel' : 'Close', exact: true }).last().boundingBox())!
+      expect(844 - last.y - last.height, name).toBeLessThanOrEqual(16)
+      expect(844 - last.y - last.height, name).toBeGreaterThanOrEqual(12)
+      expect(await dialog.evaluate((d) => [d, ...d.querySelectorAll('[data-dialog-body], [data-dialog-body] *')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth).length), name).toBe(0)
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+    }
   })
 
   test('a pasted URL becomes a connection form with its path filled in', async ({ page }) => {
@@ -123,6 +180,47 @@ test.describe('browsing', () => {
     await expect(grid).toHaveAttribute('aria-rowcount', '4')
     await expect(grid.getByRole('columnheader')).toHaveText([/id/, 'name', 'email', 'city'])
     await expect(page.getByText('1–4 of 4')).toBeVisible()
+  })
+
+  test('a click opens a table at once; a double click gives it a tab of its own and brings back the tab the first click took', async ({ page }) => {
+    await connect(page, 'shop')
+    // the table tabs: a query tab that an earlier test left for this connection may be back, and is not counted
+    const names = page.locator('[data-tabbar] [role=tab] > span:first-child').filter({ hasNotText: /^Query/ }), grid = page.getByRole('grid', { name: 'Table data' })
+    await item(page, 'orders').click()
+    await expect(names).toHaveText(['orders'])
+    const picked = grid.getByRole('gridcell', { name: '2026-02-01' }) // which cell is selected: a state that only a tab kept alive still has
+    await picked.click()
+    await expect(picked).toHaveAttribute('aria-selected', 'true')
+    // one click: the table takes the place of the clean table tab, with no wait for a second click
+    await item(page, 'customers').click()
+    await expect(names).toHaveText(['customers'])
+    await expect(grid.getByRole('gridcell', { name: 'ann@x.io' })).toBeVisible()
+    await item(page, 'orders').click()
+    await expect(names).toHaveText(['orders'])
+    await picked.click()
+    await expect(picked).toHaveAttribute('aria-selected', 'true')
+    // a double click: its first click has taken the place of orders, the second gives orders back and customers a tab of its own
+    await item(page, 'customers').dblclick()
+    await expect(names).toHaveText(['orders', 'customers'])
+    await expect(page.locator('[data-tabbar] [role=tab][aria-selected=true] > span:first-child')).toHaveText('customers')
+    await expect(grid.getByRole('gridcell', { name: 'ann@x.io' })).toBeVisible()
+    await page.locator('[data-tabbar] [role=tab]').filter({ hasText: 'orders' }).first().click()
+    await expect(picked).toHaveAttribute('aria-selected', 'true') // as it was: it never went away
+    // a double click on a table that is open already gives a second tab of it, as Open in new tab does
+    await item(page, 'customers').dblclick()
+    await expect(names).toHaveText(['orders', 'customers', 'customers'])
+    // from a query tab there is nothing to take the place of: the first click adds the tab, and the second adds no other.
+    // At a hand's pace: by the second click the list may have moved under the pointer (Recent has taken the table in), and the click is still this row's
+    await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+    const row = (await item(page, 'big_orders').boundingBox())!, at = [row.x + 40, row.y + row.height / 2] as const
+    await page.mouse.click(...at)
+    await expect(names).toHaveText(['orders', 'customers', 'customers', 'big_orders'])
+    await page.waitForTimeout(300)
+    await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }) // the second press of a double click, and only that (mouse.click would press twice)
+    await expect(names).toHaveText(['orders', 'customers', 'customers', 'big_orders'])
+    await expect(item(page, 'big_orders')).toBeVisible() // the second click did not fold the section the row is in
+    await page.waitForTimeout(800) // the tab that waited for a double click is gone by now, and nothing else has moved
+    await expect(names).toHaveText(['orders', 'customers', 'customers', 'big_orders'])
   })
 
   test('markup in a value is shown as text, never rendered', async ({ page }) => {
@@ -174,6 +272,35 @@ test.describe('browsing', () => {
     await runSQL(page, `drop table ${name}`)
     await page.getByRole('button', { name: 'Refresh the list' }).click()
     await expect(listed).toHaveCount(0)
+  })
+
+  test('a table renamed or deleted from the sidebar: its open tab follows the new name, then closes with the table', async ({ page }) => {
+    await connect(page, 'shop')
+    const name = `short_lived_${Date.now()}`, tabs = page.locator('[data-tabbar] [role=tab] > span:first-child'), grid = page.getByRole('grid', { name: 'Table data' })
+    const send = () => page.getByRole('dialog', { name: /^Send \d+ statement/ }).getByRole('button', { name: 'Send changes' }).click()
+    await runSQL(page, `create table ${name} (id integer primary key, note text); insert into ${name} values (1, 'kept')`)
+    await page.getByRole('button', { name: 'Refresh the list' }).click()
+    await item(page, name).click()
+    await expect(grid.getByRole('gridcell', { name: 'kept' })).toBeVisible()
+    // renamed: the tab that is open on it shows the same rows under the new name
+    await item(page, name).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Rename…' }).click()
+    await page.getByRole('dialog', { name: 'New name' }).getByRole('textbox').fill(`${name}_2`)
+    await page.keyboard.press('Enter')
+    await send()
+    await expect(tabs.filter({ hasText: `${name}_2` })).toHaveCount(1)
+    await expect(grid.getByRole('gridcell', { name: 'kept' })).toBeVisible()
+    await expect(page.getByText(/no such table/)).toHaveCount(0)
+    // deleted: the tab goes with the table, and the note says so. Left open it reloaded, failed over its old rows, and the delete looked undone
+    await item(page, `${name}_2`).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete…' }).click()
+    await page.getByRole('dialog', { name: /^Delete / }).getByRole('textbox').fill(`${name}_2`)
+    await page.keyboard.press('Enter')
+    await send()
+    await expect(page.getByRole('status').filter({ hasText: `The tab of ${name}_2 is closed.` })).toBeVisible()
+    await expect(tabs.filter({ hasText: name })).toHaveCount(0)
+    await expect(page.getByText(/no such table/)).toHaveCount(0)
+    await expect(page.getByRole('tree', { name: 'Objects' }).getByText(`${name}_2`, { exact: true })).toHaveCount(0)
   })
 
   test('a masked connection hides the column everywhere it is read', async ({ page }) => {
@@ -887,6 +1014,8 @@ test.describe('layout', () => {
     await page.setViewportSize({ width: 1280, height: 800 })
     const bar = page.getByRole('toolbar').filter({ has: page.getByRole('button', { name: 'Query builder' }) })
     expect((await bar.boundingBox())!.height).toBeLessThan(50) // one line
+    await page.setViewportSize({ width: 770, height: 800 }) // the width of a pane with two tabs side by side: what runs, then the tools
+    expect((await bar.boundingBox())!.height).toBeLessThan(80)
     await item(page, 'customers').click()
     await page.getByRole('grid', { name: 'Table data' }).getByRole('gridcell', { name: 'Bob', exact: true }).dblclick()
     await page.getByRole('textbox', { name: 'Value of name' }).fill('Bo')

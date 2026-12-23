@@ -23,3 +23,17 @@ test('dim text holds 4.5:1 on the canvas and the panel in both themes (DESIGN.md
   for (const v of ['ink-2', 'ink-3']) all(v).forEach((ink, i) => { for (const g in grounds) assert.ok(contrast(ink, grounds[g][i]) >= 4.5, `${v} ${ink} on ${g} ${grounds[g][i]}`) })
   all('on-edit').forEach((ink, i) => assert.ok(contrast(ink, all('edit')[i]) >= 4.5, 'the staged-changes count'))
 })
+
+test('the colours a connection can be given: the dark theme draws the stored codes, the light theme a counterpart that reads on its grounds', () => {
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8')
+  const all = (v) => [...css.matchAll(new RegExp(`--${v}: (#[0-9a-f]{6})`, 'g'))].map((m) => m[1])
+  const canvas = all('canvas'), panel = all('panel') // dark, light by the system's setting, light by name
+  for (const [name, code] of PRESETS) {
+    const drawn = all('c-' + name)
+    assert.equal(drawn.length, canvas.length, `--c-${name} in every theme block`)
+    assert.equal(drawn[0], code, `${name}: the dark theme draws the stored code`)
+    assert.equal(drawn[1], drawn[2], `${name}: one light value`)
+    for (const ground of [canvas[1], panel[1]]) assert.ok(contrast(drawn[1], ground) >= 4.5, `${name} ${drawn[1]} on ${ground}`)
+    assert.ok(contrast('#ffffff', drawn[1]) >= 4.5, `white text on ${name} ${drawn[1]}`)
+  }
+})

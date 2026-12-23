@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api, documentJSON, qs, upload, watchJob, type Column, type Gate, type Job, type ObjRef, type SessionInfo } from '../../utils/api'
 import { previewLength } from '../../utils/forms'
+import { CHECK, FIELD, FRAME, HINT, LABEL, TABLE } from './form'
 import { Dialog, GateFields, On } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { askNotify, desktopNotify } from '../../utils/theme'
@@ -119,46 +120,46 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
 
   return (
     <Dialog title={`Import into ${ref.Name}`} onClose={() => !running && onClose()}>
-      <div className={ROW}><input type="file" aria-label="File" accept=".csv,.tsv,.json,.sql,.parquet,.pq,.gz,text/*" onChange={(e) => pick(e.target.files?.[0])} /></div>
+      <div className={ROW}><span className={LABEL} aria-hidden>File</span><input className={FIELD} type="file" aria-label="File" accept=".csv,.tsv,.json,.sql,.parquet,.pq,.gz,text/*" onChange={(e) => pick(e.target.files?.[0])} /></div>
       {file && <>
-        <div className={ROW}>
-          <Select aria-label="Source" value={source} onChange={setSource} options={[{ value: 'csv', label: 'CSV' }, { value: 'json', label: 'JSON' }, { value: 'sql', label: 'SQL dump' }, { value: 'parquet', label: 'Parquet' }]} />
-          {source !== 'sql' && <label className="flex items-center gap-1.5">Encoding <Select aria-label="Encoding" value={encoding} onChange={setEncoding} options={ENCODINGS} /></label>}
-          {source === 'csv' && <>
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} />Header row</label>
-            <label className="flex items-center gap-1.5">Delimiter <input className="w-12" aria-label="Delimiter" placeholder="," value={delimiter} maxLength={1} onChange={(e) => setDelimiter(e.target.value)} /></label>
-          </>}
-          {source !== 'sql' && !noKey && <label className="flex items-center gap-1.5"><input type="checkbox" checked={create} onChange={(e) => setCreate(e.target.checked)} />Create the table</label>}
+        <div className={ROW}><span className={LABEL} aria-hidden>Source</span>
+          <Select className={FIELD} look="choice" aria-label="Source" value={source} onChange={setSource} options={[{ value: 'csv', label: 'CSV' }, { value: 'json', label: 'JSON' }, { value: 'sql', label: 'SQL dump' }, { value: 'parquet', label: 'Parquet' }]} />
         </div>
-        {source !== 'sql' && <div className={ROW}>
-          <label className="flex items-center gap-1.5">NULL as <input className="w-56" aria-label="NULL as" placeholder="(empty: the [csv] null_as setting)" value={nullAs} onChange={(e) => setNullAs(e.target.value)} /></label>
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={emptyNull} onChange={(e) => setEmptyNull(e.target.checked)} />Empty is NULL</label>
-          <label className="flex items-center gap-1.5" title="Keep the apostrophe before = + - @ instead of reading it as spreadsheet formula quoting"><input type="checkbox" checked={keepQuote} onChange={(e) => setKeepQuote(e.target.checked)} />Keep formula apostrophe</label>
-        </div>}
-        {source !== 'sql' && !create && !documents && <div className={ROW}><label className="text-ink-2">Match columns by</label><Select aria-label="Match columns by" value={match} onChange={setMatch} options={[{ value: 'both', label: 'Name, then order' }, { value: 'name', label: 'Name (ignore case)' }, { value: 'order', label: 'Order' }]} /></div>}
-        {source !== 'sql' && create && <div className={ROW}><label className="text-ink-2" htmlFor="import-new">New table</label><input id="import-new" value={newName} onChange={(e) => setNewName(e.target.value)} />{ref.Schema && <span className="text-ink-2">in {ref.Schema}</span>}</div>}
-        {source !== 'sql' && create && !documents && <div className="text-ink-2 text-[12px]">The new table gets one TEXT column per file column; choose skip to leave a column out.</div>}
-        {source !== 'sql' && documents && <div className="text-ink-2 text-[12px]">{create ? 'Every field keeps its name' : `Every field keeps its name, also one that ${ref.Name} does not have yet`}; choose skip to leave a field out.</div>}
-        {source === 'sql' && <div className="text-ink-2 text-[12px]">The file is run as it is. {fileName}</div>}
+        {source !== 'sql' && <label className={ROW}><span className={LABEL}>Encoding</span> <Select className={FIELD} look="choice" aria-label="Encoding" value={encoding} onChange={setEncoding} options={ENCODINGS} /></label>}
+          {source === 'csv' && <>
+            <label className={ROW}><span className={LABEL}>Delimiter</span> <input className="w-14" aria-label="Delimiter" placeholder="," value={delimiter} maxLength={1} onChange={(e) => setDelimiter(e.target.value)} /></label>
+            <label className={CHECK}><input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} />Header row</label>
+          </>}
+        {source !== 'sql' && <>
+          <label className={ROW}><span className={LABEL}>NULL as</span> <input className={FIELD} aria-label="NULL as" placeholder="(empty: the [csv] null_as setting)" value={nullAs} onChange={(e) => setNullAs(e.target.value)} /></label>
+          <label className={CHECK}><input type="checkbox" checked={emptyNull} onChange={(e) => setEmptyNull(e.target.checked)} />Empty is NULL</label>
+          <label className={CHECK} title="Keep the apostrophe before = + - @ instead of reading it as spreadsheet formula quoting"><input type="checkbox" checked={keepQuote} onChange={(e) => setKeepQuote(e.target.checked)} />Keep formula apostrophe</label>
+          {!noKey && <label className={CHECK}><input type="checkbox" checked={create} onChange={(e) => setCreate(e.target.checked)} />Create the table</label>}
+        </>}
+        {source !== 'sql' && !create && !documents && <div className={ROW}><label className={LABEL}>Match columns by</label><Select className={FIELD} look="choice" aria-label="Match columns by" value={match} onChange={setMatch} options={[{ value: 'both', label: 'Name, then order' }, { value: 'name', label: 'Name (ignore case)' }, { value: 'order', label: 'Order' }]} /></div>}
+        {source !== 'sql' && create && <div className={ROW}><label className={LABEL} htmlFor="import-new">New table</label><input id="import-new" className={FIELD} value={newName} onChange={(e) => setNewName(e.target.value)} />{ref.Schema && <span className="text-ink-2">in <span className="font-mono text-small">{ref.Schema}</span></span>}</div>}
+        {source !== 'sql' && create && !documents && <div className={HINT}>The new table gets one TEXT column per file column; choose skip to leave a column out.</div>}
+        {source !== 'sql' && documents && <div className={HINT}>{create ? 'Every field keeps its name' : `Every field keeps its name, also one that ${ref.Name} does not have yet`}; choose skip to leave a field out.</div>}
+        {source === 'sql' && <div className={HINT}>The file is run as it is. <span className="font-mono">{fileName}</span></div>}
         {prev && <>
-          <div className="text-ink-2 text-[12px] mb-1">Preview of {prev.rows.length} row{prev.rows.length === 1 ? '' : 's'} from {fileName}</div>
-          <div className="overflow-auto max-h-[220px] border border-rule">
-            <table className="text-[12px] font-mono border-collapse">
+          <div className="text-ink-2 text-small mt-4 mb-1.5">Preview of {prev.rows.length} row{prev.rows.length === 1 ? '' : 's'} from <span className="font-mono">{fileName}</span></div>
+          <div className={`${FRAME} max-h-[220px]`}>
+            <table className={TABLE}>
               {source !== 'sql' && <thead><tr>{prev.columns.map((c) => (
-                <th key={c} className="text-left p-1 border-b border-rule-2 font-medium align-top">
-                  <div>{c}</div>
+                <th key={c} className="text-left px-1.5 py-1.5 border-b border-rule font-medium align-top">
+                  <div className="font-mono text-ink-2">{c}</div>
                   <Select aria-label={`Map ${c}`} className="mt-1 w-full" value={mapping[c] ?? ''} onChange={(v) => setMapping({ ...mapping, [c]: v })} options={[{ value: '', label: 'skip' }, ...(create ? [c] : documents && !tcols.includes(c) ? [c, ...tcols] : tcols).map((n) => ({ value: n, label: n }))]} />
                 </th>))}</tr></thead>}
-              <tbody>{prev.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j} className="p-1 border-b border-rule whitespace-nowrap max-w-[24ch] overflow-hidden text-ellipsis">{v}</td>)}</tr>)}</tbody>
+              <tbody>{prev.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j} className="px-1.5 py-1 border-b border-hair whitespace-nowrap max-w-[24ch] overflow-hidden text-ellipsis">{v}</td>)}</tr>)}</tbody>
             </table>
           </div>
         </>}
-        {unnamed.length > 0 && <div className="text-edit text-[12px] mt-1.5 wrap-anywhere" role="status">Skipped, {ref.Name} has no column of that name: {unnamed.join(', ')}.{mapped ? '' : ' Pick a table column for at least one.'}</div>}
-        {noRows && <div className="text-edit text-[12px] mt-1.5" role="status">The file has column names but no rows.</div>}
+        {unnamed.length > 0 && <div className="text-edit text-small mt-1.5 wrap-anywhere" role="status">Skipped, {ref.Name} has no column of that name: {unnamed.join(', ')}.{mapped ? '' : ' Pick a table column for at least one.'}</div>}
+        {noRows && <div className="text-edit text-small mt-1.5" role="status">The file has column names but no rows.</div>}
       </>}
       {gate && <On sid={sid} />}
       {gate && <GateFields gate={gate} label="Safe mode" what="the rows and the table" password={password} setPassword={setPassword} onEnter={() => { if (!running && ready) start(true) }} />}
-      {job && <div className="mt-3 text-[12.5px]" role="status">{job.done ? (job.error ? 'Not finished.' : 'Done. ') : 'Importing. '}{!job.error && <>{count(job.rows, source === 'sql' ? 'statement' : 'row')} in {count(job.batches, 'batch')}.</>}</div>}
+      {job && <div className="mt-3" role="status">{job.done ? (job.error ? 'Not finished.' : 'Done. ') : 'Importing. '}{!job.error && <>{count(job.rows, source === 'sql' ? 'statement' : 'row')} in {count(job.batches, 'batch')}.</>}</div>}
       {job?.error && <div role="alert" className="text-del mt-1 whitespace-pre-wrap">{/^stopped/.test(job.error) ? 'S' + job.error.slice(1) : `Stopped: ${job.error}`}</div>}
       {err && <div role="alert" className="text-del mt-2 whitespace-pre-wrap">{err}</div>}
       <div className={ACTIONS}>

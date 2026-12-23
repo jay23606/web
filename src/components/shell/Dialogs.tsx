@@ -7,6 +7,7 @@ import { onPlace } from '../../utils/showing'
 import { visible } from '../../utils/visible'
 import { layersOpen, useReturnFocus } from './Layer'
 import { Icon } from './Icon'
+import { ACTIONS } from './ui'
 import { saveFailed } from '../../utils/failure'
 
 export { ask, askMatch, askSecret, confirm } from '../../utils/prompts'
@@ -42,7 +43,8 @@ export const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), 
 
 const stack: object[] = [] // the open dialogs, the top-most last: Escape closes only that one
 
-export function Dialog({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
+// wide: 960px for tables and side-by-side panes; 'mid' is 800px, for a form with a list of its sections beside it; otherwise 680px
+export function Dialog({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean | 'mid' }) {
   const box = useRef<HTMLDivElement>(null)
   const close = useRef(onClose); close.current = onClose
   useReturnFocus()
@@ -63,8 +65,10 @@ export function Dialog({ title, children, onClose, wide }: { title: string; chil
     return () => { window.removeEventListener('keydown', key); stack.splice(stack.indexOf(me), 1) }
   }, [])
   useEffect(() => { // the focused control went away or was disabled (Save while saving): keep the focus inside the dialog
-    const el = box.current, a = document.activeElement
-    if (el && (!a || a === document.body)) el.focus()
+    // looked at a moment later: between one field's blur and the next one's focus nothing has the focus either, and a render just
+    // then (an onBlur that sets state) must not pull it to the dialog itself, away from the field Tab was going to
+    const t = setTimeout(() => { const el = box.current, a = document.activeElement; if (el?.isConnected && (!a || a === document.body)) el.focus() })
+    return () => clearTimeout(t)
   })
   // closed on the click, not the press: the release must not land on whatever the dialog covered (F-02); a press inside dragged out does not count
   const downOut = useRef(false)
@@ -77,13 +81,14 @@ export function Dialog({ title, children, onClose, wide }: { title: string; chil
   }
   return (
     <div className="fixed inset-0 bg-backdrop flex items-center justify-center z-50 motion-safe:animate-fade max-[760px]:items-stretch" onMouseDown={(e) => { downOut.current = e.target === e.currentTarget }} onClick={(e) => { if (downOut.current && e.target === e.currentTarget) onClose(); downOut.current = false }}>
-      <div className={`popover motion-safe:animate-pop flex flex-col focus:outline-none ${wide ? 'w-[min(960px,94vw)]' : 'w-[min(680px,94vw)]'} max-h-[88vh] overflow-hidden max-[760px]:w-full max-[760px]:max-h-none max-[760px]:h-full max-[760px]:rounded-none [&_input]:bg-canvas [&_select]:bg-canvas [&_pre]:m-0 [&_pre]:bg-canvas [&_pre]:border [&_pre]:border-rule [&_pre]:rounded-[2px] [&_pre]:px-3 [&_pre]:py-[10px] [&_pre]:max-h-[40vh] [&_pre]:overflow-auto [&_pre]:text-[12px] [&_pre]:whitespace-pre-wrap`} role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1} onKeyDown={trap}>
+      <div className={`popover rounded-xl motion-safe:animate-rise flex flex-col focus:outline-none font-sans [font-stretch:normal] [font-variant-numeric:normal] text-body font-normal text-ink text-left whitespace-normal ${wide === 'mid' ? 'w-[min(800px,94vw)]' : wide ? 'w-[min(960px,94vw)]' : 'w-[min(680px,94vw)]'} max-h-[88vh] overflow-hidden overscroll-contain max-[760px]:w-full max-[760px]:max-h-none max-[760px]:h-full max-[760px]:rounded-none max-[760px]:border-0 [&_input]:bg-canvas [&_select]:bg-canvas [&_pre]:m-0 [&_pre]:bg-canvas [&_pre]:border [&_pre]:border-rule [&_pre]:rounded-md [&_pre]:px-3 [&_pre]:py-[10px] [&_pre]:max-h-[40vh] [&_pre]:overflow-auto [&_pre]:text-small [&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere`} role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1} onKeyDown={trap}>
         {/* the title and the close button stay put; only the body scrolls, so a long form never loses its way out */}
-        <div className="flex-none flex items-start gap-3 px-5 pt-[18px] pb-[12px] max-[760px]:px-4">
-          <h2 className="flex-1 min-w-0 m-0 text-[18px] leading-tight [overflow-wrap:anywhere]">{title}</h2>
-          <button className="btn-ghost btn-icon -mr-1.5 -mt-0.5 text-ink-3 hover:text-ink" onClick={onClose} aria-label="Close" title="Close (Esc)"><Icon n="x" /></button>
+        <div className="flex-none flex items-start gap-3 pl-[18px] pr-3 pt-[14px] pb-[10px] max-[760px]:pl-4">
+          <h2 className="flex-1 min-w-0 m-0 pt-0.5 text-title leading-snug [overflow-wrap:anywhere]">{title}</h2>
+          <button className="btn-ghost btn-icon" onClick={onClose} aria-label="Close" title="Close (Esc)"><Icon n="x" /></button>
         </div>
-        <div className="flex-auto min-h-0 overflow-auto px-5 pb-[18px] pt-[2px] max-[760px]:px-4">
+        {/* data-dialog-body: what scrolls. A form with a section list (the connection form) listens to it */}
+        <div data-dialog-body className="flex-auto min-h-0 overflow-auto overscroll-contain scroll-pb-16 px-[18px] pb-[18px] pt-[2px] max-[760px]:px-4">
           {children}
         </div>
       </div>
@@ -103,9 +108,9 @@ export function Prompts() {
   const danger = req.kind === 'confirm' && isDanger(req.ok) // red dialog: Cancel has the focus, so a reflexive Enter cancels
   return (
     <Dialog title={visible(req.title)} onClose={cancel}>
-      {req.text && <pre className="m-0 mb-2 max-h-[40vh] overflow-auto whitespace-pre-wrap wrap-anywhere text-[12px]">{visible(req.text)}</pre>}
+      {req.text && <pre className="m-0 mb-2 max-h-[40vh] overflow-auto whitespace-pre-wrap wrap-anywhere text-small">{visible(req.text)}</pre>}
       {req.kind === 'prompt' && <input autoFocus aria-label={req.title} className="w-full" type={req.secret ? 'password' : 'text'} autoComplete="off" value={val} onChange={(e) => setVal(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (enterAnswers('prompt', val, req.match)) ok() } }} />}
-      <div className="flex justify-end gap-2 mt-[18px]">
+      <div className={ACTIONS}>
         <button autoFocus={danger} onClick={cancel}>{req.no ?? 'Cancel'}</button>
         <button className="btn-primary" autoFocus={req.kind === 'confirm' && !danger} disabled={req.kind === 'prompt' && !typedOk(val, req.match)} onClick={ok}>{req.ok ?? (req.kind === 'prompt' ? 'OK' : 'Continue')}</button>
       </div>
@@ -156,8 +161,8 @@ export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: s
       {!plan.transactions && <div className="text-ink-2">This database applies statements one at a time. If one fails, the ones before it stay applied.</div>}
       <GateFields gate={plan.gate} label={plan.levelLabel} password={password} setPassword={setPassword} onEnter={() => { if (!busy) send() }} />
       {err && <div className="text-del mt-2 whitespace-pre-wrap wrap-anywhere" role="alert">{err}</div>}
-      <div className="flex flex-wrap justify-end gap-2 mt-[18px]">
-        <button className="btn-ghost" onClick={() => openInWindow('SQL preview', plan.statements.map((s) => s.display).join('\n'))} title="Open the SQL preview in its own window">Open in window</button>
+      <div className={ACTIONS}>
+        <button className="btn-ghost mr-auto" onClick={() => openInWindow('SQL preview', plan.statements.map((s) => s.display).join('\n'))} title="Open the SQL preview in its own window">Open in window</button>
         <button onClick={onClose}>Cancel</button>
         <button className="btn-primary" disabled={busy || (plan.gate.password && !password)} onClick={send}>{busy ? 'Sending…' : 'Send changes'}</button>
       </div>

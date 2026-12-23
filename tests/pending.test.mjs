@@ -44,6 +44,10 @@ test('setEdit does not mutate', () => {
 test('#16: row actions cover the selected rows, else the cursor row', () => {
   const rows = ['r0', 'r1', 'r2', 'n1'].map((key) => ({ key })), keys = (...a) => selectedRows(rows, ...a).map((r) => r.key)
   assert.deepEqual(keys({ r0: 1, r1: 3 }, 'r1'), ['r1', 'r2', 'n1'])
+  // rows marked with their boxes win over the rectangle and the cursor, whichever rows they are, in the order of the page
+  assert.deepEqual(keys({ r0: 1, r1: 2 }, 'r1', new Set(['n1', 'r0'])), ['r0', 'n1'])
+  assert.deepEqual(keys(null, 'r2', new Set()), ['r2']) // no marks: as before
+  assert.deepEqual(keys(null, 'r2', new Set(['gone'])), ['r2']) // a mark of a row that is not there counts for nothing
   assert.deepEqual(keys(null, 'r2'), ['r2'])
   assert.deepEqual(keys(null, null), [])
 })

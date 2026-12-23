@@ -3,11 +3,12 @@ import { Fragment, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api, type DbUser, type Plan, type SessionInfo } from '../../utils/api'
+import { FIELD, FRAME, HINT, LABEL, TABLE } from '../tools/form'
 import { Dialog, askMatch } from '../shell/Dialogs'
 import { onPlace } from '../../utils/showing'
 import { joinKeys, splitKeys } from '../../utils/tabledef'
 import { enterSubmits, limitHint } from '../../utils/forms'
-import { ACTIONS, ROW, TH, TD, msg } from '../shell/ui'
+import { ACTIONS, CARD, CARDS, ROW, TH, TD, msg } from '../shell/ui'
 
 const PG_ATTRS = ['SUPERUSER', 'CREATEDB', 'CREATEROLE', 'LOGIN', 'REPLICATION', 'BYPASSRLS']
 const PG_PRIVS = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']
@@ -82,15 +83,15 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
       {q.data && !q.data.supported && <div className="text-ink-2">User management is not supported by {info.driver}.</div>}
       {q.data?.supported && (
         <>
-          <div className="overflow-auto max-h-[36vh] border border-rule">
-            <table className="text-[12px] font-mono border-collapse w-full">
+          <div className={`${FRAME} max-h-[36vh]`}>
+            <table className={`${TABLE} ${CARDS}`}>
               <thead><tr>{['User', pg ? 'Attributes' : 'Global privileges', 'Grants', ''].map((h) => <th key={h} className={TH}>{h}</th>)}</tr></thead>
               <tbody>{q.data.users.map((u) => (
-                <tr key={u.Name + '@' + u.Host}>
+                <tr key={u.Name + '@' + u.Host} className={CARD}>
                   <td className={`${TD} whitespace-nowrap`}>{u.Name}{u.Host && <span className="text-ink-2">@{u.Host}</span>}</td>
-                  <td className={TD}>{(u.Attrs ?? []).join(', ')}</td>
-                  <td className={TD}>{(u.Grants ?? []).map((g, k) => <div key={g.Object + k}>{g.Object}: <span className="text-ink-2">{g.Columns?.length ? g.Privs.map((x) => `${x} (${g.Columns!.join(', ')})`).join(', ') : g.Privs.join(', ')}</span></div>)}</td>
-                  <td className={`${TD} whitespace-nowrap`}>
+                  <td className={`${TD} max-[760px]:empty:!hidden`}>{(u.Attrs ?? []).join(', ')}</td>
+                  <td className={`${TD} max-[760px]:empty:!hidden`}>{(u.Grants ?? []).map((g, k) => <div key={g.Object + k}>{g.Object}: <span className="text-ink-2">{g.Columns?.length ? g.Privs.map((x) => `${x} (${g.Columns!.join(', ')})`).join(', ') : g.Privs.join(', ')}</span></div>)}</td>
+                  <td className={`${TD} py-0.5 whitespace-nowrap font-sans max-[760px]:whitespace-normal max-[760px]:!pl-0`}>
                     <button className="btn-ghost" aria-label={`Password: ${nameOf(u)}`} onClick={() => open({ kind: 'password', user: u })}>Password</button>
                     <button className="btn-ghost" aria-label={`${pg ? 'Attributes' : 'Privileges'}: ${nameOf(u)}`} onClick={() => open({ kind: 'attrs', user: u })}>{pg ? 'Attributes' : 'Privileges'}</button>
                     <button className="btn-ghost" aria-label={`Limits: ${nameOf(u)}`} onClick={() => open({ kind: 'limits', user: u })}>Limits</button>
@@ -101,34 +102,34 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
                 </tr>))}</tbody>
             </table>
           </div>
-          {!form && <div className={ACTIONS}><button ref={newUser} onClick={() => open({ kind: 'create' })}>New user</button></div>}
           {form && (
-            <div key={form.kind + (form.user ? nameOf(form.user) : '')} className="mt-3 border-t border-rule pt-2" role="group" aria-label="User form" onKeyDown={(e) => enterSubmits(e, submit)}>
-              <strong className="font-medium">{form.kind === 'create' ? 'New user' : `${form.kind[0].toUpperCase() + form.kind.slice(1)}: ${nameOf(form.user!)}`}</strong>
-              {form.kind === 'create' && <div className={ROW}><input autoFocus placeholder="name" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />{!pg && <input placeholder="host" aria-label="Host" value={host} onChange={(e) => setHost(e.target.value)} />}</div>}
-              {(form.kind === 'create' || form.kind === 'password') && <div className={ROW}><input type="password" autoFocus={form.kind === 'password'} placeholder="password" aria-label="Password" value={pw} onChange={(e) => setPw(e.target.value)} /></div>}
-              {has.length > 0 && <div className={ROW}><select autoFocus className="flex-1" aria-label="Grant to revoke" defaultValue="" onChange={(e) => pick(Number(e.target.value))}>
+            <div key={form.kind + (form.user ? nameOf(form.user) : '')} className="mt-4" role="group" aria-label="User form" onKeyDown={(e) => enterSubmits(e, submit)}>
+              <strong className="font-semibold">{form.kind === 'create' ? 'New user' : `${form.kind[0].toUpperCase() + form.kind.slice(1)}: ${nameOf(form.user!)}`}</strong>
+              {form.kind === 'create' && <div className={ROW}><span className={LABEL} aria-hidden>Name</span><input autoFocus className={FIELD} aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />{!pg && <><span className="text-ink-2" aria-hidden>Host</span><input className="w-40" aria-label="Host" value={host} onChange={(e) => setHost(e.target.value)} /></>}</div>}
+              {(form.kind === 'create' || form.kind === 'password') && <div className={ROW}><span className={LABEL} aria-hidden>Password</span><input type="password" className={FIELD} autoFocus={form.kind === 'password'} aria-label="Password" value={pw} onChange={(e) => setPw(e.target.value)} /></div>}
+              {has.length > 0 && <div className={ROW}><span className={LABEL} aria-hidden>Grant to revoke</span><select autoFocus className={FIELD} aria-label="Grant to revoke" defaultValue="" onChange={(e) => pick(Number(e.target.value))}>
                 <option value="" disabled>Pick one of the account's grants</option>{has.map((g, i) => <option key={i} value={i}>{g.Object}: {g.Privs.join(', ')}{g.Columns?.length ? ` (${joinKeys(g.Columns)})` : ''}</option>)}</select></div>}
-              {(form.kind === 'grant' || form.kind === 'revoke') && <div className={ROW}><input autoFocus={!has.length} className="flex-1" placeholder={pg ? 'schema.table' : 'db.table or db.*'} aria-label="Object" value={object} onChange={(e) => setObject(e.target.value)} /></div>}
-              {(form.kind === 'grant' || form.kind === 'revoke') && <div className={ROW}><input className="flex-1" placeholder="columns, comma separated (optional: only for SELECT, INSERT, UPDATE, REFERENCES)" aria-label="Columns" value={columns} onChange={(e) => setColumns(e.target.value)} /></div>}
+              {(form.kind === 'grant' || form.kind === 'revoke') && <div className={ROW}><span className={LABEL} aria-hidden>Object</span><input autoFocus={!has.length} className={FIELD} placeholder={pg ? 'schema.table' : 'db.table or db.*'} aria-label="Object" value={object} onChange={(e) => setObject(e.target.value)} /></div>}
+              {(form.kind === 'grant' || form.kind === 'revoke') && <div className={ROW}><span className={LABEL} aria-hidden>Columns</span><input className={FIELD} placeholder="comma separated (optional)" aria-label="Columns" value={columns} onChange={(e) => setColumns(e.target.value)} /></div>}
+              {(form.kind === 'grant' || form.kind === 'revoke') && <div className={HINT}>Columns go with SELECT, INSERT, UPDATE and REFERENCES only.</div>}
               {(form.kind === 'attrs' || form.kind === 'grant' || form.kind === 'revoke' || (form.kind === 'create' && pg)) && (
-                <>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[12.5px]" role="group" aria-label={pg && form.kind !== 'grant' && form.kind !== 'revoke' ? 'Attributes' : 'Privileges'}>{privs.map((a, i) => <label key={a} className="flex items-center gap-1.5"><input type="checkbox" autoFocus={form.kind === 'attrs' && i === 0} checked={picked.includes(a)} onChange={() => toggle(a)} />{a}</label>)}</div>
-                  <div className="flex gap-2 mb-2 mt-1"><button type="button" className="btn-ghost" onClick={() => setPicked([...privs])}>Check all</button><button type="button" className="btn-ghost" onClick={() => setPicked([])}>Uncheck all</button></div>
-                </>
+                <div className={`${ROW} !items-start`}><span className={LABEL} aria-hidden>{pg && form.kind !== 'grant' && form.kind !== 'revoke' ? 'Attributes' : 'Privileges'}</span><div className={FIELD}>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1.5 font-mono text-small" role="group" aria-label={pg && form.kind !== 'grant' && form.kind !== 'revoke' ? 'Attributes' : 'Privileges'}>{privs.map((a, i) => <label key={a} className="flex items-center gap-1.5"><input type="checkbox" autoFocus={form.kind === 'attrs' && i === 0} checked={picked.includes(a)} onChange={() => toggle(a)} />{a}</label>)}</div>
+                  <div className="flex gap-1 mt-1.5 -ml-1.5"><button type="button" className="btn-ghost" onClick={() => setPicked([...privs])}>Check all</button><button type="button" className="btn-ghost" onClick={() => setPicked([])}>Uncheck all</button></div>
+                </div></div>
               )}
-              {form.kind === 'limits' && (pg || form.user?.Limits) && <div className="grid grid-cols-[200px_1fr] gap-x-3 gap-y-2 items-center my-2 text-[12.5px]">
+              {form.kind === 'limits' && (pg || form.user?.Limits) && <div className="grid grid-cols-[200px_1fr] gap-x-3 gap-y-2 items-center my-2 max-[760px]:grid-cols-1 max-[760px]:gap-y-[3px] max-[760px]:[&>label]:mt-1.5">
                 {lims.map(([k, label], i) => <Fragment key={k}><label className="text-ink-2" htmlFor={`lim-${k}`}>{label}</label><input id={`lim-${k}`} autoFocus={i === 0} type="number" min={pg ? -1 : 0} inputMode="numeric" className="w-32" value={limits[k] ?? '0'} onChange={(e) => setLimits({ ...limits, [k]: e.target.value })} /></Fragment>)}
-                <span /><span className="text-ink-3 text-[12px]">{lims.map(([k, label]) => `${label}: ${limitHint(k, pg)}`).join('. ')}.</span>
+                <span className="max-[760px]:hidden" /><span className="text-ink-2 text-small">{lims.map(([k, label]) => `${label}: ${limitHint(k, pg)}`).join('. ')}.</span>
               </div>}
               {err && <div role="alert" className="text-del">{err}</div>}
-              <div className={ACTIONS}><button onClick={cancel}>Cancel</button><button className="btn-primary" disabled={form.kind === 'create' && !name.trim()} title={form.kind === 'create' && !name.trim() ? 'Type a name first' : undefined} onClick={submit}>Preview</button></div>
+              <div className="flex flex-wrap justify-end gap-2 mt-3"><button onClick={cancel}>Cancel</button><button className="btn-primary" disabled={form.kind === 'create' && !name.trim()} title={form.kind === 'create' && !name.trim() ? 'Type a name first' : undefined} onClick={submit}>Preview</button></div>
             </div>
           )}
         </>
       )}
       {!form && err && <div role="alert" className="text-del mt-2">{err}</div>}
-      <div className={ACTIONS}><button className="btn-primary" onClick={onClose}>Close</button></div>
+      <div className={ACTIONS}>{q.data?.supported && !form && <button ref={newUser} className="mr-auto" onClick={() => open({ kind: 'create' })}>New user</button>}<button className={form ? '' : 'btn-primary'} onClick={onClose}>Close</button></div>
     </Dialog>
   )
 }

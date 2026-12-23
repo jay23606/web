@@ -13,6 +13,7 @@ import { SqlViewer, Workspace, viewerCode, workspaceCode } from './components/pa
 import { Loading, PATIENCE } from './components/shell/Part'
 import { Lock } from './components/shell/Lock'
 import { parseFilter } from './utils/links'
+import { warm } from './utils/warm'
 import { Prompts } from './components/shell/Dialogs'
 import { applyPaneSizes } from './components/shell/Splitter'
 
@@ -23,6 +24,8 @@ window.addEventListener('hashchange', () => { if (/[#&]token=/.test(location.has
 
 // networkMode: manydb and the database are often on this machine, so a laptop without a network must not put requests on hold
 const qc = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false, networkMode: 'always' }, mutations: { networkMode: 'always' } } })
+// the start page has its list: the workspace's code (and the SQL editor's, which it cannot open without) comes in the quiet that follows, so Connect finds it there
+const listed = qc.getQueryCache().subscribe(({ query }) => { if (query.queryKey[0] !== 'conns' || query.state.status !== 'success') return; listed(); warm(workspaceCode.get) })
 
 const root = createRootRoute({ component: function Root() {
   const meta = useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('GET', '/meta'), staleTime: Infinity })
@@ -34,9 +37,9 @@ const root = createRootRoute({ component: function Root() {
   if (!meta.data && meta.error instanceof ApiError && meta.error.status === 401 && meta.error.body.login) return <Login onDone={() => meta.refetch()} />
   // no token (a copied link opened in a fresh browser tab): nothing below can load, so say how to get in instead of mounting pages that poll the API
   if (meta.error instanceof ApiError && meta.error.status === 401) return (
-    <div className="max-w-[560px] mx-auto mt-[18vh] px-4 flex flex-col gap-3 font-sans">
-      <h1 className="m-0 text-[28px] font-medium font-mono">This link needs the access token</h1>
-      <p className="m-0 text-ink-2 text-[15px] leading-normal">Open the address that <code className="font-mono">manydb --frontend</code> printed, then open this link in the same browser.</p>
+    <div className="max-w-[560px] mx-auto mt-[18vh] px-4 flex flex-col gap-3">
+      <h1 className="m-0 text-display leading-[1.1] tracking-[-.02em] font-semibold text-balance">This link needs the access token</h1>
+      <p className="m-0 text-body leading-relaxed text-ink-2">Open the address that <code>manydb --frontend</code> printed, then open this link in the same browser.</p>
     </div>
   )
   return <>{out && <Login again onDone={back} />}<div className="h-full" hidden={out} inert={out}><Lock ready={!!meta.data || !!meta.error} on={!!meta.data?.security?.passcode} afterMins={meta.data?.security?.lockAfterMins ?? 0}><Outlet /><Prompts /></Lock></div></>
@@ -54,8 +57,8 @@ function Login({ onDone, again }: { onDone: () => void; again?: boolean }) {
   const go = async () => { try { await api('POST', '/login', { Password: pw }); onDone() } catch (e) { setErr(e instanceof Error ? e.message : String(e)) } }
   return (
     <form className="max-w-[360px] mx-auto mt-[18vh] px-4 flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); go() }}>
-      <h1 className="m-0 text-[28px] font-medium font-mono">{again ? 'Sign in again' : 'Sign in'}</h1>
-      {again && <p className="m-0 text-ink-2">Your sign-in has ended. Your tabs and unsent changes are kept.</p>}
+      <h1 className="m-0 text-display leading-[1.1] tracking-[-.02em] font-semibold text-balance">{again ? 'Sign in again' : 'Sign in'}</h1>
+      {again && <p className="m-0 text-body text-ink-2">Your sign-in has ended. Your tabs and unsent changes are kept.</p>}
       <input type="password" autoFocus aria-label="Password" placeholder="Password" value={pw} onChange={(e) => setPw(e.target.value)} />
       {err && <div className="text-del" role="alert">{err}</div>}
       <button className="btn-primary" type="submit" disabled={!pw}>Sign in</button>

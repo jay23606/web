@@ -252,6 +252,24 @@ for (const [where, top] of [['far down', 26 * 1500], ['near the top', 300]] as c
   })
 }
 
+test('the sidebar hidden right after a scroll of its list, and shown later: the list still draws the rows it stands at', async ({ page }) => {
+  await open(page, { objects: [table('customers'), ...tables(2000)] })
+  await item(page, 'customers').click()
+  const grid = page.getByRole('grid', { name: 'Table data' })
+  await expect(grid).toHaveAttribute('aria-rowcount', '4')
+  await grid.focus()
+  for (const at of [1500, 300]) {
+    await scrollTo(page, 26 * at)
+    await page.keyboard.press('Control+d'); await page.keyboard.press('0') // within the 150 ms in which the list looks at its position once more
+    await expect(tree(page)).toBeHidden()
+    await page.waitForTimeout(400) // that look has happened, at a list that reads 0 while it is hidden
+    await page.keyboard.press('Control+d'); await page.keyboard.press('0')
+    await expect(item(page, name(at))).toBeVisible()
+    expect(await inView(page, item(page, name(at)))).toBe(true)
+    expect(await scrolled(page)).toBe(26 * at)
+  }
+})
+
 test('the list keeps its place through a narrow window, the phone overlay and another browser tab', async ({ page, context }) => {
   await open(page, { objects: tables(3000), pinned: ['.' + name(9)] })
   await scrollTo(page, 26 * 1500); await settle(page)

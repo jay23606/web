@@ -18,6 +18,8 @@ import { CopyAsDialog } from './CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
 import { VariablesDialog } from './VariablesDialog'
 import { Dialog, GateFields, On, PlanDialog, ask, confirm } from '../shell/Dialogs'
+import { Icon } from '../shell/Icon'
+import { ACTIONS } from '../shell/ui'
 import { Select, type SelectHandle } from '../shell/Select'
 import { Grid, show, type GridRow, type Range } from '../grid/Grid'
 import { FindBar, newFind, type FindState } from '../grid/GridFind'
@@ -54,6 +56,19 @@ const setFlag = (k: string, v: boolean) => { try { localStorage.setItem(k, v ? '
 // the modifier of the run keys, by its name on this machine's keyboard (the symbols ⌘ and ⇧ are not in the mono face and came out too small to read)
 const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd' : 'Ctrl'
 
+// the quiet buttons at the end of a toolbar, as tall as the filled ones beside them; the builder's tools use it too
+export const QUIET = 'btn-ghost px-2.5! py-[3px]!'
+// the editor's height until it is dragged: a statement of a few lines, and the rest of the window for its rows
+const ED_H = 150
+const RUN = 'inline-flex items-center gap-1.5'
+// a quiet button in a bar of small text: beside the result tabs, over an editable result, in the footer
+const SMALL = 'btn-ghost text-small px-2!'
+// in a pane of two tabs side by side the toolbar takes two rows: what runs, and the tools (an open transaction, whose chip needs
+// the room, gives each group a row). In a pane too narrow for the first row the groups dissolve, as at phone width
+const TIGHT = { bar: '@max-[490px]:gap-x-1.5!', group: '@max-[490px]:contents', space: '@max-[490px]:hidden' }
+// the one line under a result, as under a table
+const FOOT = 'flex flex-none flex-wrap items-center gap-x-2 gap-y-1 min-h-8 px-2.5 border-t border-rule text-small text-ink-2'
+
 // the text of a result tab: the statement on one line, without the comments in front of it (a chart directive or a
 // note is not what tells two results apart)
 const tabText = (stmt: string) => { const code = stmt.replace(/^(?:\s*(?:--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/))+/, '').trim(); return (code || stmt).replace(/\s+/g, ' ') }
@@ -67,7 +82,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const vimWait = vimOn && !vim // what is typed before the keys are there would land in the text
   const [invis, setInvis] = useState(() => flag('manydb-invisibles'))
   const ed = meta.config.editor
-  const [edH, setEdH] = useState(() => { try { return Math.max(80, Math.min(900, Number(localStorage.getItem('manydb-editor-h')) || 220)) } catch { return 220 } })
+  const [edH, setEdH] = useState(() => { try { return Math.max(80, Math.min(900, Number(localStorage.getItem('manydb-editor-h')) || ED_H)) } catch { return ED_H } })
   const dragH = (e: React.MouseEvent) => {
     e.preventDefault()
     const y0 = e.clientY, h0 = edH
@@ -792,7 +807,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     notify(n ? `Replaced in ${n} cell${n === 1 ? '' : 's'}${sk}` : skipped ? `Nothing replaced${sk}` : `"${find.text}" is not in the loaded rows`)
   }
   // RESULTS: the body under the result tabs (rows, JSON, message, error). The editable results grid mounts here in place of the read-only Grid.
-  const resultsView = () => cur && (msgView && !cur.error ? <MessageView sid={sid} item={cur} notify={notify} /> : cur.error ? <div className="flex-1 min-h-0 overflow-auto" role="alert">{downHint(cur.error) && <p className="m-0 px-4 pt-3">{downHint(cur.error)}</p>}<pre className="m-0 px-4 py-3 text-[12px] max-w-[100ch] whitespace-pre-wrap text-del">{cur.error}</pre></div>
+  const resultsView = () => cur && (msgView && !cur.error ? <MessageView sid={sid} item={cur} notify={notify} /> : cur.error ? <div className="flex-1 min-h-0 overflow-auto" role="alert">{downHint(cur.error) && <p className="m-0 px-4 pt-3 text-body">{downHint(cur.error)}</p>}<pre className="m-0 px-4 py-3 text-small leading-relaxed max-w-[100ch] whitespace-pre-wrap text-del">{cur.error}</pre></div>
         : cur.hasRows ? (
           json && cur.docs ? <JsonView docs={cur.docs} /> : <>
             {find && <FindBar value={find} columns={ids} editable={canEdit} onChange={setFind} onStep={stepRes} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
@@ -800,7 +815,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
               : <Grid colRef={colRef} ctx="results" columns={curCols} rows={gridRows} edited={edited} editable={canEdit} selected={sel} onSelect={setSel} onOpen={setCell} focusCell={focusCell}
                   sort={rsort} onSort={onSortCol} onHeaderMenu={(col, x, y) => setHmenu({ col, x, y })} onCellMenu={(x, y) => setCmenu({ x, y })} zebra={!!cfg(meta, 'table', 'alternatingRows', false)} spatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
                   onCursor={(col, r) => setCursor((c) => (c.col === col && JSON.stringify(c.range) === JSON.stringify(r) ? c : { col, range: r }))} onAddRow={canEdit ? addRow : undefined}
-                  empty={<p className="sticky left-0 m-0 py-14 px-8 max-w-[46ch] text-ink-2 text-[15px] leading-normal font-sans">The query returned no rows.</p>}
+                  empty={<p className="sticky left-0 m-0 py-14 px-8 max-w-[46ch] text-ink-2 text-title leading-normal font-sans">The query returned no rows.</p>}
                   onFind={(d) => (d === 0 || !find ? setFind((f) => f ?? newFind()) : stepRes(d))} />}
             {cell && (() => {
               const r = gridRows.find((x) => x.key === cell.row), ci = ids.indexOf(cell.col), name = cur.columns[ci]?.name
@@ -808,47 +823,51 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
                 imagePreview={cfg<boolean>(meta, 'table', 'imagePreview', true) !== false} decodeSpatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
                 onDone={(v, move) => { setCell(null); if (v !== undefined && canEdit) onEditCell(cell.row, name, v); if (move && canEdit) nextCell(cell, move) }} /> : null
             })()}
-            <div className="toolbar bg-canvas border-b-0! border-t border-rule text-ink-2 text-[12px]"><span className="tabular-nums"><span className="text-ink">{cur.cells.length.toLocaleString()}</span> row{cur.cells.length === 1 ? '' : 's'} in <span className="text-ink">{cur.durationMs.toLocaleString()}</span> ms</span>{cur.truncated && <span className="chip border-edit text-edit">stopped at the row limit</span>}{cur.truncated && <button className="btn-ghost" onClick={loadMore}>Load more</button>}<span className="flex-1" />{cur.editable && <span className="text-ink-3" title="A single-table SELECT with its primary key: cells can be edited">editable</span>}</div>
+            <div className={FOOT}><span className="font-mono"><span className="text-ink font-semibold">{cur.cells.length.toLocaleString()}</span> row{cur.cells.length === 1 ? '' : 's'} in <span className="text-ink font-semibold">{cur.durationMs.toLocaleString()}</span> ms</span>{cur.truncated && <span className="chip border-edit text-edit">stopped at the row limit</span>}{cur.truncated && <button className={SMALL} onClick={loadMore}>Load more</button>}<span className="flex-1" />{cur.editable && <span title="A single-table SELECT with its primary key: cells can be edited">editable</span>}</div>
           </>
         ) : <MessageView sid={sid} item={cur} notify={notify} />)
 
+  // one filled button a view: while the result shown has unsent changes it is Send changes, and Run steps back
+  const staged = canEdit && !chart && !msgView && pendCount(P) > 0
   return (
     <div className="flex-1 min-h-0 flex flex-col" ref={root}>
-      <div className="toolbar bg-canvas" role="toolbar" aria-label="Query toolbar">
+      <div className="@container flex-none">
+      <div className={`toolbar bg-canvas ${TIGHT.bar}`} role="toolbar" aria-label="Query toolbar">
         {/* [editor] run_default decides what the primary button runs */}
-        <div className="tool-group">
-        {built ? <button className="btn-primary" disabled={running || !built.sql} onClick={() => run(true)} title="Run the query (Ctrl/Cmd+Enter)">Run</button> : <>
-        <button className="btn-primary" disabled={running} onClick={() => run(ed.RunDefault === 'all')} title={ed.RunDefault === 'all' ? 'Run all (Ctrl/Cmd+Shift+Enter)' : 'Run the current statement (Ctrl/Cmd+Enter)'}>Run{ed.RunDefault === 'all' ? ' all' : ''}</button>
+        <div className={`tool-group ${TIGHT.group}`}>
+        {built ? <button className={`${RUN} ${staged ? '' : 'btn-primary'}`} disabled={running || !built.sql} onClick={() => run(true)} title="Run the query (Ctrl/Cmd+Enter)"><Icon n="play" />Run</button> : <>
+        <button className={`${RUN} ${staged ? '' : 'btn-primary'}`} disabled={running} onClick={() => run(ed.RunDefault === 'all')} title={ed.RunDefault === 'all' ? 'Run all (Ctrl/Cmd+Shift+Enter)' : 'Run the current statement (Ctrl/Cmd+Enter)'}><Icon n="play" />Run{ed.RunDefault === 'all' ? ' all' : ''}</button>
         <button disabled={running} onClick={() => run(ed.RunDefault !== 'all')} title={ed.RunDefault === 'all' ? 'Run the current statement (Ctrl/Cmd+Enter)' : 'Run all (Ctrl/Cmd+Shift+Enter)'}>{ed.RunDefault === 'all' ? 'Run current' : 'Run all'}</button></>}
         <button disabled={!running} onClick={cancel}>Cancel</button>
         </div>
-        <div className="tool-group">
-        {info.caps.Editor === 'mongo' && <Select className="bg-raised border-transparent" title="What the editor holds" aria-label="Mongo syntax" value={syntax} onChange={setSyntax} options={[{ value: 'shell', label: 'Shell JavaScript' }, { value: 'command', label: 'Command document' }]} />}
+        <div className={`tool-group ${TIGHT.group}`}>
+        {info.caps.Editor === 'mongo' && <Select look="bar" className="px-2.5" title="What the editor holds" aria-label="Mongo syntax" value={syntax} onChange={setSyntax} options={[{ value: 'shell', label: 'Shell JavaScript' }, { value: 'command', label: 'Command document' }]} />}
         {info.caps.Editor === 'sql' && info.caps.Explain !== 'none' && !built && <button onClick={explainNow} title="Explain the statement at the cursor (or the selection) as a tree">Explain</button>}
         {info.pinnable && <button className={pinned ? 'btn-on' : ''} aria-pressed={pinned} onClick={togglePin} title="Keep one connection for this tab, so BEGIN, SET and temp tables carry over">{pinned ? 'Pinned' : 'Pin'}</button>}
         {inTx && <span className="chip self-center" role="status" title="BEGIN without COMMIT or ROLLBACK yet: closing or unpinning the tab rolls it back">transaction open</span>}
-        <Select ref={limitBox} className="bg-raised border-transparent" title={info.rowLimit > 0 ? `Row limit. ${info.rowLimit} is the most the settings allow` : 'Row limit'} aria-label="Row limit" value={String(limit)} onChange={(v) => setLimit(Number(v))}
+        <Select ref={limitBox} look="bar" className="px-2.5" title={info.rowLimit > 0 ? `Row limit. ${info.rowLimit} is the most the settings allow` : 'Row limit'} aria-label="Row limit" value={String(limit)} onChange={(v) => setLimit(Number(v))}
           options={info.rowLimit > 0 // the server caps every run at [general] row_limit, so larger choices would not take effect
             ? [{ value: '0', label: `Limit ${info.rowLimit}` }, ...['100', '1000', '10000'].filter((n) => Number(n) < info.rowLimit)]
             : [{ value: '0', label: 'No limit' }, '100', '1000', '10000']} />
         </div>
-        <span className="flex-1 min-w-0" />
-        {built ? built.tools : <div className="tool-group">
-        {info.caps.QueryBuilder && <button onClick={onBuild} aria-label="Query builder" title="Query builder: pick tables, columns and filters without writing SQL">Builder</button>}
-        <button onClick={() => reformat('beautify')} title="Beautify SQL (the selection, else the statement at the cursor)">Beautify</button>
-        <button onClick={() => reformat('uglify')} title="Uglify SQL (the selection, else the statement at the cursor)">Uglify</button>
-        <button onClick={toggleSecond} className={second !== null ? 'btn-on' : ''} aria-pressed={second !== null} title="Stack a second editor under this one">Split down</button>
+        <span className={`flex-1 min-w-0 ${TIGHT.space}`} />
+        {built ? built.tools : <div className={`tool-group ${TIGHT.group}`}>
+        {info.caps.QueryBuilder && <button className={QUIET} onClick={onBuild} aria-label="Query builder" title="Query builder: pick tables, columns and filters without writing SQL">Builder</button>}
+        <button className={QUIET} onClick={() => reformat('beautify')} title="Beautify SQL (the selection, else the statement at the cursor)">Beautify</button>
+        <button className={QUIET} onClick={() => reformat('uglify')} title="Uglify SQL (the selection, else the statement at the cursor)">Uglify</button>
+        <button onClick={toggleSecond} className={`${QUIET} ${second !== null ? 'btn-on' : ''}`} aria-pressed={second !== null} title="Stack a second editor under this one">Split down</button>
         <button onClick={save} disabled={!text.trim()}>Save query</button>
         </div>}
+      </div>
       </div>
       {built ? <div data-ctx="editor" onKeyDown={(e) => { if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || !e.currentTarget.contains(e.target as Node)) return; e.preventDefault(); setTimeout(() => runRef.current(true)) /* after the field has taken its text */ }}
         className={showRes && (results.length > 0 || running || error) ? 'h-1/2 flex-none border-b border-rule' : 'flex-1 min-h-0'}>{built.above}</div> : <div className={`relative border-b border-rule ${second === null && pane === 0 ? '' : ''}`} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
         {/* over the editor, not in the toolbar: a chip there pushes the buttons into a second line */}
-        {blockOn && <span className="absolute right-2 top-1 z-[3] px-2 border border-rule-2 rounded-[2px] bg-panel text-[11.5px] text-ink-2 pointer-events-none" role="status">Block selection</span>}
+        {blockOn && <span className="absolute right-2 top-1 z-[3] px-2 border border-rule-2 rounded-sm bg-panel text-caption text-ink-2 pointer-events-none" role="status">Block selection</span>}
         <CodeMirror value={text} height={second === null ? `${edH}px` : `${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={(t) => { setText(t); syncFolds() }} onCreateEditor={(v) => { views.current[0] = v; view.current = v; restoreFolds(v); if (fresh && !matchMedia('(pointer: coarse)').matches) setTimeout(() => v.focus()) }} basicSetup={setup} readOnly={vimWait} />
         {second === null && <div role="separator" aria-orientation="horizontal" aria-label="Resize the editor" aria-valuenow={edH} aria-valuemin={80} aria-valuemax={900} tabIndex={0} title="Drag to resize the editor (or focus it and use the up and down arrows)"
           onKeyDown={(e) => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); e.stopPropagation(); const h = Math.max(80, Math.min(900, edH + (e.key === 'ArrowDown' ? 20 : -20))); setEdH(h); try { localStorage.setItem('manydb-editor-h', String(h)) } catch { /* private mode */ } }}
-          className="absolute left-0 right-0 -bottom-[3px] h-[6px] z-[3] cursor-row-resize hover:bg-accent/40 active:bg-accent/60" onMouseDown={dragH} onDoubleClick={() => { setEdH(220); try { localStorage.removeItem('manydb-editor-h') } catch { /* private mode */ } }} />}
+          className="absolute left-0 right-0 -bottom-[3px] h-[6px] z-[3] cursor-row-resize hover:bg-accent/40 active:bg-accent/60" onMouseDown={dragH} onDoubleClick={() => { setEdH(ED_H); try { localStorage.removeItem('manydb-editor-h') } catch { /* private mode */ } }} />}
       </div>}
       {second !== null && (
         <div className="border-b border-rule" data-ctx="editor" onFocusCapture={() => { if (views.current[1]) { view.current = views.current[1]; setPane(1) } }}>
@@ -857,51 +876,51 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       )}
       {showRes && (!built || results.length > 0 || running || error) && <>
       {/* the result tabs scroll on their own; the actions beside them never leave the row */}
-      <div className="@container border-b border-rule bg-canvas text-[12px] font-mono">
+      <div className={`@container border-b border-rule bg-panel text-small ${results.length ? '' : 'hidden'}`}>
       <div className="flex min-h-8 @max-[640px]:flex-col">
       <div role="tablist" aria-label="Results" className="flex flex-1 min-w-0 @max-[640px]:flex-none @max-[640px]:h-8 overflow-x-auto [scrollbar-width:none]">
         {results.map((r, i) => (
-          <div key={i} role="tab" id={`${uid}-tab-${i}`} aria-controls={`${uid}-panel`} aria-selected={i === active} tabIndex={i === active ? 0 : -1} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActive(i) } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n = (i + (e.key === 'ArrowRight' ? 1 : results.length - 1)) % results.length; setActive(n); (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus() } }} className={`flex items-center gap-1.5 pl-3 pr-2.5 cursor-pointer whitespace-nowrap border-r border-rule ${i === active ? 'text-ink bg-panel shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2 hover:text-ink hover:bg-panel'}`} onClick={() => setActive(i)} title={r.stmt}>
-            <span role="img" className={r.error ? 'text-del' : 'text-new'} aria-label={r.error ? 'failed' : 'ok'}>{r.error ? '✗' : '✓'}</span>{pendCount(pends[r.resultId ?? '']) > 0 && <span className="text-edit" title="Pending changes">●</span>}{r.pinned && <span className="text-accent-ink text-[10px]" title="Pinned: stays when you run again">pin</span>}<span className="text-ink-3">{i + 1}</span><span className="max-w-[28ch] truncate">{r.label ?? tabText(r.stmt)}</span>
+          <div key={i} role="tab" id={`${uid}-tab-${i}`} aria-controls={`${uid}-panel`} aria-selected={i === active} tabIndex={i === active ? 0 : -1} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActive(i) } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n = (i + (e.key === 'ArrowRight' ? 1 : results.length - 1)) % results.length; setActive(n); (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus() } }} className={`flex items-center gap-2 pl-3 pr-3.5 font-mono cursor-pointer whitespace-nowrap border-r border-rule ${i === active ? 'text-ink bg-canvas shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2 hover:text-ink hover:bg-hover'}`} onClick={() => setActive(i)} title={r.stmt}>
+            <span role="img" className={r.error ? 'text-del' : 'text-new'} aria-label={r.error ? 'failed' : 'ok'}><Icon n={r.error ? 'x' : 'check'} /></span>{pendCount(pends[r.resultId ?? '']) > 0 && <span className="text-edit" title="Pending changes">●</span>}{r.pinned && <span className="font-sans text-accent-ink text-caption" title="Pinned: stays when you run again">pin</span>}<span className="text-ink-2">{i + 1}</span><span className="max-w-[28ch] truncate">{r.label ?? tabText(r.stmt)}</span>
           </div>
         ))}
       </div>
-      <div className="flex flex-none flex-wrap items-center gap-x-3 max-[760px]:gap-x-1.5 px-1.5 border-l border-rule empty:hidden @max-[640px]:border-l-0 @max-[640px]:border-t @max-[640px]:py-1">
-        {cur && <button className={`btn-ghost ${cur.pinned ? 'btn-on' : ''}`} aria-pressed={!!cur.pinned} title="A pinned result tab stays when you run again" onClick={() => setResults((all) => all.map((x, i) => (i === active ? { ...x, pinned: !x.pinned } : x)))}>{cur.pinned ? 'Unpin result' : 'Pin result'}</button>}
-        {cur && !cur.error && <div className="tool-group">
-          {cur.docs?.length ? <button className="btn-ghost" aria-pressed={json} onClick={() => setJson(!json)}>{json ? 'Rows' : 'JSON'}</button> : null}
-          <button className={`btn-ghost ${msgView ? 'btn-on' : ''}`} aria-pressed={msgView} onClick={() => setMsgView(!msgView)}>Message</button>
-          {cur.hasRows && <button className={`btn-ghost ${chart ? 'btn-on' : ''}`} aria-pressed={chart} onClick={() => setChart(!chart)}>Chart</button>}
+      <div className={`flex flex-none flex-wrap items-center gap-0.5 px-1.5 ${results.length > 1 ? 'border-l' : ''} border-rule empty:hidden @max-[640px]:border-l-0 @max-[640px]:border-t @max-[640px]:py-1`}>
+        {cur && <button className={`${SMALL} ${cur.pinned ? 'btn-on' : ''}`} aria-pressed={!!cur.pinned} title="A pinned result tab stays when you run again" onClick={() => setResults((all) => all.map((x, i) => (i === active ? { ...x, pinned: !x.pinned } : x)))}>{cur.pinned ? 'Unpin result' : 'Pin result'}</button>}
+        {cur && !cur.error && <div className="flex flex-wrap items-center gap-0.5">
+          {cur.docs?.length ? <button className={`${SMALL} ${json ? 'btn-on' : ''}`} aria-pressed={json} onClick={() => setJson(!json)}>{json ? 'Rows' : 'JSON'}</button> : null}
+          <button className={`${SMALL} ${msgView ? 'btn-on' : ''}`} aria-pressed={msgView} onClick={() => setMsgView(!msgView)}>Message</button>
+          {cur.hasRows && <button className={`${SMALL} ${chart ? 'btn-on' : ''}`} aria-pressed={chart} onClick={() => setChart(!chart)}>Chart</button>}
         </div>}
-        {results.some((r) => r.hasRows && !r.error) && <button className="btn-ghost" onClick={exportAll} title="One CSV file per result tab">Export all tabs</button>}
+        {results.some((r) => r.hasRows && !r.error) && <button className={SMALL} onClick={exportAll} title="One CSV file per result tab">Export all tabs</button>}
       </div>
       </div>
       </div>
       {/* editing has a row of its own: beside the tabs it pushed Send changes out of the window */}
-      {canEdit && !chart && !msgView && <div className="toolbar bg-canvas text-[12px] py-1!" role="toolbar" aria-label="Edit the result">
+      {canEdit && !chart && !msgView && <div className="toolbar bg-canvas text-small px-1.5! py-1!" role="toolbar" aria-label="Edit the result">
         <div className="tool-group">
-          <button className="btn-ghost" onClick={addRow}>Add row</button>
-          <button className="btn-ghost" onClick={duplicate} disabled={!picked.length}>Duplicate {rowsText(picked.length)}</button>
-          <button className="btn-ghost" onClick={delRows} disabled={!picked.length}>{keepRows ? 'Keep' : 'Delete'} {rowsText(picked.length)}</button>
-          <button className="btn-ghost" onClick={setValue} disabled={!live.length}>Set value</button>
+          <button className={SMALL} onClick={addRow}>Add row</button>
+          <button className={SMALL} onClick={duplicate} disabled={!picked.length}>Duplicate {rowsText(picked.length)}</button>
+          <button className={SMALL} onClick={delRows} disabled={!picked.length}>{keepRows ? 'Keep' : 'Delete'} {rowsText(picked.length)}</button>
+          <button className={SMALL} onClick={setValue} disabled={!live.length}>Set value</button>
         </div>
         <div className="tool-group">
-          <button className="btn-ghost" onClick={undo} disabled={!hist.current.some((h) => h.id === rid)}>Undo</button>
-          <button className="btn-ghost" onClick={redo} disabled={!undone.current.some((h) => h.id === rid)}>Redo</button>
+          <button className={SMALL} onClick={undo} disabled={!hist.current.some((h) => h.id === rid)}>Undo</button>
+          <button className={SMALL} onClick={redo} disabled={!undone.current.some((h) => h.id === rid)}>Redo</button>
         </div>
         <span className="flex-1" />
         <div className="tool-group">
-          <button className="btn-ghost" onClick={preview} disabled={!pendCount(P)}>Preview SQL</button>
-          <button className="btn-ghost" onClick={discard} disabled={!pendCount(P)}>Discard</button>
-          <button className={pendCount(P) ? 'btn-primary py-px' : 'btn-ghost'} onClick={commit} disabled={!pendCount(P)}>Send changes{pendCount(P) ? ` (${pendCount(P)} pending)` : ''}</button>
+          <button className={SMALL} onClick={preview} disabled={!pendCount(P)}>Preview SQL</button>
+          <button className={SMALL} onClick={discard} disabled={!pendCount(P)}>Discard</button>
+          <button className={pendCount(P) ? 'btn-primary text-small px-2! py-px!' : SMALL} onClick={commit} disabled={!pendCount(P)}>Send changes{pendCount(P) ? ` (${pendCount(P)} pending)` : ''}</button>
         </div>
       </div>}
-      {error && <div className="px-3 py-2.5 text-[12.5px] text-del border-b border-rule bg-[color-mix(in_srgb,var(--del)_8%,transparent)]" role="alert">{downHint(error) && <p className="m-0 mb-1 text-ink">{downHint(error)}</p>}{error}</div>}
-      {!results.length && !running && !error && <div className="px-8 py-10 max-w-[52ch] text-ink-2 text-[14px] leading-normal font-sans">
-        <p className="m-0">Type a statement and run it. The results show here, one tab per statement.</p>
-        <p className="mt-3 mb-0 flex flex-wrap gap-x-4 gap-y-1.5 text-[12.5px] font-mono"><span><kbd>{MOD}</kbd> <kbd>Enter</kbd> run at the cursor</span><span><kbd>{MOD}</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> run all</span><span><kbd>Tab</kbd> complete</span></p>
+      {error && <div className="px-3 py-2.5 text-body text-del border-b border-rule bg-[color-mix(in_srgb,var(--del)_8%,transparent)]" role="alert">{downHint(error) && <p className="m-0 mb-1 text-ink">{downHint(error)}</p>}{error}</div>}
+      {!results.length && !running && !error && <div className="px-8 py-10 max-w-[90ch] leading-normal">
+        <p className="m-0 text-title">Type a statement and run it. The results show here, one tab per statement.</p>
+        <p className="mt-3 mb-0 flex flex-wrap gap-x-4 gap-y-1.5 text-body text-ink-2"><span><kbd>{MOD}</kbd> <kbd>Enter</kbd> run at the cursor</span><span><kbd>{MOD}</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> run all</span><span><kbd>Tab</kbd> complete</span></p>
       </div>}
-      {running && <><div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] after:absolute after:inset-0 after:w-[40%] after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Running" /><div className="p-2.5 text-[12.5px] text-ink-2">Running…</div></>}
+      {running && <><div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] after:absolute after:inset-0 after:w-[40%] after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Running" /><div className="p-2.5 text-body text-ink-2">Running…</div></>}
       {cur && <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${active}`} className="contents">{resultsView()}</div>}
       </>}
       {vars && <VariablesDialog names={vars.names} init={savedVars[sid] ?? {}} format={String(ed.ParamFormat || 'colon')} onClose={() => setVars(null)}
@@ -921,7 +940,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       {slow && (
         <Dialog title={`The server is taking too long (over ${timeoutSecs}s)`} onClose={() => { setSlow(false); setSlowTick((n) => n + 1) }}>
           <div className="text-ink-2">The query is still running.</div>
-          <div className="flex justify-end gap-2 mt-[18px]">
+          <div className={ACTIONS}>
             <button onClick={() => { setSlow(false); cancel() }}>Cancel the query</button>
             <button className="btn-primary" autoFocus onClick={() => { setSlow(false); setSlowTick((n) => n + 1) }}>Keep waiting</button>
           </div>
@@ -934,7 +953,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
           <pre>{visible(gate.statements.join('\n'))}</pre>
           <GateFields gate={gate.gate} label={gate.label} password={password} setPassword={setPassword} onEnter={() => send({ ...gate.body, confirmed: true, password })} />
           {gate.error && <div className="text-del" style={{ marginTop: 8 }}>{gate.error}</div>}
-          <div className="flex justify-end gap-2 mt-[18px]">
+          <div className={ACTIONS}>
             <button type="button" onClick={closeGate}>Cancel</button>
             <button type="submit" className="btn-primary" disabled={gate.gate.password && !password}>Run</button>
           </div>
@@ -953,8 +972,8 @@ function MessageView({ sid, item, notify }: { sid: string; item: ExecItem; notif
   const text = [head, ...(q.data?.notices ?? []).map((n) => `${n.severity}: ${n.message}`), `${item.durationMs} ms`].join('\n')
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <pre className="flex-1 overflow-auto m-0 px-4 py-3 text-[12px] whitespace-pre-wrap" data-ctx="results">{text}</pre>
-      <div className="toolbar bg-canvas border-b-0! border-t border-rule"><button onClick={() => saveBlob(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }), 'message.txt')}>Save as text</button><button onClick={() => copyText(text).then(() => notify('Copied the message'), (e) => notify(String(e)))}>Copy</button></div>
+      <pre className="flex-1 min-h-0 overflow-auto m-0 px-4 py-3 text-small leading-relaxed whitespace-pre-wrap" data-ctx="results">{text}</pre>
+      <div className={FOOT}><button className={SMALL} onClick={() => saveBlob(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }), 'message.txt')}>Save as text</button><button className={SMALL} onClick={() => copyText(text).then(() => notify('Copied the message'), (e) => notify(String(e)))}>Copy</button></div>
     </div>
   )
 }
