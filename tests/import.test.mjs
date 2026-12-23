@@ -45,6 +45,14 @@ test('Elasticsearch keeps every field of a JSON file, not of a CSV file', () => 
   assert.deepEqual([got('elasticsearch', 'json'), got('elasticsearch', 'csv'), got('mongo', 'csv'), got('partiql', 'json'), got('postgres', 'json')], [true, false, true, true, false])
 })
 
+test('SQL is an export format only where the engine has an INSERT statement', () => {
+  const api = readFileSync(new URL('../src/utils/api.ts', import.meta.url), 'utf8')
+  const exportFormats = new Function(api.match(/const NO_INSERT = .*/)[0] + '\n' + api.match(/export const exportFormats = .*/)[0].replace('export ', '').replace('(dialect: string)', '(dialect)') + '\nreturn exportFormats')()
+  for (const d of ['mongo', 'redis', 'elasticsearch', 'influxql', 'influxsql']) assert.deepEqual(exportFormats(d).map((f) => f.value), ['csv', 'json', 'xlsx', 'parquet'], d)
+  for (const d of ['postgres', 'partiql', 'cql', '']) assert.deepEqual(exportFormats(d).map((f) => f.value), ['csv', 'json', 'sql', 'xlsx', 'parquet'], d)
+  for (const f of ['tools/ExportDialog.tsx', 'tools/MultiExportDialog.tsx']) assert.match(dialog(f), /options=\{exportFormats\(/, f)
+})
+
 const dialog = (f) => readFileSync(new URL('../src/components/' + f, import.meta.url), 'utf8')
 
 test('P2-48/59: the import dialog sends NULL as, Empty is NULL, Keep formula apostrophe to preview and import', () => {
