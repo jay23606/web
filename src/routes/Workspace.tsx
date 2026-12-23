@@ -227,9 +227,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     }).catch(() => {})
   }, [info.data, meta.data])
   useEffect(() => { schedule() }, [tabs])
-  useEffect(() => { // the shown tab stays in view in a tab bar that scrolls (phones, many tabs)
+  useEffect(() => { // the shown tab stays in view in a tab bar that scrolls (phones, many tabs), also when a side panel or a split takes room from the bar
     document.querySelectorAll('[data-tabbar] > [aria-selected=true]').forEach((el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
-  }, [actives])
+  }, [actives, drawer, split, collapsed, zen])
   // a connection URL that named a table (schema, table, column, operation, value, condition) opens it right after the connect
   const openedTarget = useRef(false)
   const dirty = useRef<Record<number, boolean>>({}) // table tabs with pending edits, reported by DataTab
@@ -843,7 +843,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
         <div className="flex flex-1 min-h-0 relative">
         <div className={`flex-1 min-w-0 grid bg-canvas grid-rows-[auto_minmax(0,1fr)] ${split ? 'grid-cols-2 max-[760px]:grid-cols-1 max-[760px]:grid-rows-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]' : 'grid-cols-1'}`}>
           {(split ? [0, 1] : [0]).map((pn) => (
-            <div key={pn} className={`flex min-w-0 bg-[var(--tabs-bg,var(--panel))] border-t-2 ${split && pn === focus ? 'border-t-accent' : 'border-t-transparent'} ${pn ? 'col-start-2 row-start-1 border-l border-l-rule max-[760px]:col-start-1 max-[760px]:row-start-3' : 'col-start-1 row-start-1'}`}>
+            <div key={pn} className={`@container flex min-w-0 bg-[var(--tabs-bg,var(--panel))] border-t-2 ${split && pn === focus ? 'border-t-accent' : 'border-t-transparent'} ${pn ? 'col-start-2 row-start-1 border-l border-l-rule max-[760px]:col-start-1 max-[760px]:row-start-3' : 'col-start-1 row-start-1'}`}>
               <div className="flex flex-1 h-[37px] min-w-0 text-small overflow-x-auto scroll-pr-9 [scrollbar-width:none] shadow-[inset_0_-1px_0_var(--rule)] max-[760px]:h-8" onMouseDownCapture={() => setFocus(pn)} onDoubleClick={(e) => { if (e.target === e.currentTarget) { setFocus(pn); act.current('new_tab') } }} role="tablist" data-tabbar aria-label={split ? `Tabs, pane ${pn + 1}` : 'Tabs'}>
                 {tabs.filter((t) => t.pane === pn).map((t) => (
                   <div key={t.id} role="tab" aria-selected={t.id === actives[pn]} tabIndex={t.id === actives[pn] ? 0 : -1} draggable
@@ -862,7 +862,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
                     onDrop={(e) => { if (dragTab === null) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); reorder(dragTab, t.id, e.clientX > r.left + r.width / 2); setDragTab(null) }}>
                     <span className={`flex-1 min-w-0 truncate mr-1 ${t.kind === 'table' ? 'font-mono' : 'font-medium'}`}>{TAB_ICON[t.kind] && <Icon n={TAB_ICON[t.kind]!} className={`inline-block! align-[-2.5px] mr-1.5 ${t.id === actives[pn] ? 'text-accent-ink' : 'text-ink-3'}`} />}{t.kind === 'table' && t.obj.Schema && t.obj.Schema !== i.schema && <span className="text-ink-3 text-caption">{t.obj.Schema}.</span>}{tabLabel(t)}</span>
                     <button className={`btn-ghost btn-icon flex-none ${t.id === actives[pn] ? TAB_MENU : TAB_BTN}`} aria-label={`Menu of ${tabText(t)}`} aria-haspopup="menu" aria-expanded={tmenu?.id === t.id} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setTmenu({ x: r.left, y: r.bottom, id: t.id }) }}><Icon n="caret" /></button>
-                    <button className={`btn-ghost btn-icon flex-none ${dirtyIds.has(t.id) ? 'text-edit hover:text-ink' : t.id === actives[pn] ? '' : TAB_BTN}`} aria-label={dirtyIds.has(t.id) ? `Close ${tabText(t)} (has unsent changes)` : `Close ${tabText(t)}`} title={dirtyIds.has(t.id) ? 'Unsent changes. Click to close.' : 'Close'} onClick={(e) => { e.stopPropagation(); close(t.id) }}>{dirtyIds.has(t.id) ? <><span className="group-hover:hidden [button:hover_&]:hidden">●</span><span className="hidden group-hover:inline-flex"><Icon n="x" /></span></> : <Icon n="x" />}</button>
+                    <button className={`btn-ghost btn-icon flex-none ${dirtyIds.has(t.id) ? 'text-edit hover:text-ink' : t.id === actives[pn] ? '' : TAB_BTN}`} aria-label={dirtyIds.has(t.id) ? `Close ${tabText(t)} (has unsent changes)` : `Close ${tabText(t)}`} title={dirtyIds.has(t.id) ? 'Unsent changes. Click to close.' : 'Close'} onClick={(e) => { e.stopPropagation(); close(t.id) }}>{dirtyIds.has(t.id) ? <><span className="size-[7px] my-[6.5px] rounded-full bg-current group-hover:hidden [button:hover_&]:hidden" aria-hidden /><span className="hidden group-hover:inline-flex"><Icon n="x" /></span></> : <Icon n="x" />}</button>
                   </div>
                 ))}
                 <button className="btn-ghost btn-icon self-center ml-1 flex-none sticky right-0 bg-[var(--tabs-bg,var(--panel))] text-ink-3 hover:text-ink" aria-label="New query tab" title={`New query (${shortcutOf('new_query_tab')})`} onClick={() => { setFocus(pn); newQuery() }}><Icon n="plus" /></button>
@@ -870,7 +870,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
               {/* beside the tabs, never inside their scroller: what the bar would hold when the sidebar has the connection */}
               {inSide && pn === (split ? 1 : 0) && (find || fresh) && (
                 <div className="flex items-center gap-1.5 flex-none pl-1.5 pr-2 shadow-[inset_0_-1px_0_var(--rule)]">
-                  {find && <button className={`btn-still flex items-center gap-2 h-7 py-0 px-2 bg-canvas border-rule text-ink-3 font-normal text-left hover:bg-canvas hover:border-rule-2 hover:text-ink-2 ${split ? '' : 'w-56 max-[1100px]:w-auto'}`} aria-label={find.label} title={find.title} onClick={find.run}><Icon n="search" /><span className={`flex-1 ${split ? 'hidden' : 'max-[1100px]:hidden'}`}>{find.label}</span><kbd className={split ? 'hidden' : 'max-[1100px]:hidden'}>{shortcutOf('open_anything')}</kbd></button>}
+                  {/* a field to look at, a button to press: in a row under 760px (a split, an open side panel) only its icon is left */}
+                  {find && <button className="btn-still flex items-center gap-2 h-7 w-56 py-0 px-2 bg-canvas border-rule text-ink-3 font-normal text-left hover:bg-canvas hover:border-rule-2 hover:text-ink-2 @max-[760px]:w-auto" aria-label={find.label} title={find.title} onClick={find.run}><Icon n="search" /><span className="flex-1 @max-[760px]:hidden">{find.label}</span><kbd className="@max-[760px]:hidden">{shortcutOf('open_anything')}</kbd></button>}
                   {fresh && <button className="flex-none" title={fresh.title} onClick={fresh.run}>{fresh.label}</button>}
                 </div>
               )}
@@ -881,7 +882,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
             <p className="mt-4 mb-0 flex flex-wrap gap-2"><button className="btn-primary" onClick={() => newQuery()}>New query</button><button onClick={() => setPalette(true)}>Open anything</button><button onClick={() => setHelp(true)}>Key bindings</button></p>
             <p className="mt-5 mb-0 text-small leading-relaxed text-ink-3"><kbd>{shortcutOf('new_query_tab')}</kbd> for a query, <kbd>{shortcutOf('open_anything')}</kbd> to open anything, <kbd>{shortcutOf('help')}</kbd> for the list.</p>
           </div>}
-          {split && !tabs.some((t) => t.pane === 1) && <div className={`${EMPTY} col-start-2 row-start-2 max-[760px]:col-start-1 max-[760px]:row-start-4`} onMouseDownCapture={() => setFocus(1)}>This pane is empty. Open a tab here, or <button className="btn-ghost" onClick={splitRight}>close the split</button>.</div>}
+          {split && !tabs.some((t) => t.pane === 1) && <div className={`${EMPTY} col-start-2 row-start-2 max-[760px]:col-start-1 max-[760px]:row-start-4`} onMouseDownCapture={() => setFocus(1)}>This pane is empty. Open a tab here, or <button className="btn-ghost btn-still p-0 border-0 rounded-sm font-normal text-ink underline decoration-ink-3 underline-offset-[3px] hover:bg-transparent hover:decoration-ink" onClick={splitRight}>close the split</button>.</div>}
           {(ghost ? [...tabs, ghost.tab] : tabs).map((t) => { // ghost: the table tab a click has just replaced, kept alive out of sight (see ghost)
             const shownHere = t.id === actives[t.pane] && (split || t.pane === 0), live = shownHere && t.pane === p // only the focused pane answers keys
             return (
