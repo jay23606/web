@@ -445,6 +445,32 @@ test('a duplicated row holds the values of the original, also where the column h
   await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText("X'01FF'X'02FF' 42'1.5' X'01FF'X'02FF' 42'1.5' X'01FF'X'02FF'")
 })
 
+test('a duplicated row holds the values of the hidden columns too', async ({ page }) => {
+  await connect(page)
+  await runSQL(page, "CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, note, raw TEXT, nil TEXT DEFAULT 'd', age INT); INSERT INTO people VALUES (1, 'ann', 42, x'01ff', NULL, 30), (2, 'bob', 'second', 'NULL', 'e', 31)")
+  await expect(page.getByRole('tablist', { name: 'Results' }).last().getByRole('tab').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Refresh the list' }).click()
+  await item(page, 'people').click()
+  const table = page.getByRole('grid', { name: 'Table data' }), staged = page.getByRole('region', { name: 'Staged changes' })
+  await expect(table.getByRole('gridcell', { name: 'ann', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: /^Columns/ }).and(page.locator(':visible')).first().click()
+  for (const c of ['note', 'raw', 'nil']) {
+    await page.getByRole('checkbox', { name: c, exact: true }).uncheck()
+    await expect(table.getByRole('columnheader', { name: new RegExp(`^${c}`) })).toHaveCount(0)
+  }
+  await page.keyboard.press('Escape')
+  for (const v of ['ann', 'bob']) {
+    await table.getByRole('gridcell', { name: v, exact: true }).first().click()
+    await page.getByRole('button', { name: /^Duplicate/ }).and(page.locator(':visible')).first().click()
+    await expect(table.getByRole('gridcell', { name: v, exact: true })).toHaveCount(2)
+  }
+  await expect(staged).toContainText('note = 42')
+  await page.getByRole('button', { name: /^Send changes/ }).and(page.locator(':visible')).first().click()
+  await expect(page.getByText('Changes sent').first()).toBeVisible()
+  await runSQL(page, "SELECT group_concat(name || quote(note) || quote(raw) || quote(nil) || age, ' ') AS made FROM (SELECT * FROM people WHERE id > 2 ORDER BY id)")
+  await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText("ann42X'01FF'NULL30 bob'second''NULL''e'31")
+})
+
 test('rows copied as CSV with Header are pasted without the line of names', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await connect(page)
