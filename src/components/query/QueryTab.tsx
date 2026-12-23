@@ -217,7 +217,12 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       if (!items.length) setError('Nothing ran. Type a statement first.')
     } catch (e) {
       txLost(e)
-      if (e instanceof DOMException && e.name === 'AbortError') setError(`Cancelled after ${Math.round(performance.now() - t0)} ms.`)
+      if (e instanceof DOMException && e.name === 'AbortError') {
+        const said = `Cancelled after ${Math.round(performance.now() - t0)} ms.`
+        setError(said)
+        // the closed request brings no answer any more: ask whether a write was saved before the cancel reached the server
+        api<{ note: string }>('GET', `/sessions/${sid}/exec/late?tab=${encodeURIComponent(pinId)}`).then((r) => { if (r.note) setError((now) => (now === said ? `${said} ${r.note}` : now)) }, () => {})
+      }
       else if (e instanceof ApiError && e.status === 422 && e.body.params) {
         setVars({ names: e.body.params, body })
       } else if (e instanceof ApiError && e.status === 409 && e.body.gate) {
