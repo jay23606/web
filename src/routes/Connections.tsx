@@ -237,7 +237,7 @@ export function Connections() {
         <div className="flex-[999_1_520px] min-w-0">
           {conns.isLoading && <p className="m-0 text-ink-2">Loading connections…</p>}
           {list.length === 0 && !conns.isLoading && <p className={`m-0 px-5 py-6 text-title text-ink-2 text-pretty ${PANEL}`}>No connections yet. Paste a URL, or pick an engine.</p>}
-          {list.length > 1 && <div className="flex items-center gap-2 mx-0.5 mb-2 text-ink-2"><span className="flex-1"><b className="font-semibold text-ink">{list.length}</b> connections</span><label className="flex items-center gap-2">Sort by<Select className="py-px" aria-label="Sort by" value={sortBy} onChange={setSort} options={SORTS} /></label></div>}
+          {list.length > 1 && <div className="flex items-center gap-2 mx-0.5 mb-2 text-ink-2"><span className="flex-1"><b className="font-semibold text-ink">{list.length}</b> connections</span><label className="flex items-center gap-2">Sort by<Select look="bar" className="py-px" aria-label="Sort by" value={sortBy} onChange={setSort} options={SORTS} /></label></div>}
           {groups.map((g) => (
             <div key={g} className="mt-[26px] first:mt-0 [&:nth-child(2)]:mt-0">
               {!g && drag && <div className="mb-2 px-3 py-2 rounded-md text-ink-2 border border-dashed border-accent" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); moveTo(drag, ''); setDrag(null) }}>Drop here to take it out of its group</div>}
@@ -418,12 +418,12 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
   const [here, setHere] = useState('Where')
   const landed = useRef(-1) // where a pick in the list scrolled to: that entry stays the current one, also when its group is too near the end to reach the top
   const goTo = (n: string) => {
-    const el = groupsBox.current, page = el?.closest('.overflow-auto')
+    const el = groupsBox.current, page = el?.closest('[data-dialog-body]')
     el?.children[sections.indexOf(n)]?.scrollIntoView({ block: 'start' })
     landed.current = page?.scrollTop ?? -1; setHere(n)
   }
   useEffect(() => { // the dialog's body is what scrolls
-    const el = groupsBox.current, page = el?.closest('.overflow-auto')
+    const el = groupsBox.current, page = el?.closest('[data-dialog-body]')
     if (!el || !page) return
     const on = () => {
       if (page.scrollTop === landed.current) return
@@ -442,11 +442,11 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
   )
   const port = meta.defaultPorts?.[c.Driver]
   return (
-    // 800px: between the dialog's two widths, enough for the list of groups beside fields that hold a URL or a host with its port
-    <div className="contents min-[760px]:[&>div>[role=dialog]]:w-[min(800px,94vw)]"><Dialog title={isNew || !init.Name ? 'New connection' : `Edit ${init.Name}`} onClose={close}>
+    <Dialog title={isNew || !init.Name ? 'New connection' : `Edit ${init.Name}`} onClose={close} wide="mid">
       <div className="flex items-stretch gap-5">
         <div className="w-[138px] flex-none -ml-2 pr-2 border-r border-rule max-[760px]:hidden"><nav className="sticky top-0 flex flex-col gap-px" aria-label="Sections">{sections.map((n) => <button key={n} type="button" className={`btn-still px-2 text-left ${here === n ? 'bg-tint hover:bg-tint' : 'bg-transparent text-ink-2 hover:text-ink hover:bg-hover'}`} aria-current={here === n || undefined} onClick={() => goTo(n)}>{n}</button>)}</nav></div>
-        <div ref={groupsBox} className="flex-1 min-w-0 flex flex-col gap-6 pt-1 pb-3">
+        {/* the scroll margin: a field reached with Tab comes to rest above the button row, not under it */}
+        <div ref={groupsBox} className="flex-1 min-w-0 flex flex-col gap-6 pt-1 pb-3 [&_:is(input,button)]:scroll-mb-18">
           {group('Where', <>
             <label htmlFor={uid + 'url'}>Connection URL</label>
             <div className="flex gap-1.5">
@@ -460,7 +460,7 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
             {urlErr && <p className="m-0 text-del col-start-2 max-[760px]:col-start-1">{urlErr}</p>}
             {field('Name', 'Name')}
             <label>Driver</label>
-            <Select className="w-full" aria-label="Driver" value={c.Driver} onChange={(v) => set('Driver', v)} options={meta.drivers.map((d) => ({ value: d, label: LABELS[d] ?? d }))} />
+            <Select look="choice" className="w-full" aria-label="Driver" value={c.Driver} onChange={(v) => set('Driver', v)} options={meta.drivers.map((d) => ({ value: d, label: LABELS[d] ?? d }))} />
             {eng.note && <p className="m-0 text-small text-ink-2 text-pretty col-start-2 max-[760px]:col-start-1">{eng.note}</p>}
             {file ? field(eng.database?.[0] ?? 'File path', 'Database', 'text', eng.database?.[1]) : <>
               {eng.noPort ? field(eng.host?.[0] ?? 'Host', 'Host', 'text', eng.host?.[1]) : <>
@@ -484,7 +484,7 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
               <div className="flex gap-2">
                 <input id={uid + 'pwcmd'} className="flex-1 min-w-0" aria-label="Password command" value={c.PasswordCmd ?? ''} placeholder="a command that prints the password" onChange={(e) => set('PasswordCmd', e.target.value)} />
                 {/* the secret stores nobody should have to type a command for; <name> becomes this connection's name */}
-                <Select className="w-[132px]" aria-label="Password command presets" value="" onChange={(v) => { const p = presets.find((x) => x.name === v); if (p) set('PasswordCmd', p.command.split('<name>').join(c.Name || 'name')) }} options={[{ value: '', label: 'Presets…' }, ...presets.map((p) => p.name)]} />
+                <Select look="choice" className="w-[132px]" aria-label="Password command presets" value="" onChange={(v) => { const p = presets.find((x) => x.name === v); if (p) set('PasswordCmd', p.command.split('<name>').join(c.Name || 'name')) }} options={[{ value: '', label: 'Presets…' }, ...presets.map((p) => p.name)]} />
               </div>
               {presets.find((p) => c.PasswordCmd && c.PasswordCmd === p.command.split('<name>').join(c.Name || 'name'))?.note && <div className="mt-1 text-small text-ink-2 wrap-anywhere">{presets.find((p) => c.PasswordCmd === p.command.split('<name>').join(c.Name || 'name'))!.note.split('<name>').join(c.Name || 'name')}</div>}
             </div>
@@ -494,7 +494,7 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
           {group('Network', <>
             {!file && <>
               <label>SSL mode</label>
-              <Select className="w-full" aria-label="SSL mode" value={c.SSLMode ?? ''} onChange={(v) => set('SSLMode', v)} options={[{ value: '', label: 'default' }, ...meta.sslModes]} />
+              <Select look="choice" className="w-full" aria-label="SSL mode" value={c.SSLMode ?? ''} onChange={(v) => set('SSLMode', v)} options={[{ value: '', label: 'default' }, ...meta.sslModes]} />
               {showSSL && <>{field('CA cert', 'SSLCA')}{field('Client cert', 'SSLCert')}{!eng.key && field('Client key', 'SSLKey')}</>}
               {field('SOCKS5 proxy', 'SocksProxy')}
               <label htmlFor={uid + 'ssh'}>SSH tunnel host</label>
@@ -512,11 +512,11 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
           {group('Organise', <>
             {field('Group', 'Group')}
             <label>Tag</label>
-            <Select className="w-full" aria-label="Tag" value={c.Tag ?? ''} onChange={(v) => set('Tag', v)} options={[{ value: '', label: 'none' }, ...(meta.tags ?? []).map((t) => t.name), ...(c.Tag && !meta.tags?.some((t) => t.name === c.Tag) ? [c.Tag] : [])]} />
+            <Select look="choice" className="w-full" aria-label="Tag" value={c.Tag ?? ''} onChange={(v) => set('Tag', v)} options={[{ value: '', label: 'none' }, ...(meta.tags ?? []).map((t) => t.name), ...(c.Tag && !meta.tags?.some((t) => t.name === c.Tag) ? [c.Tag] : [])]} />
             <label htmlFor={uid + 'Color'}>Color</label>
             <div className="flex items-center gap-2">
-              <span className="w-[18px] h-[18px] flex-none rounded-sm border border-rule-2" style={{ background: colorHex(c.Color ?? '') || 'transparent' }} aria-hidden />
-              <Select id={uid + 'Color'} className="flex-1" aria-label="Color" value={customColor ? '__custom' : isPreset ? picked : (c.Color as string)}
+              <span className="w-[18px] h-[18px] flex-none rounded-sm border border-rule-2" style={{ background: themed(colorHex(c.Color ?? '') || undefined) || 'transparent' }} aria-hidden />
+              <Select id={uid + 'Color'} look="choice" className="flex-1" aria-label="Color" value={customColor ? '__custom' : isPreset ? picked : (c.Color as string)}
                 onChange={(v) => { if (v === '__custom') { setCustomColor(true); return } setCustomColor(false); set('Color', v) }}
                 options={[{ value: '', label: 'none' }, ...COLORS.map(([label, value]) => ({ value, label })), ...(isPreset ? [] : [{ value: c.Color as string, label: `Custom ${c.Color}` }]), { value: '__custom', label: 'Custom…' }]} />
               {customColor && <input aria-label="Color code or name" className="w-40" placeholder="#7aa2f7 or teal" autoFocus value={c.Color ?? ''} onChange={(e) => set('Color', e.target.value)} />}
@@ -529,13 +529,17 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
             <label htmlFor="conn-mask">Mask columns</label>
             <input id="conn-mask" value={(c.Mask ?? []).join(', ')} placeholder="email, users.token, *.secret_*" title="Values of these columns are hidden in everything read over this connection: column, table.column or schema.table.column, with * and ?"
               onChange={(e) => set('Mask', e.target.value.split(',').map((m) => m.trimStart()).filter((m, i, a) => m.trim() !== '' || i === a.length - 1))}
-              onBlur={() => set('Mask', (c.Mask ?? []).map((m) => m.trim()).filter(Boolean))} />
+              onBlur={() => { // tidied only when there is something to tidy, and once the focus has landed: a render while it is between two fields makes the dialog take it
+                const was = c.Mask ?? [], tidy = was.map((m) => m.trim()).filter(Boolean)
+                if (tidy.join() !== was.join()) setTimeout(() => set('Mask', tidy))
+              }} />
             <label>Safe mode</label>
-            <Select className="w-full" aria-label="Safe mode" value={c.SafeMode ?? ''} onChange={(v) => set('SafeMode', v)} options={[{ value: '', label: 'default' }, ...meta.safeModes]} />
+            <Select look="choice" className="w-full" aria-label="Safe mode" value={c.SafeMode ?? ''} onChange={(v) => set('SafeMode', v)} options={[{ value: '', label: 'default' }, ...meta.safeModes]} />
           </>)}
         </div>
       </div>
-      <div className={`${ACTIONS} mt-0! -mx-[18px] px-[18px] border-t border-rule max-[760px]:-mx-4 max-[760px]:px-4`}>
+      {/* no margin above: the line beside the section list runs into the row's own */}
+      <div className={`${ACTIONS} mt-0!`}>
         {/* in the row that stays in view: the form is longer than the window, and an error under its last field was never seen */}
         {error && <p className="basis-full m-0 text-del [overflow-wrap:anywhere]" role="alert">{error}</p>}
         {test ? <span className={`flex-1 min-w-0 text-left ${test.startsWith('Connected') || test.startsWith('Testing') ? 'text-ink-2' : 'text-del'}`}>{test}</span> : why && <span className="flex-1 min-w-0 text-left text-ink-2">{why}</span>}
@@ -556,7 +560,7 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
         <button onClick={close}>Cancel</button>
         <button className="btn-primary" disabled={!!why} title={why || undefined} onClick={async () => { const m = await parseUrl(); if (m) onSave(clean(m)) }}>Save</button>
       </div>
-    </Dialog></div>
+    </Dialog>
   )
 }
 
@@ -573,7 +577,7 @@ function ExportConnsDialog({ list, groups, onClose }: { list: Connection[]; grou
   return (
     <Dialog title="Export connections" onClose={onClose}>
       <div className={FORM}>
-        <label>Which</label><Select className="w-full" aria-label="Group" value={group} onChange={setGroup} options={[{ value: '', label: 'All connections' }, ...groups.map((g) => ({ value: g, label: `Group ${g}` }))]} />
+        <label>Which</label><Select look="choice" className="w-full" aria-label="Group" value={group} onChange={setGroup} options={[{ value: '', label: 'All connections' }, ...groups.map((g) => ({ value: g, label: `Group ${g}` }))]} />
         <label>Passphrase</label><input type="password" autoComplete="new-password" aria-label="Passphrase" placeholder="empty = a plain, unencrypted file" value={pass} onChange={(e) => { setPass(e.target.value); if (!e.target.value) setWithPw(false) }} />
         <span className="max-[760px]:hidden" /><label className={CHECK}><input type="checkbox" checked={withPw} disabled={!pass} onChange={(e) => setWithPw(e.target.checked)} />Include passwords (needs a passphrase)</label>
       </div>

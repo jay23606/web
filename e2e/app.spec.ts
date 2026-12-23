@@ -100,6 +100,41 @@ test.describe('connections page', () => {
     await expect(alert).toBeInViewport({ ratio: 1 })
   })
 
+  test('Tab through the form never leaves the focus under the button row', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' }) // measured at once: a dialog that is still growing is not where it will be
+    await page.goto('/')
+    await page.getByTitle('New PostgreSQL connection').click()
+    const dialog = page.getByRole('dialog'), foot = (await dialog.getByRole('button', { name: 'Cancel', exact: true }).boundingBox())!.y - 13 // the row's top padding and its hairline
+    await dialog.getByLabel('Mask columns').fill('email, ') // tidied when it is left, which must not cost the focus
+    await dialog.getByLabel('Name', { exact: true }).focus()
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Tab')
+      const at = await page.evaluate(() => { const e = document.activeElement!; return { field: !!e.closest('[data-group]'), bottom: e.getBoundingClientRect().bottom, name: e.getAttribute('aria-label') ?? e.id } })
+      if (!at.field) break
+      expect(at.bottom, at.name).toBeLessThanOrEqual(foot)
+    }
+    await expect(dialog.getByRole('button', { name: 'Test', exact: true })).toBeFocused() // it went through all of them
+    await expect(dialog.getByLabel('Mask columns')).toHaveValue('email')
+  })
+
+  test('on a phone the form and Settings fill the window, with no sideways scroll and their buttons at the bottom', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' }) // measured at once: a dialog that is still growing is not where it will be
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/')
+    const open = { form: page.getByTitle('New PostgreSQL connection'), settings: page.getByRole('button', { name: 'Settings', exact: true }) }
+    for (const [name, opener] of Object.entries(open)) {
+      await opener.click()
+      const dialog = page.getByRole('dialog')
+      if (name === 'settings') await dialog.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'keymap' }).click()
+      const last = (await dialog.getByRole('button', { name: name === 'form' ? 'Cancel' : 'Close', exact: true }).last().boundingBox())!
+      expect(844 - last.y - last.height, name).toBeLessThanOrEqual(16)
+      expect(844 - last.y - last.height, name).toBeGreaterThanOrEqual(12)
+      expect(await dialog.evaluate((d) => [d, ...d.querySelectorAll('[data-dialog-body], [data-dialog-body] *')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth).length), name).toBe(0)
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+    }
+  })
+
   test('a pasted URL becomes a connection form with its path filled in', async ({ page }) => {
     await page.goto('/')
     await page.getByPlaceholder('Paste a connection URL').fill('sqlite:///no/such/folder/x.db')
