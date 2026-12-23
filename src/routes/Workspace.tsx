@@ -320,6 +320,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     tabs: tabs.map((t) => ({ ...t, id: undefined, carry: carry[t.id], ...(t.kind === 'query' ? { text: texts.current[t.id] ?? t.text, autorun: false } : t.kind === 'builder' ? { query: built.current[t.id] ?? t.query } : {}) })),
     active: [Math.max(0, tabs.findIndex((t) => t.id === actives[0])), Math.max(0, tabs.findIndex((t) => t.id === actives[1]))], split,
     database: showing(sid)?.database ?? i.database, // not the session's: another browser tab may have switched it since
+    place: i.place,
   })
   named(sid, i.name); remember(i.name, sid); noteWorkspace(i.name, i.database); markReopened()
   // the connection's colour is the accent; without one the tag's colour is, and a production / staging tag also gets a thin bar across the top
@@ -905,12 +906,14 @@ const START_H1 = "m-0 text-[36px] leading-none tracking-[-.03em] font-medium fon
 // included, so it can connect again with them; they are dropped on the way back to the list.
 function Ended({ sid, message }: { sid: string; message: string }) {
   const nav = useNavigate()
-  const [{ name, tabs }] = useState(() => ({ name: Object.entries(openSessions()).find(([, s]) => s === sid)?.[0], tabs: loadTabs(sid) }))
+  const [{ name, tabs: kept }] = useState(() => ({ name: Object.entries(openSessions()).find(([, s]) => s === sid)?.[0], tabs: loadTabs(sid) }))
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const again = async () => {
     setBusy(true); setError('')
     try {
-      let at = await openSession(name!)
+      let at = await openSession(name!), tabs = kept
+      // the connection was edited, or manydb runs with another configuration: the SQL in the tabs was written for the other server
+      if (tabs?.tabs.length && tabs.place && at.place && tabs.place !== at.place && !(await confirm(`${name} goes to another server now`, 'The open tabs and their SQL are of the one before.', 'Open them here', 'Start without them'))) tabs = null
       // not there any more: the tables of the other database stay closed, and the workspace says so (tabsFor)
       if (tabs?.database && at.database !== tabs.database) at = await api<SessionInfo>('POST', `/sessions/${at.id}/database`, { Name: tabs.database }).catch(() => at)
       if (tabs) saveTabs(at.id, tabs)
@@ -920,7 +923,7 @@ function Ended({ sid, message }: { sid: string; message: string }) {
   return (
     <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto px-7 pt-10 pb-20 max-[760px]:px-4 max-[760px]:pt-7 max-[760px]:pb-12">
       <header className="flex items-baseline gap-4"><h1 className={START_H1}>This session has ended</h1></header>
-      <p className="mt-2.5 max-w-[56ch] text-[15px] text-ink-2">{/no such session/i.test(message) ? 'It was closed, or the server restarted.' : `${message.replace(/^./, (c) => c.toUpperCase()).replace(/\.$/, '')}.`} {name ? (tabs?.tabs.length ? 'Connecting again brings back the open tabs and their SQL.' : '') : 'Connect again from the connections list.'}</p>
+      <p className="mt-2.5 max-w-[56ch] text-[15px] text-ink-2">{/no such session/i.test(message) ? 'It was closed, or the server restarted.' : `${message.replace(/^./, (c) => c.toUpperCase()).replace(/\.$/, '')}.`} {name ? (kept?.tabs.length ? 'Connecting again brings back the open tabs and their SQL.' : '') : 'Connect again from the connections list.'}</p>
       {error && <p role="alert" className="max-w-[56ch] text-del">{error}</p>}
       <p className="my-[1em] flex flex-wrap gap-2">
         {name && <button className="btn-primary" disabled={busy} onClick={again}>{busy ? 'Connecting…' : `Connect to ${name} again`}</button>}

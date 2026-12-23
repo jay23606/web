@@ -30,3 +30,10 @@ test('a text with thousands of lines is told apart', () => {
   assert.equal(manyLines('x'.repeat(1 << 20)), false)
   assert.equal(manyLines(null), false)
 })
+test('the reason of a failed save comes before the statement', () => {
+  const sent = [{ display: "UPDATE t SET a = '): x' WHERE id = 1" }, { display: 'DELETE FROM t WHERE id = 2' }]
+  const lines = (n, why, body) => saveFailed({ status: 400, body, message: `statement ${n} (${sent[n - 1].display}): ${why}` }, sent).split('\n')
+  assert.equal(lines(1, "Column 'a' cannot be null", { partial: false })[1], "Column 'a' cannot be null")
+  assert.deepEqual(lines(2, 'locked', { partial: true }).slice(1), ['locked', '', 'Statement 2: DELETE FROM t WHERE id = 2'])
+  assert.equal(saveFailed({ status: 400, body: {}, message: 'no such plan' }, sent), 'no such plan')
+})
