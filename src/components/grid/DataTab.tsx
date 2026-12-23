@@ -232,6 +232,14 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   useEffect(() => { if (res?.unordered && offset > 0 && !unorderedTold.current) { unorderedTold.current = true; notify(res.unordered) } }, [res, offset]) // eslint-disable-line react-hooks/exhaustive-deps
   const pageSortTold = useRef('') // once for each column
   useEffect(() => { if (res?.pageSort && res.pageSort !== pageSortTold.current) { pageSortTold.current = res.pageSort; notify(res.pageSort) } }, [res]) // eslint-disable-line react-hooks/exhaustive-deps
+  // what the driver has to say about the filter (documents it could not look into, ALLOW FILTERING), once and not on every page
+  const noteTold = useRef('')
+  useEffect(() => {
+    if (!res || !res.columns.some((c) => c.pk)) return // openCell tells why a table without a key is read only
+    const note = res.message ?? ''
+    if (note !== noteTold.current && note) notify(note)
+    noteTold.current = note
+  }, [res]) // eslint-disable-line react-hooks/exhaustive-deps
   // a reload that changed the data under the pending changes: keep what still points at a row with the same key, drop the rest
   const seen = useRef<ResultData | undefined>(undefined)
   useEffect(() => {
