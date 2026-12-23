@@ -32,6 +32,12 @@ test('dupVals skips a key the server fills, copies any other and keeps NULL', ()
   assert.deepEqual(dupVals(auto, cells[0], { name: 'z' }, show), { name: 'z' })
   assert.deepEqual(dupVals(cols, cells[0], undefined, show), { id: '1', name: 'a' })
 })
+test('dupVals leaves out a field the document does not hold; a real null is copied', () => {
+  const doc = [{ name: 'id' }, { name: 'a' }, { name: 'b' }, { name: 'c' }], row = ['1', null, null, null], json = '{"id":1,"a":null}'
+  assert.deepEqual(dupVals(doc, row, undefined, show, json), { id: '1', a: { $: 'null' } })
+  assert.deepEqual(dupVals(doc, row, { b: { $: 'null' }, c: 'x' }, show, json), { id: '1', a: { $: 'null' }, b: { $: 'null' }, c: 'x' })
+  assert.deepEqual(Object.keys(dupVals(doc, row, undefined, show, undefined)), ['id', 'a', 'b', 'c'])
+})
 test('setEdit does not mutate', () => {
   const p = emptyPend(); setEdit(p, 'r0', 'name', 'x'); assert.equal(pendCount(p), 0)
 })

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, qs, watchJob, type DbObject, type FilterSet, type Job, type ObjRef, type SessionInfo } from '../../utils/api'
+import { useCutList } from '../../hooks/useCutList'
 import { Dialog } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { ACTIONS, ROW, msg } from '../shell/ui'
@@ -18,6 +19,7 @@ export function SearchDialog({ sid, info, onClose, onOpen }: { sid: string; info
   const [id, setId] = useState('')
   const [err, setErr] = useState('')
   const objs = useQuery({ queryKey: ['objects', sid, info.database, info.schema], queryFn: () => api<DbObject[]>('GET', `${base}/objects` + qs({ schema: info.schema })), gcTime: 0 })
+  const more = useCutList(sid, info, ['objects', sid, info.database, info.schema], objs.data, '')
   const tables = (objs.data ?? []).filter((o) => o.Kind === 'table').map((o) => o.Name)
   const abort = useRef<AbortController | null>(null)
   useEffect(() => () => abort.current?.abort(), [])
@@ -44,6 +46,7 @@ export function SearchDialog({ sid, info, onClose, onOpen }: { sid: string; info
         <label className="flex items-center gap-1.5"><input type="radio" name="search-scope" checked={!some} onChange={() => setSome(false)} />All tables</label>
         <label className="flex items-center gap-1.5"><input type="radio" name="search-scope" checked={some} onChange={() => setSome(true)} />Selected tables</label>
       </div>
+      {more.cut && <div className="mt-1.5 text-[12.5px] text-edit">Only the {tables.length.toLocaleString()} listed keys{more.total === undefined ? '' : ` of ${more.total.toLocaleString()}`} are searched.</div>}
       {some && <div className="border border-rule max-h-[140px] overflow-auto p-1.5 text-[12.5px]">
         {tables.map((t) => <label key={t} className="flex items-center gap-1.5"><input type="checkbox" checked={picked.includes(t)} onChange={(e) => setPicked(e.target.checked ? [...picked, t] : picked.filter((x) => x !== t))} />{t}</label>)}
       </div>}
