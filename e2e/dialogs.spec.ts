@@ -89,6 +89,20 @@ test('at phone width no dialog is cut off: every field and button is on the scre
   }
 })
 
+test('long account names wrap: every button of a user stays inside the dialog', async ({ page }) => {
+  await played(page)
+  const user = (Name: string, Host: string) => ({ Name, Host, Attrs: ['SELECT', 'REPLICATION SLAVE', 'CREATE TEMPORARY TABLES'], Grants: [{ Object: 'warehouse_production.customer_order_line_items', Privs: ['SELECT', 'INSERT', 'UPDATE'] }] })
+  await page.route(/\/users$/, (r) => r.fulfill({ json: { supported: true, users: [user('mysql.infoschema', 'localhost'), user('reporting_readonly_analytics_eu_w', 'worker-17.internal.analytics.example.com'), user('n'.repeat(63), '%')] } }))
+  await connect(page)
+  await key(page, 'u')
+  const dialog = page.getByRole('dialog', { name: 'Users', exact: true })
+  await expect(dialog.getByRole('button', { name: /^Drop: / })).toHaveCount(3)
+  for (const width of [1440, 1280, 1024, 800]) {
+    await page.setViewportSize({ width, height: 700 })
+    await expect.poll(() => dialog.locator('table').evaluate((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth), String(width)).toBe(0)
+  }
+})
+
 test('a diagram that is restored behind another tab is fitted when it is shown', async ({ page }) => {
   await connect(page)
   await anything(page, 'Diagram')

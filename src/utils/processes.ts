@@ -1,10 +1,10 @@
 // Pure helpers of the process list, tested without a browser.
 
-// ends: the session runs nothing and holds a transaction; the text says what a kill does then
-export type ProcRow = { id: string; user: string; db: string; state: string; elapsedMs: number; query: string; ends?: string }
+// ends: the session runs nothing and may hold a transaction; the text says what a kill does then. note: the same for a kill that ends no session
+export type ProcRow = { id: string; user: string; db: string; state: string; elapsedMs: number; query: string; ends?: string; note?: string }
 
 // killNotes are the lines the question about these processes needs besides its title, as in the terminal
-export const killNotes = (l: ProcRow[]): string[] => l.filter((p) => p.ends).map((p) => `${p.id}  ${p.ends}`)
+export const killNotes = (l: ProcRow[]): string[] => l.filter((p) => p.ends || p.note).map((p) => `${p.id}  ${p.ends || p.note}`)
 
 export function sortProcs(l: ProcRow[], by: string, desc: boolean): ProcRow[] {
   const dir = desc ? -1 : 1

@@ -584,15 +584,28 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     notify(`Exported ${list.length} result tab${list.length === 1 ? '' : 's'}${cut ? `. Only the loaded rows: ${cut} of ${list.length} queries return more` : ''}`)
   }
   // Save query asks for a name each time; :w writes to the name this tab already has (asking the first time); [editor] auto_save_queries keeps writing it on every change
-  const writeAs = async (name: string): Promise<boolean> => {
+  const writing = useRef<Promise<unknown>>(Promise.resolve()) // one write at a time: each says what the one before it left in the file
+  const writeAs = (name: string, auto = false): Promise<boolean> => { const w = writing.current.then(() => writeNow(name, auto)); writing.current = w; return w }
+  const writeNow = async (name: string, auto: boolean): Promise<boolean> => {
     const own = writable() && savedName() === name ? savedAs.current! : undefined
+    if (auto && !own) return false // it stopped writing there while this one waited
+    const stop = () => { savedAs.current = undefined; onSaved?.() }
     try {
-      if (own) await api('PUT', '/queries/' + encPath(own.Path), { SQL: text }) // the update keeps the file's keywords
-      else { const q: SavedRef = await postQuery('/queries', { Name: name, SQL: text }); savedAs.current = { Path: q.Path, Name: q.Name, Folder: q.Folder }; onSaved?.(savedAs.current) }
+      if (own) { // the update keeps the file's keywords
+        const put = (was?: string) => api('PUT', '/queries/' + encPath(own.Path), { SQL: text, Was: was })
+        try { await put(lastSaved.current) } catch (e) {
+          if (!(e instanceof ApiError && e.body?.changed)) throw e
+          if (!(await confirm(`The saved query ${name} has another text now. Overwrite it?`, 'It is not the text this tab opened or saved last: something else changed it. Overwriting it replaces that text with the text of this tab.', 'Overwrite'))) {
+            if (autoSave) { stop(); notify(`This tab no longer writes to ${name}: use Save query to keep its text`) } // or the next change would ask again
+            return false
+          }
+          await put()
+        }
+      } else { const q: SavedRef = await postQuery('/queries', { Name: name, SQL: text }); savedAs.current = { Path: q.Path, Name: q.Name, Folder: q.Folder }; onSaved?.(savedAs.current) }
       lastSaved.current = text; return true
     } catch (e) {
       if (own && e instanceof ApiError) { // the file was renamed, moved or deleted: say it once instead of after every change
-        savedAs.current = undefined; onSaved?.()
+        stop()
         notify(`Could not save to ${name}: ${e.message}. This tab no longer writes to it: use Save query to keep the text`)
       } else notify(String(e))
       return false
@@ -610,7 +623,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const autoSave = !!cfg(meta, 'editor', 'autoSaveQueries', false)
   useEffect(() => {
     if (!autoSave || !writable() || text === lastSaved.current) return
-    const t = setTimeout(() => { writeAs(savedName()) }, 1000)
+    const t = setTimeout(() => { writeAs(savedName(), true) }, 1000)
     return () => clearTimeout(t)
   }, [text, autoSave]) // eslint-disable-line react-hooks/exhaustive-deps
 
