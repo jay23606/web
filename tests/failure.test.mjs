@@ -20,6 +20,9 @@ test('a failed save says what became of the changes', () => {
   assert.match(failed('timeout', { partial: false, unknown: true }), /^It is not known whether the changes were saved/)
   assert.match(failed('timeout', { partial: true, unknown: true }), /^It is not known/)
   assert.match(failed('ERROR: x', { partial: true }), /^A part of the changes may have been saved\./)
+  assert.equal(failed('E11000', { partial: true, saved: [0], changes: 2 }), '1 of 2 changes saved. The other one is still to be sent.\nE11000')
+  assert.match(failed('E11000', { partial: true, saved: [0, 2], changes: 4 }), /^2 of 4 changes saved\. The others are still to be sent/)
+  assert.match(failed('timeout', { partial: true, unknown: true, saved: [0], changes: 2 }), /^It is not known/)
   assert.equal(failed('wrong password', {}, 409), 'wrong password')
   assert.match(failed('Bad Gateway', {}, 502), /^It is not known/) // a proxy, not manydb
   assert.match(saveFailed(new TypeError('Failed to fetch')), /^It is not known[^]*Failed to fetch$/)

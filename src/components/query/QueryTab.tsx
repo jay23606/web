@@ -30,11 +30,11 @@ import { cellsAs, columnText, columnIds, rectOf, rectSize } from '../../utils/se
 import { cannot } from '../shell/Logo'
 import { listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
-import { downHint, READ_AGAIN, readAgain, saveFailed } from '../../utils/failure'
+import { downHint, READ_AGAIN, readAgain, savedOf, saveFailed } from '../../utils/failure'
 import { foldedIndexes, loadHashes, saveHashes, stmtHash } from '../../utils/folds'
 import { ItemMenu } from '../grid/ItemMenu'
 import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfind'
-import { discardQuestion, dupVals, editedMap, emptyPend, leftOver, lostSources, onNewRows, pendCount, pendOf, planBody, rowNo, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
+import { deleteOrder, discardQuestion, dupVals, editedMap, emptyPend, leftOver, lostSources, onNewRows, pendCount, pendOf, planBody, rowNo, savedPart, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
 import { CellEditor, type CellTarget } from '../grid/CellEditor'
 import { ExplainDialog } from './ExplainDialog'
 import { atLimit } from '../../utils/cutlist'
@@ -584,15 +584,28 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     notify(`Exported ${list.length} result tab${list.length === 1 ? '' : 's'}${cut ? `. Only the loaded rows: ${cut} of ${list.length} queries return more` : ''}`)
   }
   // Save query asks for a name each time; :w writes to the name this tab already has (asking the first time); [editor] auto_save_queries keeps writing it on every change
-  const writeAs = async (name: string): Promise<boolean> => {
+  const writing = useRef<Promise<unknown>>(Promise.resolve()) // one write at a time: each says what the one before it left in the file
+  const writeAs = (name: string, auto = false): Promise<boolean> => { const w = writing.current.then(() => writeNow(name, auto)); writing.current = w; return w }
+  const writeNow = async (name: string, auto: boolean): Promise<boolean> => {
     const own = writable() && savedName() === name ? savedAs.current! : undefined
+    if (auto && !own) return false // it stopped writing there while this one waited
+    const stop = () => { savedAs.current = undefined; onSaved?.() }
     try {
-      if (own) await api('PUT', '/queries/' + encPath(own.Path), { SQL: text }) // the update keeps the file's keywords
-      else { const q: SavedRef = await postQuery('/queries', { Name: name, SQL: text }); savedAs.current = { Path: q.Path, Name: q.Name, Folder: q.Folder }; onSaved?.(savedAs.current) }
+      if (own) { // the update keeps the file's keywords
+        const put = (was?: string) => api('PUT', '/queries/' + encPath(own.Path), { SQL: text, Was: was })
+        try { await put(lastSaved.current) } catch (e) {
+          if (!(e instanceof ApiError && e.body?.changed)) throw e
+          if (!(await confirm(`The saved query ${name} has another text now. Overwrite it?`, 'It is not the text this tab opened or saved last: something else changed it. Overwriting it replaces that text with the text of this tab.', 'Overwrite'))) {
+            if (autoSave) { stop(); notify(`This tab no longer writes to ${name}: use Save query to keep its text`) } // or the next change would ask again
+            return false
+          }
+          await put()
+        }
+      } else { const q: SavedRef = await postQuery('/queries', { Name: name, SQL: text }); savedAs.current = { Path: q.Path, Name: q.Name, Folder: q.Folder }; onSaved?.(savedAs.current) }
       lastSaved.current = text; return true
     } catch (e) {
       if (own && e instanceof ApiError) { // the file was renamed, moved or deleted: say it once instead of after every change
-        savedAs.current = undefined; onSaved?.()
+        stop()
         notify(`Could not save to ${name}: ${e.message}. This tab no longer writes to it: use Save query to keep the text`)
       } else notify(String(e))
       return false
@@ -610,7 +623,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const autoSave = !!cfg(meta, 'editor', 'autoSaveQueries', false)
   useEffect(() => {
     if (!autoSave || !writable() || text === lastSaved.current) return
-    const t = setTimeout(() => { writeAs(savedName()) }, 1000)
+    const t = setTimeout(() => { writeAs(savedName(), true) }, 1000)
     return () => clearTimeout(t)
   }, [text, autoSave]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -765,6 +778,16 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     notify(late ? 'Changes sent. A new row was changed while it was being sent: that change is not in it' : pendCount(p) ? 'Changes sent, except what you changed since' : 'Changes sent')
     refresh(was, item, sent.current.inserts.length)
   }
+  // a commit that broke off half way: what it saved is not pending any more, the rest moves to the rows of the reloaded result
+  const failed = (e: unknown) => {
+    txLost(e)
+    if (!savedOf(e).length) return
+    const was = active, item = cur!, part = savedPart(sent.current, savedOf(e), deleteOrder(sent.current))
+    const { p } = leftOver(part, pendsNow.current[rid] ?? emptyPend())
+    dropPend(rid); setSel(null)
+    setPends((m) => ({ ...m, [rid]: p }))
+    refresh(was, item, part.inserts.length)
+  }
   const preview = async () => { if (!canEdit || !pendCount(P)) return notify('No pending changes'); const p = await makePlan(); if (p) setPlan(p) }
   const commit = async () => {
     if (!canEdit || !pendCount(P)) return notify('No pending changes')
@@ -773,7 +796,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     try {
       const p = await makePlan(); if (!p) return
       if (p.gate.confirm || p.gate.password) return setPlan(p)
-      try { await api('POST', `/sessions/${sid}/apply`, { planId: p.planId, confirmed: true }); applied() } catch (e) { txLost(e); notify(saveFailed(e, p.statements)) }
+      try { await api('POST', `/sessions/${sid}/apply`, { planId: p.planId, confirmed: true }); applied() } catch (e) { failed(e); notify(saveFailed(e, p.statements)) }
     } finally { busy.current = false }
   }
   // find / replace over the result's rows; replace edits through the pending changes, so it is offered only when the result is editable
@@ -936,7 +959,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       {explain && <ExplainDialog sid={sid} body={explain} onSql={onSql} notify={notify} onClose={() => setExplain(null)} />}
       {dlg === 'export' && cur && <ExportDialog sid={sid} notify={notify} onClose={() => setDlg('')} source={{ mode: 'query', text: cur.stmt, columns: [], limit, resultId: cur.resultId, loaded: cur.cells.length, cut: cur.truncated }} />}
       {dlg === 'setvalue' && cur?.table && live.length > 0 && <SetValueDialog sid={sid} schema={cur.table.schema} col={cur.columns[Math.min(colRef.current, ids.length - 1)].name} dialect={info.caps.Dialect} onClose={() => setDlg('')} onPick={(v) => { const c = cur.columns[Math.min(colRef.current, ids.length - 1)].name; setDlg(''); change((p) => live.reduce((q, r) => setEdit(q, r.key, c, v), p)) }} />}
-      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={applied} onFailed={txLost} />}
+      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={applied} onFailed={failed} />}
       {dlg === 'copyas' && <CopyAsDialog onClose={() => setDlg('')} onPick={(f) => { setDlg(''); copyRows(f) }} />}
       {dlg === 'cellsas' && <CopyAsDialog onClose={() => setDlg('')} onPick={(f) => { setDlg(''); copyCellsAs(f) }} />}
       {dlg === 'sort' && cur && <SortDialog columns={ids} sort={rsort} onClose={() => setDlg('')} onApply={(v) => { setDlg(''); setRsort(v) }} />}
