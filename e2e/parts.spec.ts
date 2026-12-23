@@ -75,16 +75,37 @@ test('the tabs that load later open and work', async ({ page }) => {
   const item = page.getByRole('menuitem', { name: 'New board…' })
   if (await item.isVisible()) await item.click()
   const board = page.getByRole('dialog')
-  await board.getByLabel('Board name').fill('Parts')
+  await board.getByLabel('Board name').fill('Parts ' + Date.now().toString(36)) // a name of its own: the server keeps the board of an earlier attempt
   await board.getByLabel('Panel title').fill('How many')
   await board.getByLabel('Query', { exact: true }).fill('SELECT count(*) AS n FROM orders')
   await board.getByRole('button', { name: /^(Create|Save|Add)/ }).click()
   await expect(page.getByRole('button', { name: 'Run How many alone' })).toBeVisible()
 
-  await anything(page, 'Assistant')
+  await anything(page, 'AI assistant') // by its whole name: "assistant" alone finds "assistant: new chat" first
   await page.getByLabel('Message', { exact: true }).fill('how many orders')
   await expect(page.getByLabel('Message', { exact: true })).toHaveValue('how many orders')
   for (const part of ['DiagramTab', 'BuilderTab', 'MetricsTab', 'AssistantTab']) expect(asked).toContain(part)
+})
+
+test('an assistant action that opens the tab is done by the tab, however late its code arrives', async ({ page }) => {
+  await connect(page)
+  let go = () => {}
+  const held = new Promise<void>((ok) => { go = ok })
+  await page.route(file('AssistantTab'), async (r) => { await held; await r.continue() })
+  await anything(page, 'assistant: chat history')
+  await page.waitForTimeout(300) // a timer of 50 ms used to send the action, to a tab that was not there yet
+  go()
+  await expect(page.getByRole('dialog', { name: 'Chat history' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Chat history' })).toHaveCount(0)
+})
+
+test('a new chat opened from Open anything keeps what is typed into it at once', async ({ page }) => {
+  await connect(page)
+  await anything(page, 'assistant: new chat')
+  await page.getByLabel('Message', { exact: true }).fill('how many orders')
+  await page.waitForTimeout(200) // the same timer cleared the field when it came after the first words
+  await expect(page.getByLabel('Message', { exact: true })).toHaveValue('how many orders')
 })
 
 test('the dialogs that load later open, take the focus and close with Escape', async ({ page }) => {

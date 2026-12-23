@@ -20,7 +20,8 @@ function parts(content: string): { code: boolean; text: string }[] {
   }).filter((p) => p.code || p.text)
 }
 
-export function AssistantTab({ sid, onRun, notify }: { sid: string; onRun: (sql: string) => void; notify: (m: string) => void }) {
+// first: the assistant action that opened this tab (assistant_history), done once it is on screen
+export function AssistantTab({ sid, onRun, notify, first }: { sid: string; onRun: (sql: string) => void; notify: (m: string) => void; first?: string }) {
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -38,7 +39,7 @@ export function AssistantTab({ sid, onRun, notify }: { sid: string; onRun: (sql:
   const stick = useRef(true) // the view follows the answer until the user scrolls up
   const root = useRef<HTMLDivElement>(null)
   const [chatId, setChatId] = useState('') // '' until the first exchange is saved
-  const [hist, setHist] = useState(false) // the history drawer
+  const [hist, setHist] = useState(first === 'assistant_history') // the history drawer; a new chat and a cleared one are what a new tab is
   const chatBase = `/sessions/${sid}/chats`
   // the whole chat is saved after every exchange; the server keeps it under the connection, shared with the terminal
   const save = async (list: Msg[], id = chatId) => {
