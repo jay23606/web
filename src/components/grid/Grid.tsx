@@ -6,6 +6,8 @@ import { clip, type ResultCol, type Sort, type Val } from '../../utils/api'
 import type { CellTarget } from './CellEditor'
 import { cellWkt } from '../../utils/wkb'
 import { rowOrder } from '../../utils/results'
+import { columnsIn } from '../../utils/columns'
+import { useColumnView } from './useColumnView'
 
 export type GridRow = { key: string; cells: (string | null)[]; state: 'clean' | 'new' | 'deleted' }
 
@@ -137,6 +139,12 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
   const lefts = colW.reduce<number[]>((a, _w, i) => (a.push(i ? a[i - 1] + colW[i - 1] : 0), a), [])
   const lnW = Math.max(48, Math.ceil(String(rows.length).length * charWidth()) + 18) // six digits and more need a wider number column
   const width = lnW + colW.reduce((a, b) => a + b, 0)
+  // only the columns near the view are drawn. The cursor's stay in the page (the menus open at them), and so does a header whose edge has the keyboard focus
+  const view = useColumnView(scroller)
+  const [held, setHeld] = useState(-1)
+  const drawn = columnsIn(lefts, colW, view, [col, colRef?.current ?? col, held])
+  // the space of the columns left out before the n-th drawn one
+  const gap = (n: number) => { const p = drawn[n - 1]; return lefts[drawn[n]] - (n ? lefts[p] + colW[p] : 0) || undefined }
   const startResize = (e: React.MouseEvent, name: string, from: number) => {
     e.preventDefault(); e.stopPropagation()
     const x0 = e.clientX
@@ -218,14 +226,16 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
     e.preventDefault()
   }
 
+  const heads = table.getHeaderGroups()[0]?.headers ?? []
   return (
     <div className="flex-1 min-h-0 overflow-auto relative text-[12px] bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-rowcount={rows.length} aria-colcount={columns.length}>
-      <div className="sticky top-0 z-[3] flex bg-panel border-b border-rule-2" style={{ width }}>
+      <div className="sticky top-0 z-[3] flex bg-panel border-b border-rule-2" style={{ width }} onFocus={(e) => setHeld(Number((e.target as HTMLElement).closest<HTMLElement>('[data-h]')?.dataset.h ?? -1))}>
         <div className={`${CELL} ${LN} border-b-0 font-sans font-medium text-ink-3 bg-panel cursor-pointer select-none hover:text-ink hover:bg-raised`} style={{ width: lnW }} aria-hidden>#</div>
-        {table.getHeaderGroups()[0]?.headers.map((h) => {
+        {drawn.map((c, n) => {
+          const h = heads[c]
           const i = sortOf(h.column.id)
           return (
-            <div key={h.id} data-h={h.index} role="columnheader" aria-sort={i < 0 ? undefined : sort![i].Desc ? 'descending' : 'ascending'} aria-haspopup={onHeaderMenu ? 'menu' : undefined} className={`${CELL} relative flex border-b-0 font-sans font-medium text-[12px] text-ink-2 cursor-pointer select-none hover:text-ink hover:bg-raised ${numeric[h.index] ? 'justify-end' : ''} ${i >= 0 ? 'text-ink' : ''}`} style={{ width: colW[h.index] }} title={`${colTips?.[h.column.id] ?? `${h.column.id} (${columns[h.index]?.type})`}${onSort ? '\nClick to sort, shift-click to add a column' : ''}`}
+            <div key={h.id} data-h={h.index} role="columnheader" aria-colindex={c + 1} aria-sort={i < 0 ? undefined : sort![i].Desc ? 'descending' : 'ascending'} aria-haspopup={onHeaderMenu ? 'menu' : undefined} className={`${CELL} relative flex border-b-0 font-sans font-medium text-[12px] text-ink-2 cursor-pointer select-none hover:text-ink hover:bg-raised ${numeric[h.index] ? 'justify-end' : ''} ${i >= 0 ? 'text-ink' : ''}`} style={{ width: colW[h.index], marginLeft: gap(n) }} title={`${colTips?.[h.column.id] ?? `${h.column.id} (${columns[h.index]?.type})`}${onSort ? '\nClick to sort, shift-click to add a column' : ''}`}
               onClick={(e) => onSort?.(h.column.id, e.shiftKey)} onContextMenu={(e) => { if (onHeaderMenu) { e.preventDefault(); onHeaderMenu(h.column.id, e.clientX, e.clientY) } }}>
               {columns[h.index]?.pk ? <span className="flex-none text-accent-ink mr-1" title="primary key" aria-label="primary key">◆</span> : null}<span className="truncate">{flexRender(h.column.columnDef.header, h.getContext())}</span>
               {i >= 0 && <span className="flex-none text-accent-ink ml-1 text-[10px]" aria-label={sort![i].Desc ? 'descending' : 'ascending'}>{sort![i].Desc ? '▼' : '▲'}{sort!.length > 1 ? i + 1 : ''}</span>}
@@ -247,15 +257,16 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
               style={{ top: v.start, height: ROW_H, width }} role="row" aria-selected={sel}>
               <div className={`${CELL} ${LN} ${del ? 'line-through decoration-1' : ''} ${sel ? SEL_BG : 'bg-panel'} ${
                 isNew ? 'text-new font-bold shadow-[inset_3px_0_0_var(--new)]' : `${sel ? 'text-accent-ink' : del ? 'text-del' : 'text-ink-3 group-hover:text-ink-2'} ${sel ? 'font-semibold shadow-[inset_3px_0_0_var(--accent)]' : ''}`}`} style={{ width: lnW }} role="rowheader" aria-label={row.state === 'new' ? 'New row, select' : `Row ${v.index + 1}, select`} onClick={() => onSelect?.(row.key)}>{row.state === 'new' ? '+' : v.index + 1}</div>
-              {columns.map((c, i) => {
+              {drawn.map((i, n) => {
+                const c = columns[i]
                 const ed = edited?.[row.key]?.[c.name]
                 const val = show(ed, row.cells[i])
                 const kind = specialOf(ed, val, isNew)
                 const wkt = spatial && val ? cellWkt(val) : null
                 return (
-                  <div key={idOf(c)} data-c={i} role="gridcell" aria-selected={sel && col === i} className={`${CELL} ${numeric[i] ? 'text-right' : ''} ${del ? `text-del line-through decoration-1 ${DEL_BG}` : kind ? `italic ${ed !== undefined ? 'text-ink' : sel || inRange(v.index, i) ? 'text-ink-2' : 'text-ink-3'}` : ''} ${
+                  <div key={idOf(c)} data-c={i} role="gridcell" aria-colindex={i + 1} aria-selected={sel && col === i} className={`${CELL} ${numeric[i] ? 'text-right' : ''} ${del ? `text-del line-through decoration-1 ${DEL_BG}` : kind ? `italic ${ed !== undefined ? 'text-ink' : sel || inRange(v.index, i) ? 'text-ink-2' : 'text-ink-3'}` : ''} ${
                       ed !== undefined ? MOD_BG : sel || inRange(v.index, i) ? SEL_BG : isNew ? NEW_BG : band || 'group-hover:bg-panel'} ${
-                      sel && col === i ? CUR : ed !== undefined ? 'shadow-[inset_0_-2px_0_var(--edit)]' : ''}`} style={{ width: colW[i] }}
+                      sel && col === i ? CUR : ed !== undefined ? 'shadow-[inset_0_-2px_0_var(--edit)]' : ''}`} style={{ width: colW[i], marginLeft: gap(n) }}
                     title={clip(ed !== undefined ? `was: ${row.cells[i] ?? 'NULL'}` : (wkt ?? val ?? 'NULL'), 2000)}
                     onClick={(e) => {
                       if (e.ctrlKey || e.metaKey) { onSelect?.(row.key); setCol(i); return open(row, i, true) } // ctrl+click: quick look (read only)
