@@ -61,7 +61,7 @@ test('table def: rename column keeps OrigName; validation', () => {
   assert.equal(n.Columns[0].OrigName, 'id')
   assert.deepEqual(n.PrimaryKey, ['pk'])
   assert.equal(oldDef('', base).Columns[0].OrigName, 'id')
-  d.cols.push({ orig: '', name: 'PK', type: 'int', nullable: true, def: '', pk: false, extra: '' })
+  d.cols.push({ orig: '', name: 'pk', type: 'int', nullable: true, def: '', pk: false, extra: '' })
   assert.throws(() => newDef('', d), /Duplicate/)
 })
 

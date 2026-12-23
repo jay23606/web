@@ -197,6 +197,8 @@ export type Caps = {
   Functions: boolean; Sequences: boolean; Transactions: boolean; Document: boolean; Editor: string; Dialect: string
   DatabaseNoun: string; Types: string[] | null; ReorderColumns?: boolean; ProcessList?: boolean; Users?: boolean
   NoEdit?: boolean; NoDesign?: boolean; NoBulkUpdate?: boolean; NoDrop?: boolean; NoDatabases?: boolean; Explain?: string
+  Cascade?: boolean; CloneNote?: string
+  ObjectLimit?: number // the object list stops at this many (0 = it holds all); see utils/cutlist
   QueryBuilder?: boolean // an engine whose SELECT the query builder writes
 }
 
@@ -209,8 +211,11 @@ export type SessionInfo = {
   host?: string; port?: number; user?: string; sslMode?: string; ssh?: boolean
   place?: string // a mark of the server, account or file the connection leads to; equal marks = the same place
 }
-export type ObjRef = { Schema: string; Name: string; Kind: string }
+export type ObjRef = { Schema: string; Name: string; Kind: string; Args?: string /* PostgreSQL functions: "(a integer)", which tells overloads apart */ }
 export type DbObject = ObjRef & { Detail: string }
+// findObjects asks the server for the objects whose name holds text (Caps.ObjectLimit). More: stopped at the limit; Partial: not every name was looked at.
+export type Found = { Objects: DbObject[]; More: boolean; Partial: boolean }
+export const findObjects = (sid: string, text: string, limit: number, signal?: AbortSignal) => api<Found>('GET', `/sessions/${sid}/objects/find` + qs({ text, limit }), undefined, signal)
 export type Column = { Name: string; Type: string; Nullable: boolean; Default: string; HasDef: boolean; PK: boolean; Extra: string; FK: { Columns?: string[]; RefSchema: string; RefTable: string; RefColumns: string[] } | null }
 export type Filter = { Column: string; Op: string; Value: string; Enabled: boolean }
 export type FilterSet = { Filters: Filter[]; Or: boolean }
@@ -271,7 +276,7 @@ export type Val = string | null | Special
 export const switchSchema = (sid: string, name: string) => api<SessionInfo>('POST', `/sessions/${sid}/schema`, { name }).then((i) => { show(sid, i); return i })
 export const keyOf = (r: ObjRef) => (r.Schema ? r.Schema + '.' + r.Name : r.Name) // sidebar pins, like the TUI
 export const recentKey = (r: ObjRef) => r.Schema + '.' + r.Name // recents and table state, like the TUI
-export const sameRef = (a: ObjRef, b: ObjRef) => a.Schema === b.Schema && a.Name === b.Name && a.Kind === b.Kind
+export const sameRef = (a: ObjRef, b: ObjRef) => a.Schema === b.Schema && a.Name === b.Name && a.Kind === b.Kind && (a.Args ?? '') === (b.Args ?? '')
 
 // clip shortens long values for one-line places (toasts, the changeset, tooltips); the popover shows the whole thing.
 export const clip = (s: string, n = 120) => (s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s)
