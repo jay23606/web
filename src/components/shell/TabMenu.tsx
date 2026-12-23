@@ -53,7 +53,7 @@ export function TabMenu({ x, y, items, onClose, label = 'Menu' }: { x: number; y
   const openSub = (i: number, el: HTMLElement, focus = false) => {
     const r = el.getBoundingClientRect(), n = (entries[i] as { items: Item[] }).items.length, w = 250
     const left = r.right + 2 + w > window.innerWidth ? Math.max(4, r.left - w - 2) : r.right + 2
-    setSub({ i, left, top: Math.max(4, Math.min(r.top - 6, window.innerHeight - (30 * n + 16) - 8)) })
+    setSub({ i, left, top: Math.max(4, Math.min(r.top - 5, window.innerHeight - (28 * n + 10) - 8)) })
     if (focus) setTimeout(() => document.querySelector<HTMLElement>('[data-submenu] [role=menuitem]:not(:disabled)')?.focus())
   }
   const nav = (e: React.KeyboardEvent<HTMLDivElement>, scope: HTMLElement) => {
@@ -71,23 +71,23 @@ export function TabMenu({ x, y, items, onClose, label = 'Menu' }: { x: number; y
   const subEntry = sub ? (entries[sub.i] as { group: string; items: Item[] }) : null
   return (
     <Layer onClose={onClose}>
-      <div ref={root} className={`${MENU} min-w-[200px]`} style={atPoint(x, y, { height: 30 * entries.length + 16 })} role="menu" aria-label={label}
+      <div ref={root} className={`${MENU} min-w-[200px]`} style={atPoint(x, y, { height: entries.reduce((h, en) => h + (en === 'sep' ? 9 : 28), 10) })} role="menu" aria-label={label}
         onKeyDown={(e) => {
           if (nav(e, e.currentTarget)) return
           const g = (document.activeElement as HTMLElement | null)?.dataset.group
           if (g !== undefined && (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); openSub(Number(g), document.activeElement as HTMLElement, true) }
           else if (e.key === 'Escape' || e.key === 'Tab') { onClose(); e.preventDefault(); e.stopPropagation() }
         }}>
-        {entries.map((en, i) => en === 'sep' ? <hr key={i} className="border-t border-rule my-1" />
+        {entries.map((en, i) => en === 'sep' ? <hr key={i} className="border-t border-rule my-1 mx-2" />
           : 'group' in en ? (
             <button key={'g' + en.group} role="menuitem" data-group={i} aria-haspopup="menu" aria-expanded={sub?.i === i} autoFocus={i === 0}
-              className={`menu-item ${sub?.i === i ? 'bg-raised' : ''}`} onMouseEnter={(e) => { const el = e.currentTarget; clearTimeout(hover.current); hover.current = window.setTimeout(() => openSub(i, el), 150) }} onMouseLeave={() => clearTimeout(hover.current)} onClick={(e) => openSub(i, e.currentTarget, true)}>
-              <span className="flex-1">{en.group}</span><Icon n="caret" size={12} className="-rotate-90 text-ink-2" />
+              className={`menu-item ${sub?.i === i ? 'bg-soft-2' : ''}`} onMouseEnter={(e) => { const el = e.currentTarget; clearTimeout(hover.current); hover.current = window.setTimeout(() => openSub(i, el), 150) }} onMouseLeave={() => clearTimeout(hover.current)} onClick={(e) => openSub(i, e.currentTarget, true)}>
+              <span className="flex-1">{en.group}</span><Icon n="right" size={12} className="text-ink-3" />
             </button>
           ) : row(en.item, en.item[0], i === 0))}
       </div>
       {sub && subEntry && (
-        <div data-submenu className={`${MENU} min-w-[220px] !z-[72]`} style={{ left: sub.left, top: sub.top, maxHeight: 'calc(100vh - 8px)' }} role="menu" aria-label={subEntry.group}
+        <div data-submenu className={`${MENU} min-w-[220px] !z-[72]`} style={{ left: sub.left, top: sub.top, maxHeight: 'calc(100vh - 8px)', animation: 'none' }} role="menu" aria-label={subEntry.group}
           onKeyDown={(e) => {
             if (nav(e, e.currentTarget)) return
             if (e.key === 'ArrowLeft' || e.key === 'Escape') { // back to the entry that opened it; the menu itself stays

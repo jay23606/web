@@ -46,25 +46,25 @@ export function JobsDrawer({ sid, jobs, items, notify, onClose, refetch }: { sid
   // an action this drawer does not know does nothing (the menu is server-driven metadata)
   const run = (it: MenuItem, j: JobRow) => (it.action === 'cancel' ? stop(j) : it.action === 'download' ? get(j) : it.action === 'close' ? dismiss(j) : notify(`Unknown job action "${it.action}"`))
   return (
-    <div className="relative w-[clamp(240px,var(--dr-w,340px),34vw)] flex-none border-l border-rule flex flex-col min-h-0 bg-canvas font-mono max-[760px]:fixed max-[760px]:z-30 max-[760px]:inset-0 max-[760px]:w-full" role="region" aria-label="Jobs" data-ctx="jobs">
+    <div className="relative w-[clamp(240px,var(--dr-w,340px),34vw)] flex-none border-l border-rule flex flex-col min-h-0 bg-panel max-[760px]:fixed max-[760px]:z-30 max-[760px]:inset-0 max-[760px]:w-full" role="region" aria-label="Jobs" data-ctx="jobs">
       <Splitter pane="dr" edge="left" label="Resize the side panel" />
-      <div className="toolbar"><strong className="flex-1 min-w-[7em] truncate font-medium">Jobs</strong>
+      <div className="toolbar"><strong className="flex-1 min-w-[7em] truncate font-semibold">Jobs</strong>
         <button className="btn-ghost" disabled={!jobs.some((j) => j.done)} onClick={() => Promise.all(jobs.filter((j) => j.done).map((j) => api('DELETE', `/sessions/${sid}/jobs/${j.id}`).catch(() => {}))).then(refetch)}>Dismiss finished</button>
-        <button className="btn-ghost" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
-      <div className="overflow-auto flex-1">
-        {error && <div className="p-3 text-body text-del font-sans" role="alert">Could not load jobs: {msg(error)}</div>}
-        {!jobs.length && !error && <div className="p-3 text-body text-ink-2 font-sans">Imports, exports, backups, restores and searches show up here while they run.</div>}
+        <button className="btn-ghost btn-icon" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
+      <div className="overflow-auto overscroll-contain flex-1">
+        {error && <div className="p-3 text-del" role="alert">Could not load jobs: {msg(error)}</div>}
+        {!jobs.length && !error && <div className="p-3 text-ink-2">Imports, exports, backups, restores and searches show up here while they run.</div>}
         {[...jobs].sort((a, b) => b.created.localeCompare(a.created)).map((j) => (
-          <div key={j.id} className="px-3 py-2.5 border-b border-rule text-small">
-            <div className="flex items-center gap-2"><span className="chip">{j.kind}</span><span className="flex-1 min-w-0 truncate" title={j.title}>{j.title || j.id}</span>
+          <div key={j.id} className="px-3 py-2.5 border-b border-hair text-small">
+            <div className="flex items-center gap-2"><span className="chip">{j.kind}</span><span className="flex-1 min-w-0 truncate text-body font-medium" title={j.title}>{j.title || j.id}</span>
               <span className={j.err ? 'text-del' : j.done ? 'text-new' : 'text-ink-2'}>{j.err ? 'failed' : j.done ? 'done' : 'running'}</span></div>
-            {!j.done && <div className="relative h-[3px] mt-2 bg-raised overflow-hidden" role="progressbar" aria-label={`${j.title} progress`} aria-valuenow={j.progress >= 0 ? Math.round(j.progress * 100) : undefined} aria-valuemin={0} aria-valuemax={100}>
+            {!j.done && <div className="relative h-[3px] mt-2 rounded-full bg-soft-2 overflow-hidden" role="progressbar" aria-label={`${j.title} progress`} aria-valuenow={j.progress >= 0 ? Math.round(j.progress * 100) : undefined} aria-valuemin={0} aria-valuemax={100}>
               {j.progress >= 0 ? <div className="absolute inset-y-0 left-0 bg-accent" style={{ width: `${Math.min(100, j.progress * 100)}%` }} /> : <div className="absolute inset-y-0 w-2/5 bg-accent motion-safe:animate-slide" />}</div>}
             {j.err && <div className="mt-1.5 text-del wrap-anywhere">{j.err}</div>}
-            {!!j.lines?.length && <pre className="m-0 mt-1.5 max-h-[5.5em] overflow-auto text-caption text-ink-2 whitespace-pre-wrap">{j.lines.slice(-4).join('\n')}</pre>}
-            <div className="flex gap-1 mt-1.5">{menu.filter((it) => show(it, j)).map((it) => {
+            {!!j.lines?.length && <pre className="m-0 mt-1.5 max-h-[5.5em] overflow-auto overscroll-contain text-caption text-ink-2 whitespace-pre-wrap">{j.lines.slice(-4).join('\n')}</pre>}
+            <div className="flex gap-1 mt-1.5 -ml-1.5">{menu.filter((it) => show(it, j)).map((it) => {
               const off = whyNot(it)
-              return <button key={it.action} className="btn-ghost text-caption px-1.5" disabled={!!off} title={off} onClick={() => run(it, j)}>{it.label}</button>
+              return <button key={it.action} className="btn-ghost" disabled={!!off} title={off} onClick={() => run(it, j)}>{it.label}</button>
             })}</div>
           </div>
         ))}

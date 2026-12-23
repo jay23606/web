@@ -110,6 +110,7 @@ export function DiagramCanvas({ tables, storageKey, query, centerOn, canLink, co
   }, [centerOn, tables.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const down = (e: React.PointerEvent) => {
+    if (e.button === 2) return // the right button opens a table's menu: with the pointer captured, that event would name the canvas and not the table
     const t = e.target as Element
     if (t.closest('[data-open]')) return // the Open button is a plain click
     const link = canLink ? t.closest<SVGElement>('[data-link]') : null, head = t.closest<SVGElement>('[data-head]')
@@ -155,9 +156,9 @@ export function DiagramCanvas({ tables, storageKey, query, centerOn, canLink, co
 
   return (
     <div className="flex-1 min-h-0 relative bg-canvas" data-ctx="diagram">
-      <div className="absolute right-3 bottom-3 z-[2] flex items-center gap-1 [&>button]:bg-panel [&>button:hover]:bg-raised">
+      <div className="absolute right-3 bottom-3 z-[2] flex items-center gap-1 p-1 rounded-lg bg-panel border border-rule-2 [&>button]:bg-transparent [&>button:not(:disabled):hover]:bg-soft-2">
         <button className="btn-icon" onClick={() => zoomAt(0.8)} disabled={view.k <= MIN_K + 1e-3} aria-label="Zoom out" title="Zoom out (−)">−</button>
-        <button className="w-[4.5em] tabular-nums" onClick={() => zoomAt(1 / view.k)} aria-label={`Zoom ${Math.round(view.k * 100)}%, reset to 100%`} title="Reset to 100% (0)">{Math.round(view.k * 100)}%</button>
+        <button className="w-[4.5em] px-0 font-mono text-small" onClick={() => zoomAt(1 / view.k)} aria-label={`Zoom ${Math.round(view.k * 100)}%, reset to 100%`} title="Reset to 100% (0)">{Math.round(view.k * 100)}%</button>
         <button className="btn-icon" onClick={() => zoomAt(1.25)} disabled={view.k >= MAX_K - 1e-3} aria-label="Zoom in" title="Zoom in (+)">+</button>
         <button onClick={() => fit()} title="Fit every table on the canvas">Fit</button>
         <button onClick={() => { const a = autoLayout(tables); setPos(a); setTimeout(() => fit(a), 0) }} title="Forget the arrangement and lay the tables out again">Reset layout</button>
@@ -208,12 +209,12 @@ export function DiagramCanvas({ tables, storageKey, query, centerOn, canLink, co
       {/* not the shared Layer: Layer closes on window blur, which the native colour picker below causes */}
       {ctx && <>
         <div className="fixed inset-0 z-40" onClick={() => setCtx(null)} onContextMenu={(e) => { e.preventDefault(); setCtx(null) }} />
-        <div className="popover fixed z-50 min-w-[190px] py-1 flex flex-col motion-safe:animate-pop" style={{ left: Math.min(ctx.x, window.innerWidth - 210), top: Math.min(ctx.y, window.innerHeight - 190) }} role="menu" aria-label={`Menu for ${ctx.t.ref.Name}`}
+        <div className="popover fixed z-50 min-w-[200px] p-1 flex flex-col" style={{ left: Math.min(ctx.x, window.innerWidth - 210), top: Math.min(ctx.y, window.innerHeight - 190) }} role="menu" aria-label={`Menu for ${ctx.t.ref.Name}`}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setCtx(null) } else menuKeys(e) }}>
           {ctx.col && <button className="menu-item" role="menuitem" autoFocus onClick={() => { const c = ctx.col!; setCtx(null); copyText(c).then(() => onNote?.(`Copied ${c}`), (er) => onNote?.(String(er))) }}>Copy column name</button>}
           <button className="menu-item" role="menuitem" autoFocus={!ctx.col} onClick={() => { const r = ctx.t.ref; setCtx(null); onStructure(r) }}>Open structure</button>
-          {onColor && <label role="none" className="menu-item flex items-center gap-2 cursor-pointer">Colour
-            <input type="color" role="menuitem" aria-label={`Colour of ${ctx.t.ref.Name}`} className="w-8 h-5 p-0 border border-rule-2 bg-transparent" value={tint(ctx.t) ?? '#7aa2f7'} onChange={(e) => onColor(tk(ctx.t.ref), e.target.value)} /></label>}
+          {onColor && <label role="none" className="menu-item cursor-pointer">Colour
+            <input type="color" role="menuitem" aria-label={`Colour of ${ctx.t.ref.Name}`} className="w-8 h-5 p-0 border border-rule-2 rounded-sm bg-transparent" value={tint(ctx.t) ?? '#7aa2f7'} onChange={(e) => onColor(tk(ctx.t.ref), e.target.value)} /></label>}
           {onColor && tint(ctx.t) && <button className="menu-item" role="menuitem" onClick={() => { onColor(tk(ctx.t.ref), ''); setCtx(null) }}>Reset colour</button>}
           {onDelete && <button className="menu-item btn-danger" role="menuitem" onClick={() => { const t = ctx.t; setCtx(null); onDelete(t) }}>Delete table…</button>}
         </div>

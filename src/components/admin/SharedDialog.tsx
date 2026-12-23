@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../../utils/api'
+import { FIELD, LABEL } from '../tools/form'
 import { Dialog, confirm } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { ACTIONS, ROW, msg } from '../shell/ui'
@@ -15,7 +16,7 @@ export type Publishing = { title: string; name: string; folder?: string; query?:
 const useFolders = () => useQuery({ queryKey: ['shared'], queryFn: () => api<SharedFolder[]>('GET', '/shared'), gcTime: 0, staleTime: 0 })
 // the last part of the path names a folder; two that end alike show the whole path
 const label = (f: SharedFolder, all: SharedFolder[]) => (all.some((o) => o !== f && o.name === f.name) ? f.path : f.name)
-const NONE = <div className="text-ink-2">No shared folders yet. Add one to config.toml and restart manydb:<pre className="mt-2 p-2 border border-rule font-mono text-small whitespace-pre-wrap">{'[queries]\nshared_dirs = ["~/team/sql"]   # a folder your team shares, for example a git checkout'}</pre></div>
+const NONE = <div className="text-ink-2">No shared folders yet. Add one to config.toml and restart manydb:<pre className="!mt-2">{'[queries]\nshared_dirs = ["~/team/sql"]   # a folder your team shares, for example a git checkout'}</pre></div>
 
 export function PublishDialog({ what, notify, onClose }: { what: Publishing; notify: (m: string) => void; onClose: () => void }) {
   const q = useFolders(), qc = useQueryClient()
@@ -41,9 +42,9 @@ export function PublishDialog({ what, notify, onClose }: { what: Publishing; not
       {q.error && <div className="text-del" role="alert">{q.error.message}</div>}
       {q.data?.length === 0 && NONE}
       {dest && <form onSubmit={(e) => { e.preventDefault(); publish() }}>
-        <div className={ROW}><label className="w-28 text-ink-2">Shared folder</label><Select aria-label="Shared folder" value={dest.path} onChange={setTo} options={q.data!.map((f) => ({ value: f.path, label: label(f, q.data!) }))} /></div>
-        <div className={ROW}><label className="w-28 text-ink-2" htmlFor="pub-name">Name</label><input id="pub-name" className="flex-1" value={name} onChange={(e) => setName(e.target.value)} /></div>
-        {!what.board && <div className={ROW}><label className="w-28 text-ink-2" htmlFor="pub-folder">Folder in it</label><input id="pub-folder" className="flex-1" placeholder="empty: the top level" value={folder} onChange={(e) => setFolder(e.target.value)} /></div>}
+        <div className={ROW}><label className={LABEL}>Shared folder</label><Select className={FIELD} look="choice" aria-label="Shared folder" value={dest.path} onChange={setTo} options={q.data!.map((f) => ({ value: f.path, label: label(f, q.data!) }))} /></div>
+        <div className={ROW}><label className={LABEL} htmlFor="pub-name">Name</label><input id="pub-name" className={FIELD} value={name} onChange={(e) => setName(e.target.value)} /></div>
+        {!what.board && <div className={ROW}><label className={LABEL} htmlFor="pub-folder">Folder in it</label><input id="pub-folder" className={FIELD} placeholder="empty: the top level" value={folder} onChange={(e) => setFolder(e.target.value)} /></div>}
         {err && <div className="text-del" role="alert">{err}</div>}
         <div className={ACTIONS}><button type="button" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || !name.trim()}>{busy ? 'Publishing…' : 'Publish'}</button></div>
       </form>}
@@ -74,17 +75,17 @@ export function SharedDialog({ notify, onClose }: { notify: (m: string) => void;
       {err && <div className="text-del mb-2 whitespace-pre-wrap [overflow-wrap:anywhere]" role="alert">{err}</div>}
       {q.data?.length === 0 && NONE}
       {!look && q.data?.map((f) => (
-        <div key={f.path} className="flex items-start gap-3 py-2.5 border-b border-rule text-body" data-shared={f.name}>
-          <div className="flex-1 min-w-0 [overflow-wrap:anywhere]"><b className="font-medium">{f.name}</b><div className="text-ink-3 font-mono text-caption">{f.path}</div><div className={f.stop ? 'text-del' : 'text-ink-2'}>{f.summary}</div></div>
+        <div key={f.path} className="flex items-start gap-3 py-2.5 border-b border-hair last-of-type:border-b-0" data-shared={f.name}>
+          <div className="flex-1 min-w-0 [overflow-wrap:anywhere]"><b className="font-medium">{f.name}</b><div className="font-mono text-small text-ink-2">{f.path}</div><div className={`text-small ${f.stop ? 'text-del' : 'text-ink-2'}`}>{f.summary}</div></div>
           {f.git && <><button disabled={!!busy} onClick={() => pull(f)}>{busy === 'pull ' + f.path ? 'Pulling…' : 'Pull'}</button><button disabled={!!busy} onClick={() => preview(f)}>{busy === 'push ' + f.path ? 'Looking…' : 'Push…'}</button></>}
         </div>
       ))}
       {look && <form onSubmit={(e) => { e.preventDefault(); if (!busy) push() }}>
-        <div className="text-ink-2 text-body mb-2 [overflow-wrap:anywhere]">To {look.remote}</div>
-        {look.files.length > 0 && <div className="text-body mb-2">Files to commit:<ul className="m-0 pl-5 font-mono text-small">{look.files.map((c) => <li key={c.path}>{c.path} <span className="text-ink-3">{c.new ? 'new' : 'changed'}</span></li>)}</ul></div>}
-        {look.commits.length > 0 && <div className="text-body mb-2">Commits that were not pushed yet:<ul className="m-0 pl-5">{look.commits.map((c, k) => <li key={k}>{c}</li>)}</ul></div>}
-        {look.diff && <pre className="m-0 p-2 border border-rule font-mono text-small whitespace-pre-wrap max-h-[45vh] overflow-auto" aria-label="What will be committed" tabIndex={0}>{look.diff}</pre>}
-        {look.files.length > 0 && <div className={ROW}><label className="w-28 text-ink-2" htmlFor="push-message">Message</label><input id="push-message" className="flex-1" value={message} onChange={(e) => setMessage(e.target.value)} /></div>}
+        <div className="text-ink-2 mb-2 [overflow-wrap:anywhere]">To <span className="font-mono text-small text-ink">{look.remote}</span></div>
+        {look.files.length > 0 && <div className="mb-3">Files to commit:<ul className="m-0 mt-1 pl-5 font-mono text-small">{look.files.map((c) => <li key={c.path}>{c.path} <span className="font-sans text-ink-2">{c.new ? 'new' : 'changed'}</span></li>)}</ul></div>}
+        {look.commits.length > 0 && <div className="mb-3">Commits that were not pushed yet:<ul className="m-0 mt-1 pl-5 text-small">{look.commits.map((c, k) => <li key={k}>{c}</li>)}</ul></div>}
+        {look.diff && <pre className="overscroll-contain" aria-label="What will be committed" tabIndex={0}>{look.diff}</pre>}
+        {look.files.length > 0 && <div className={ROW}><label className={LABEL} htmlFor="push-message">Message</label><input id="push-message" className={`${FIELD} font-sans text-body`} value={message} onChange={(e) => setMessage(e.target.value)} /></div>}
         <div className={ACTIONS}><button type="button" onClick={() => setLook(null)}>Back</button><button className="btn-primary" disabled={!!busy || (look.files.length > 0 && !message.trim())}>{busy ? 'Pushing…' : look.files.length ? 'Commit and push' : 'Push'}</button></div>
       </form>}
     </Dialog>

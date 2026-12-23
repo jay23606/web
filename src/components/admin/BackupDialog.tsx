@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api, download, etags, qs, saveBlob, watchJob, type Connection, type Gate, type Job, type SessionInfo } from '../../utils/api'
+import { CHECK, FIELD, GROUP, HINT, LABEL } from '../tools/form'
 import { Dialog, GateFields, On, confirm } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { askNotify, desktopNotify } from '../../utils/theme'
@@ -82,39 +83,40 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
     <Dialog title={restore ? 'Restore database' : 'Back up database'} onClose={running ? () => {} : onClose}>
       {!job && (
         <>
-          <div className={ROW}><input autoFocus className="flex-1" onKeyDown={(e) => enterSubmits(e, () => { if (rev?.display && rev.tool.Found) { if (!rev.gate?.password || password) call(true); else setErr('Enter the database password first') } else if (file || (!server && pattern.trim())) call(false) })} placeholder={server ? 'location on the server' : restore ? 'name of the file to restore' : 'name of the backup file'} title={server ? server.hint : 'Files live in the backups folder of the data directory'} aria-label={server ? 'Location' : 'File path'} value={file} onChange={(e) => { setFile(e.target.value); setRev(null) }} /></div>
-          {server && <div className="text-ink-3 text-caption -mt-1 mb-1 wrap-anywhere">{server.hint}. The server reads and writes it, not this computer.</div>}
-          {!server && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body">
+          <div className={ROW}><span className={LABEL} aria-hidden>{server ? 'Location' : 'File'}</span><input autoFocus className={FIELD} onKeyDown={(e) => enterSubmits(e, () => { if (rev?.display && rev.tool.Found) { if (!rev.gate?.password || password) call(true); else setErr('Enter the database password first') } else if (file || (!server && pattern.trim())) call(false) })} placeholder={server ? 'location on the server' : restore ? 'name of the file to restore' : 'name of the backup file'} title={server ? server.hint : 'Files live in the backups folder of the data directory'} aria-label={server ? 'Location' : 'File path'} value={file} onChange={(e) => { setFile(e.target.value); setRev(null) }} /></div>
+          {server && <div className={`${HINT} mb-1`}>{server.hint}. The server reads and writes it, not this computer.</div>}
+          {!server && <div className={ROW}><label className={LABEL} htmlFor="backup-pattern">File name pattern</label><input id="backup-pattern" className={FIELD} placeholder="{database}-{date}.sql" title="Tokens: {connection} {database} {table} {tag} {date} {time}. Used instead of the name above when filled." value={pattern} onChange={(e) => { setPattern(e.target.value); setRev(null) }} /></div>}
+          {!server && <div className={`${ROW} flex-wrap gap-x-4`}><span className={`${LABEL} -mr-1.5`} aria-hidden>Format</span>
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={gzip} onChange={(e) => { setGzip(e.target.checked); setRev(null) }} />gzip</label>
-            {info.driver === 'postgres' && <Select className="bg-raised border-transparent" aria-label="Format" value={format} onChange={(v) => { setFormat(v); setRev(null) }} options={['plain', 'custom']} />}
+            {info.driver === 'postgres' && <Select look="choice" aria-label="Format" value={format} onChange={(v) => { setFormat(v); setRev(null) }} options={['plain', 'custom']} />}
             {!restore && <label className="flex items-center gap-1.5"><input type="checkbox" checked={dataOnly} onChange={(e) => { setDataOnly(e.target.checked); setRev(null) }} />data only</label>}
             {!restore && <label className="flex items-center gap-1.5"><input type="checkbox" checked={schemaOnly} onChange={(e) => { setSchemaOnly(e.target.checked); setRev(null) }} />schema only</label>}
           </div>}
-          {restore && <div className="mt-2 text-body">
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={newDb} onChange={(e) => { setNewDb(e.target.checked); setRev(null) }} />{server ? 'Restore into a new database' : 'Restore into a new database, created first'}</label>
-            {server && !newDb && <div className="text-ink-3 text-caption pl-5">The restore goes into a new database first; only once it worked is the current one renamed aside (kept) and replaced.</div>}
-            {newDb && <div className="flex flex-wrap gap-2 mt-1.5 pl-5"><input aria-label="New database name" placeholder="new database name" value={dbName} onChange={(e) => { setDbName(e.target.value); setRev(null) }} />
+          {restore && <div>
+            <label className={CHECK}><input type="checkbox" checked={newDb} onChange={(e) => { setNewDb(e.target.checked); setRev(null) }} />{server ? 'Restore into a new database' : 'Restore into a new database, created first'}</label>
+            {server && !newDb && <div className={HINT}>The restore goes into a new database first; only once it worked is the current one renamed aside (kept) and replaced.</div>}
+            {newDb && <div className={`${CHECK} flex-wrap [&>input]:flex-1 [&>input]:min-w-[12em]`}><input aria-label="New database name" placeholder="new database name" value={dbName} onChange={(e) => { setDbName(e.target.value); setRev(null) }} />
               {opts && !server && <><input aria-label="Encoding" placeholder="encoding (optional)" value={enc} onChange={(e) => { setEnc(e.target.value); setRev(null) }} /><input aria-label="Collation" placeholder="collation (optional)" value={col} onChange={(e) => { setCol(e.target.value); setRev(null) }} /></>}</div>}
           </div>}
-          {!server && <><div className={ROW}><label className="w-28 text-ink-2" htmlFor="backup-pattern">File name pattern</label><input id="backup-pattern" className="flex-1 min-w-0" placeholder="{database}-{date}.sql" title="Tokens: {connection} {database} {table} {tag} {date} {time}. Used instead of the name above when filled." value={pattern} onChange={(e) => { setPattern(e.target.value); setRev(null) }} /></div>
-          {!!common.data?.options.length && <fieldset className="border border-rule px-2.5 py-1.5 my-2 min-w-0"><legend className="text-ink-2 text-small px-1">Common options</legend>
-            {restore && info.driver === 'postgres' && !byFile && <div className="text-ink-3 text-caption mb-1">Pick a file to see its tool's options (psql for .sql, pg_restore for an archive).</div>}
-            <div className="flex flex-col gap-0.5 text-body">{common.data.options.map((o) => <label key={o.Flag} className="flex items-center gap-1.5" title={o.Desc}><input type="checkbox" checked={ticked.includes(o.Flag)} onChange={(e) => { setTicked(e.target.checked ? [...ticked, o.Flag] : ticked.filter((x) => x !== o.Flag)); setRev(null) }} /><code>{o.Flag}</code><span className="text-ink-3">{o.Desc}</span></label>)}</div></fieldset>}
-          <div className={ROW}><label className="w-28 text-ink-2" htmlFor="backup-extra">Extra options</label><input id="backup-extra" className="flex-1 min-w-0 font-mono" placeholder="--no-comments --lock-wait-timeout=5" value={extra} onChange={(e) => { setExtra(e.target.value); setRev(null) }} /></div>
-          {!!common.data?.extra.length && <div className="text-ink-3 text-caption ml-28 pl-1 wrap-anywhere">Also accepted: {common.data.extra.join(' ')}</div>}</>}
+          {!server && <>
+          {!!common.data?.options.length && <fieldset className="min-w-0 mt-4"><legend className={`${GROUP} mb-1.5`}>Common options</legend>
+            {restore && info.driver === 'postgres' && !byFile && <div className="text-ink-2 text-small mb-1.5">Pick a file to see its tool's options (psql for .sql, pg_restore for an archive).</div>}
+            <div className="flex flex-col gap-1.5">{common.data.options.map((o) => <label key={o.Flag} className="flex items-baseline gap-2" title={o.Desc}><input type="checkbox" className="self-center" checked={ticked.includes(o.Flag)} onChange={(e) => { setTicked(e.target.checked ? [...ticked, o.Flag] : ticked.filter((x) => x !== o.Flag)); setRev(null) }} /><code className="flex-none text-small">{o.Flag}</code><span className="text-small text-ink-2">{o.Desc}</span></label>)}</div></fieldset>}
+          <div className={`${ROW} mt-3`}><label className={LABEL} htmlFor="backup-extra">Extra options</label><input id="backup-extra" className={FIELD} placeholder="--no-comments --lock-wait-timeout=5" value={extra} onChange={(e) => { setExtra(e.target.value); setRev(null) }} /></div>
+          {!!common.data?.extra.length && <div className={HINT}>Also accepted: <code>{common.data.extra.join(' ')}</code></div>}</>}
           {rev && (
             <div className="mt-3">
               {restore && <On sid={sid} text={newDb ? `Into the new database ${dbName} on ${info.name}` : `Into ${whereIs(sid, '')}`} />}
               {rev.create && rev.create.length > 0 && <><div className="text-ink-2 mb-1">First this is sent to the server:</div><pre>{visible(rev.create.map((c) => c.Text).join('\n'))}</pre></>}
               {!rev.tool.Found && <div className="text-del">{rev.tool.Name || 'The backup tool'} {rev.tool.Path ? `was not found at ${rev.tool.Path}` : 'is not on PATH'}. Install it, or set its path.</div>}
-              {rev.tool.Found && rev.tool.Path && <div className="text-ink-3 text-small mb-1">Tool: {rev.tool.Path}</div>}
+              {rev.tool.Found && rev.tool.Path && <div className="text-ink-2 text-small mb-1.5">Tool: <span className="font-mono">{rev.tool.Path}</span></div>}
               {rev.display && <><div className="text-ink-2 mb-1">{server ? 'The server runs:' : 'This will run:'}</div><pre>{visible(rev.display)}</pre></>}
               {rev.display && rev.gate && <GateFields gate={rev.gate} label={rev.levelLabel} password={password} setPassword={setPassword} onEnter={() => call(true)} />}
             </div>
           )}
           {err && <div className="text-del mt-2">{err}</div>}
           <div className={ACTIONS}>
-            {server ? <span className="mr-auto" /> : <button className="mr-auto" onClick={() => setPaths(true)} title="Where the dump and restore programs are, for this connection">Tool paths…</button>}
+            {server ? <span className="mr-auto" /> : <button className="btn-ghost mr-auto" onClick={() => setPaths(true)} title="Where the dump and restore programs are, for this connection">Tool paths…</button>}
             <button onClick={onClose}>Cancel</button>
             {!rev?.display || !rev.tool.Found ? <button className="btn-primary" disabled={(!file && (!!server || !pattern.trim())) || (restore && newDb && !dbName.trim())} onClick={() => call(false)}>Review command</button>
               : <button className="btn-primary" disabled={!!rev.gate?.password && !password} onClick={() => call(true)}>{restore ? 'Restore' : 'Back up'}</button>}
@@ -124,7 +126,7 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
       {job && (
         <>
           <pre ref={logEnd} className="min-h-[8em] max-h-[40vh] overflow-auto" role="log" aria-live="polite" aria-label="Output">{job.data.lines.join('\n') || (job.data.done ? '(no output)' : 'Starting…')}</pre>
-          {job.data.error && <div className="text-del mt-2">{job.data.error}</div>}
+          {job.data.error && <div className="text-del mt-2 wrap-anywhere">{job.data.error}</div>}
           {job.data.done && !job.data.error && <div className="mt-2">Done.</div>}
           {err && <div className="text-del mt-2">{err}</div>}
           <div className={ACTIONS}>
@@ -161,8 +163,8 @@ function ToolPathsDialog({ info, onClose, onSaved }: { info: SessionInfo; onClos
       {mine?.Source && <div className="text-ink-2">This connection comes from a connection source file: edit that file to set tool paths.</div>}
       {mine && !mine.Source && <>
         {names.length === 0 && <div className="text-ink-2">{info.driver} needs no dump program.</div>}
-        {names.map((n) => <div key={n} className={ROW}><label className="w-40 text-ink-2 font-mono">{n}</label><input className="flex-1 min-w-0 font-mono" aria-label={`Path of ${n}`} placeholder="empty = look it up on PATH" value={vals[n] ?? ''} onChange={(e) => setVals({ ...vals, [n]: e.target.value })} /></div>)}
-        <p className="text-ink-3 text-small">An absolute path to the program, named like it (pg_dump, pg_dump-16). The server runs it, so it must be a dump tool.</p>
+        {names.map((n) => <div key={n} className={ROW}><label className="w-40 flex-none font-mono text-small">{n}</label><input className={FIELD} aria-label={`Path of ${n}`} placeholder="empty = look it up on PATH" value={vals[n] ?? ''} onChange={(e) => setVals({ ...vals, [n]: e.target.value })} /></div>)}
+        <p className="mt-3 mb-0 text-ink-2 text-small">An absolute path to the program, named like it (pg_dump, pg_dump-16). The server runs it, so it must be a dump tool.</p>
       </>}
       {err && <div className="text-del mt-2">{err}</div>}
       <div className={ACTIONS}><button onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!mine || !!mine.Source || !names.length} onClick={save}>Save</button></div>

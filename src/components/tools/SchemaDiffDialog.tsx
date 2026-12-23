@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Plan, type SessionInfo } from '../../utils/api'
+import { FIELD, LABEL } from './form'
 import { Dialog } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { ACTIONS, ROW, msg } from '../shell/ui'
@@ -41,15 +42,15 @@ export function SchemaDiffDialog({ sid, info, onPlan, onClose, notify }: { sid: 
       <p className="text-ink-2 mt-0">Plans the statements that make the first schema look like the second: tables, columns, indexes and foreign keys. You see them before anything is sent or saved.</p>
       {(q.error || targets.error) && <div className="text-del">{msg(q.error ?? targets.error)}</div>}
       {!hasSchemas && targets.data && !others.length && <div className="text-ink-2">{info.driver} has no schemas to compare. Save another {info.driver} connection to compare the two databases.</div>}
-      {hasSchemas && <div className={ROW}><label className="w-28 text-ink-2">Change schema</label><Select placeholder="Pick a schema" aria-label="From schema" value={from} onChange={setFrom} options={schemas} /></div>}
-      {!hasSchemas && <div className={ROW}><span className="w-28 text-ink-2">Change</span><span>{info.database} (this connection)</span></div>}
-      {(others.length > 0 || !hasSchemas) && <div className={ROW}><label className="w-28 text-ink-2">to look like</label><Select aria-label="In connection" value={conn} onChange={(v) => { setConn(v); setTo('') }}
+      {hasSchemas && <div className={ROW}><label className={LABEL}>Change schema</label><Select className={FIELD} placeholder="Pick a schema" aria-label="From schema" value={from} onChange={setFrom} options={schemas} /></div>}
+      {!hasSchemas && <div className={ROW}><span className={LABEL}>Change</span><span className="flex-1 min-w-0 wrap-anywhere"><span className="font-mono text-small">{info.database}</span> (this connection)</span></div>}
+      {(others.length > 0 || !hasSchemas) && <div className={ROW}><label className={LABEL}>to look like</label><Select className={FIELD} look="choice" aria-label="In connection" value={conn} onChange={(v) => { setConn(v); setTo('') }}
         options={[{ value: here, label: hasSchemas ? 'This connection' : 'Pick a connection' }, ...others.map((n) => ({ value: n, label: n }))]} /></div>}
-      {hasSchemas && <div className={ROW}><label className="w-28 text-ink-2">{others.length ? 'schema' : 'to look like'}</label>
-        {conn === here ? <Select placeholder="Pick a schema" aria-label="To schema" value={to} onChange={setTo} options={schemas.filter((s) => s !== from)} />
+      {hasSchemas && <div className={ROW}><label className={LABEL}>{others.length ? 'schema' : 'to look like'}</label>
+        {conn === here ? <Select className={FIELD} placeholder="Pick a schema" aria-label="To schema" value={to} onChange={setTo} options={schemas.filter((s) => s !== from)} />
           : <input aria-label="To schema" className="flex-1 min-w-0" placeholder="empty: the schema that connection opens in" value={to} onChange={(e) => setTo(e.target.value)} />}</div>}
-      <label className="flex items-start gap-1.5 text-body my-2"><input type="checkbox" className="mt-0.5" checked={drops} onChange={(e) => setDrops(e.target.checked)} /><span>Migration files also drop the tables that only the first schema has
-        <span className="block text-ink-2">Off, the files leave those tables alone. Plan changes always includes the drops.</span></span></label>
+      <label className="flex items-start gap-2.5 my-2 pl-[138px] max-[760px]:pl-0"><input type="checkbox" className="mt-[3px]" checked={drops} onChange={(e) => setDrops(e.target.checked)} /><span>Migration files also drop the tables that only the first schema has
+        <span className="block mt-0.5 text-small text-ink-2">Off, the files leave those tables alone. Plan changes always includes the drops.</span></span></label>
       {same && <div className="text-ink-2" role="status">{same}</div>}
       {err && <div className="text-del whitespace-pre-wrap" role="alert">{err}</div>}
       <div className={ACTIONS}>

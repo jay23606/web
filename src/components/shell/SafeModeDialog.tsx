@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { ApiError, api, type SessionInfo } from '../../utils/api'
 import { Dialog, confirm } from './Dialogs'
+import { Icon } from './Icon'
 import { ACTIONS, msg } from './ui'
 
 const LEVELS: [string, string, string][] = [
@@ -23,10 +24,10 @@ export function SafeModeDialog({ sid, info, onClose, onDone }: { sid: string; in
   return (
     <Dialog title={`Safe mode for ${info.name}`} onClose={onClose}>
       {pick === null ? (
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-px -mx-2">
           {LEVELS.map(([v, label, d]) => (
-            <button key={v} aria-pressed={v === info.level} className={`text-left border-transparent hover:border-ink-3 flex gap-3 max-[760px]:flex-wrap max-[760px]:gap-y-0 max-[760px]:whitespace-normal ${v === info.level ? 'btn-on' : ''}`} autoFocus={v === info.level} onClick={() => go(v)}>
-              <span className="w-4">{v === info.level ? '•' : ''}</span><span className="w-32">{label}</span><span className="text-ink-2 max-[760px]:basis-full max-[760px]:pl-7">{d}</span>
+            <button key={v} aria-pressed={v === info.level} className={`menu-item btn-still max-[760px]:flex-wrap max-[760px]:gap-y-0 max-[760px]:whitespace-normal ${v === info.level ? 'btn-on' : ''}`} autoFocus={v === info.level} onClick={() => go(v)}>
+              <span className="w-3.5 flex-none text-accent-ink">{v === info.level && <Icon n="check" />}</span><span className="w-28 flex-none font-medium">{label}</span><span className="text-ink-2 max-[760px]:basis-full max-[760px]:pl-6">{d}</span>
             </button>
           ))}
         </div>
