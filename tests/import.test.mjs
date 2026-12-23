@@ -3,6 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
 const src = readFileSync(new URL('../src/components/tools/ImportDialog.tsx', import.meta.url), 'utf8')
 const body = src.match(/export function autoMap[\s\S]*?\n}\n/)[0]
   .replace('export function autoMap(file: string[], table: string[], match: string, create: boolean): Record<string, string>', 'function autoMap(file, table, match, create)')
@@ -14,6 +15,15 @@ test('autoMap', () => {
   assert.deepEqual(autoMap(['ID', 'x'], ['id', 'y'], 'both', false), { ID: 'id', x: 'y' })
   assert.deepEqual(autoMap(['a', 'b'], ['p', 'q'], 'order', false), { a: 'p', b: 'q' })
   assert.deepEqual(autoMap(['a'], [], 'both', true), { a: 'a' })
+})
+
+test('withPicked: what was mapped by hand stays, as long as both columns are there', () => {
+  const withPicked = new Function(stripTypeScriptTypes(src.match(/export function withPicked[\s\S]*?\n}\n/)[0].replace('export ', '')) + '; return withPicked')()
+  const table = (c, t) => ['email', 'note'].includes(t)
+  assert.deepEqual(withPicked({ name: 'name', mail: '', remark: '' }, { mail: 'email', name: '' }, table), { mapping: { name: '', mail: 'email', remark: '' }, lost: [] })
+  assert.deepEqual(withPicked({ 1: 'id', 2: 'name' }, { mail: 'email' }, table), { mapping: { 1: 'id', 2: 'name' }, lost: ['mail'] }) // the header row is read as data now
+  assert.deepEqual(withPicked({ mail: '' }, { mail: 'gone' }, table), { mapping: { mail: '' }, lost: ['mail'] })
+  assert.deepEqual(withPicked({ constructor: 'x' }, {}, table), { mapping: { constructor: 'x' }, lost: [] })
 })
 
 test('a document engine keeps every field of the file under its own name', () => {
