@@ -17,10 +17,11 @@ export function useCutList(sid: string, info: SessionInfo, listKey: readonly unk
   useEffect(() => { if (!ask) return setRested(''); const t = setTimeout(() => setRested(want), 200); return () => clearTimeout(t) }, [want, ask])
   const found = useQuery({ queryKey: ['objects', sid, info.database, 'find', rested, limit], queryFn: ({ signal }) => findObjects(sid, rested, limit, signal), enabled: ask && rested === want && want !== '', gcTime: 0 })
   const hits = ask && rested === want ? found.data : undefined
-  useEffect(() => { if (hits?.Objects.length) qc.setQueryData<DbObject[]>(listKey, (l) => l && withFound(l, hits.Objects)) }, [hits]) // eslint-disable-line
+  // list: a reload drops what was found before; isFetching: hits from before the reload may name keys that are gone
+  useEffect(() => { if (hits?.Objects.length && !found.isFetching) qc.setQueryData<DbObject[]>(listKey, (l) => l && withFound(l, hits.Objects)) }, [hits, list, found.isFetching]) // eslint-disable-line
   const busy = ask && (rested !== want || found.isFetching)
   return {
-    cut, total: totalQ.data?.total, busy, hits: hits?.Objects ?? NONE, refetch: () => { void totalQ.refetch() },
+    cut, total: totalQ.data?.total, busy, hits: hits?.Objects ?? NONE, refetch: () => { void totalQ.refetch(); if (ask && rested === want) void found.refetch() },
     note: busy ? 'Searching all keys…' : !ask ? '' : found.error ? `The search failed: ${found.error.message}` : hits?.Partial ? 'The search was stopped before every key was looked at. Type more, or the whole name.' : hits?.More ? `Only the first ${limit.toLocaleString()} matches are here. Type more of the name.` : '',
   }
 }
