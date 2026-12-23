@@ -178,7 +178,7 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
   const schemaOps = info.caps.Schemas && info.caps.Dialect === 'postgres'
   onAction.current = (a) => {
     switch (a) {
-      case 'new_database': if (info.caps.NoDatabases) notify(cannot(info.driver, `create a ${info.caps.DatabaseNoun || 'database'}`)); else setCreate('database'); return true // the database picker's menu asks for it
+      case 'new_database': if (info.caps.NoDatabases || info.caps.NoNewDB) notify(cannot(info.driver, `create a ${info.caps.DatabaseNoun || 'database'}`)); else setCreate('database'); return true // the database picker's menu asks for it
       case 'sidebar_search': filterBox.current?.focus(); filterBox.current?.select(); return true
       case 'new_schema': if (schemaOps) newSchema(); else notify(noSchemas(info.caps, info.driver)); return true
       case 'mark': if (last.current) toggleMark(last.current); else notify('Click an item in the list first'); return true
@@ -387,21 +387,23 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
 }
 
 // New database: a name, and the options the engine takes (the terminal's New database form): encoding and collation on PostgreSQL / MySQL,
-// replication strategy and factor on Cassandra.
+// replication strategy and factor on Cassandra, the first collection on MongoDB.
 function NewDatabaseDialog({ noun, dialect, onCreate, onClose }: { noun: string; dialect: string; onCreate: (name: string, opts?: Record<string, string>) => void; onClose: () => void }) {
-  const [name, setName] = useState(''), [enc, setEnc] = useState(''), [col, setCol] = useState(''), [strat, setStrat] = useState('SimpleStrategy'), [repl, setRepl] = useState('1')
-  const sqlOpts = dialect === 'postgres' || dialect === 'mysql', cql = dialect === 'cql'
+  const [name, setName] = useState(''), [enc, setEnc] = useState(''), [col, setCol] = useState(''), [strat, setStrat] = useState('SimpleStrategy'), [repl, setRepl] = useState('1'), [first, setFirst] = useState('')
+  const sqlOpts = dialect === 'postgres' || dialect === 'mysql', cql = dialect === 'cql', mongo = dialect === 'mongo' // MongoDB makes a database with its first collection
+  const ready = !!name.trim() && (!mongo || !!first.trim())
   return (
     <Dialog title={`New ${noun}`} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) onCreate(name.trim(), sqlOpts ? { encoding: enc.trim(), collation: col.trim() } : cql ? { strategy: strat.trim(), replication: repl.trim() } : undefined) }}>
+      <form onSubmit={(e) => { e.preventDefault(); if (ready) onCreate(name.trim(), mongo ? { collection: first.trim() } : sqlOpts ? { encoding: enc.trim(), collation: col.trim() } : cql ? { strategy: strat.trim(), replication: repl.trim() } : undefined) }}>
         <div className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 items-center text-body [&_label]:text-ink-2">
           <label>Name</label><input autoFocus aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+          {mongo && <><label>First collection</label><input aria-label="First collection" placeholder="MongoDB makes the database with it" value={first} onChange={(e) => setFirst(e.target.value)} /></>}
           {sqlOpts && <><label>Encoding</label><input aria-label="Encoding" placeholder="server default, e.g. UTF8" value={enc} onChange={(e) => setEnc(e.target.value)} />
             <label>Collation</label><input aria-label="Collation" placeholder="server default" value={col} onChange={(e) => setCol(e.target.value)} /></>}
           {cql && <><label>Replication strategy</label><input aria-label="Replication strategy" value={strat} onChange={(e) => setStrat(e.target.value)} />
             <label>Replication</label><input aria-label="Replication (factor, or dc1:3,dc2:2)" placeholder="factor, or dc1:3,dc2:2" value={repl} onChange={(e) => setRepl(e.target.value)} /></>}
         </div>
-        <div className="flex justify-end gap-2 mt-[18px]"><button type="button" onClick={onClose}>Cancel</button><button className="btn-primary" type="submit" disabled={!name.trim()}>Preview</button></div>
+        <div className="flex justify-end gap-2 mt-[18px]"><button type="button" onClick={onClose}>Cancel</button><button className="btn-primary" type="submit" disabled={!ready}>Preview</button></div>
       </form>
     </Dialog>
   )
