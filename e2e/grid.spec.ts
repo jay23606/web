@@ -385,3 +385,24 @@ test('a duplicated row holds the values of the original, also where the column h
   await runSQL(page, "SELECT group_concat(quote(v) || quote(t), ' ') AS made FROM (SELECT * FROM untyped ORDER BY id)")
   await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText("X'01FF'X'02FF' 42'1.5' X'01FF'X'02FF' 42'1.5' X'01FF'X'02FF'")
 })
+
+test('a screen reader is told the cell of the cursor, its row and its column', async ({ page }) => {
+  const grid = await wideResult(page), named = async () => { const id = await grid.getAttribute('aria-activedescendant'); return id === null ? null : page.locator(`[id="${id}"]`).evaluate((c) => {
+    const head = c.closest('[role=grid]')!.querySelector(`[role=columnheader][aria-colindex="${c.getAttribute('aria-colindex')}"]`)
+    return { text: c.textContent, selected: c.getAttribute('aria-selected'), row: c.closest('[role=row]')!.getAttribute('aria-rowindex'), col: head!.textContent, header: head!.closest('[role=row]')!.getAttribute('aria-rowindex') }
+  }) }
+  await expect(grid).not.toHaveAttribute('aria-activedescendant')
+  await cell(grid, 0, 0).click()
+  await expect(grid).toBeFocused()
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowRight')
+  await expect.poll(named).toEqual({ text: '2_1', selected: 'true', row: '3', col: 'c1', header: '1' })
+  await page.keyboard.press('End') // a column that was not in the page before
+  await expect.poll(named).toEqual({ text: `2_${N - 1}`, selected: 'true', row: '3', col: `c${N - 1}`, header: '1' })
+  // each row has as many cells before its first column as the header has: that is how a reader finds the header of a cell
+  expect(await grid.evaluate((g) => [...g.querySelectorAll('[role=row]')].every((r) => r.children.length === g.querySelector('[role=row]')!.children.length))).toBe(true)
+  await expect(grid).toHaveAttribute('aria-rowcount', '41')
+  await grid.evaluate((g) => { g.scrollTop = 1e6 }) // the cursor's row leaves the page: no name of a cell that is not there
+  await expect(grid).not.toHaveAttribute('aria-activedescendant')
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(named).toMatchObject({ text: `3_${N - 1}`, row: '4' })
+})
