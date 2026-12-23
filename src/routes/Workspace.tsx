@@ -78,7 +78,8 @@ const tabLabel = (t: Tab) => (t.name ? t.name : t.kind === 'table' ? t.obj.Name 
 export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const qc = useQueryClient()
   const nav = useNavigate()
-  const info = useQuery({ queryKey: ['session', sid], queryFn: () => api<SessionInfo>('GET', `/sessions/${sid}`), retry: false, gcTime: 0 })
+  // the server refuses a session whose connection was edited or deleted since (410), but not to the page that shows it already (open=1)
+  const info = useQuery({ queryKey: ['session', sid], queryFn: () => api<SessionInfo>('GET', `/sessions/${sid}${qc.getQueryData(['session', sid]) ? '?open=1' : ''}`), retry: false, gcTime: 0 })
   const meta = useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('GET', '/meta'), staleTime: Infinity })
   const dbs = useQuery({ queryKey: ['dbs', sid, info.data?.database], queryFn: () => api<{ databases: string[] }>('GET', `/sessions/${sid}/databases`), enabled: !!info.data, gcTime: 0 })
 
@@ -341,12 +342,12 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     for (const [name, v] of Object.entries(vars)) body.style.setProperty(name, v)
     return () => { for (const name of Object.keys(vars)) body.style.removeProperty(name) }
   }, [worn])
-  if (info.error && gone) { ended.current = true; return <Ended sid={sid} message={info.error.message} /> }
+  if (info.error && gone) { ended.current = true; return <Ended sid={sid} error={info.error} /> }
   if (!info.data || !meta.data) return <div className="flex flex-col h-full" role="status"><div className={PROGRESS} aria-label="Connecting" /><div className={EMPTY}>Connecting…</div></div>
   const i = info.data
   saveNow.current = () => {
     const list = tabs.flatMap((t): { kind: string; name?: string; text?: string; database?: string }[] => (t.kind === 'query' ? [{ kind: 'sql', text: texts.current[t.id] ?? t.text }] : t.kind === 'table' ? [{ kind: 'table', name: recentKey(t.obj), database: showing(sid)?.database ?? i.database }] : []))
-    api('PUT', '/state/tabs' + qs({ conn: i.name }), autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list).then(() => { tabsUnsaved.current = false },
+    api('PUT', '/state/tabs' + qs({ conn: i.name, session: sid }), autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list).then(() => { tabsUnsaved.current = false },
       (e) => { if (e instanceof ApiError && !tabsUnsaved.current) { tabsUnsaved.current = true; notify(`Could not remember the open tabs: ${e.message}`) } }) // once until it works again; no answer at all is said elsewhere
   }
   persistTabs.current = (carry = {}) => saveTabs(sid, {
@@ -1048,30 +1049,36 @@ const START_H1 = 'm-0 text-display leading-[1.1] tracking-[-.02em] font-semibold
 
 // Ended is what a reload finds when the server no longer has the session. The tabs this browser tab had are still in its storage, SQL
 // included, so it can connect again with them; they are dropped on the way back to the list.
-function Ended({ sid, message }: { sid: string; message: string }) {
+function Ended({ sid, error: why }: { sid: string; error: Error }) {
   const nav = useNavigate()
   const [{ name, tabs: kept }] = useState(() => ({ name: Object.entries(openSessions()).find(([, s]) => s === sid)?.[0], tabs: loadTabs(sid) }))
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  // 410: the session is there, but its connection was edited or deleted since, so its name means another place now
+  const old: { changed: 'edited' | 'deleted'; on: string } | undefined = why instanceof ApiError && why.status === 410 ? why.body : undefined
+  const conns = useQuery({ queryKey: ['conns'], queryFn: () => api<Connection[]>('GET', '/connections'), enabled: !!old })
+  const can = !!name && (!old || !!conns.data?.some((c) => c.Name === name))
+  const leave = () => { if (old) api('DELETE', `/sessions/${sid}`).catch(() => {}); forget(sid) }
   const again = async () => {
     setBusy(true); setError('')
     try {
       let at = await openSession(name!), tabs = kept
       // the connection was edited, or manydb runs with another configuration: the SQL in the tabs was written for the other server
-      if (tabs?.tabs.length && tabs.place && at.place && tabs.place !== at.place && !(await confirm(`${name} goes to another server now`, 'The open tabs and their SQL are of the one before.', 'Open them here', 'Start without them'))) tabs = null
+      if (old) { if (tabs?.tabs.length && !(await confirm('Take the open tabs along?', `The tabs and their SQL are of the old workspace, on ${old.on}.`, 'Open them here', 'Start without them'))) tabs = null }
+      else if (tabs?.tabs.length && tabs.place && at.place && tabs.place !== at.place && !(await confirm(`${name} goes to another server now`, 'The open tabs and their SQL are of the one before.', 'Open them here', 'Start without them'))) tabs = null
       // not there any more: the tables of the other database stay closed, and the workspace says so (tabsFor)
-      if (tabs?.database && at.database !== tabs.database) at = await api<SessionInfo>('POST', `/sessions/${at.id}/database`, { Name: tabs.database }).catch(() => at)
+      if (!old && tabs?.database && at.database !== tabs.database) at = await api<SessionInfo>('POST', `/sessions/${at.id}/database`, { Name: tabs.database }).catch(() => at)
       if (tabs) saveTabs(at.id, tabs)
-      forget(sid); nav({ to: '/s/$sessionId', params: { sessionId: at.id } })
+      leave(); nav({ to: '/s/$sessionId', params: { sessionId: at.id } })
     } catch (e) { setBusy(false); setError(e instanceof Error ? e.message : String(e)) }
   }
   return (
     <div className="min-h-full"><div className="max-w-[920px] mx-auto px-10 pt-16 pb-20 max-[760px]:px-5 max-[760px]:pt-10 max-[760px]:pb-12">
-      <header><h1 className={START_H1}>This session has ended</h1></header>
-      <p className="mt-3 mb-0 max-w-[56ch] text-title leading-normal text-ink-2 text-pretty">{/no such session/i.test(message) ? 'It was closed, or the server restarted.' : `${message.replace(/^./, (c) => c.toUpperCase()).replace(/\.$/, '')}.`} {name ? (kept?.tabs.length ? 'Connecting again brings back the open tabs and their SQL.' : '') : 'Connect again from the connections list.'}</p>
+      <header><h1 className={START_H1}>{old ? old.changed === 'edited' && name ? `${name} was edited` : `This connection was ${old.changed}` : 'This session has ended'}</h1></header>
+      <p className="mt-3 mb-0 max-w-[56ch] text-title leading-normal text-ink-2 text-pretty">{old ? `This workspace was opened before that and is still on ${old.on}. Leaving this page closes it.` : /no such session/i.test(why.message) ? 'It was closed, or the server restarted.' : `${why.message.replace(/^./, (c) => c.toUpperCase()).replace(/\.$/, '')}.`} {old ? '' : name ? (kept?.tabs.length ? 'Connecting again brings back the open tabs and their SQL.' : '') : 'Connect again from the connections list.'}</p>
       {error && <p role="alert" className="mt-4 mb-0 max-w-[56ch] text-del">{error}</p>}
       <p className="mt-6 mb-0 flex flex-wrap gap-2">
-        {name && <button className="btn-primary" disabled={busy} onClick={again}>{busy ? 'Connecting…' : `Connect to ${name} again`}</button>}
-        <button className={name ? '' : 'btn-primary'} onClick={() => { forget(sid); nav({ to: '/' }) }}>Back to connections</button>
+        {can && <button className="btn-primary" disabled={busy} onClick={again}>{busy ? 'Connecting…' : old ? `Connect to ${name} as it is now` : `Connect to ${name} again`}</button>}
+        <button className={can ? '' : 'btn-primary'} onClick={() => { leave(); nav({ to: '/' }) }}>Back to connections</button>
       </p>
     </div></div>
   )
