@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ApiError, api, type Gate, type Plan } from '../../utils/api'
+import { ApiError, api, type Gate, type Plan, type SessionInfo } from '../../utils/api'
 import { openInWindow } from '../../utils/binary'
 import { enterSubmits } from '../../utils/forms'
 import { askSecret, enterAnswers, isDanger, setPromptHost, typedOk, type PromptReq } from '../../utils/prompts'
@@ -11,13 +11,28 @@ import { saveFailed } from '../../utils/failure'
 export { ask, askMatch, askSecret, confirm } from '../../utils/prompts'
 
 // openSession opens a saved connection. A password = "ask" connection answers 422 passwordRequired: the password is asked for here and the call retried.
-export async function openSession(name: string): Promise<{ id: string }> {
-  const open = (body: Record<string, string>) => api<{ id: string }>('POST', '/sessions', body)
+export async function openSession(name: string): Promise<SessionInfo> {
+  const open = (body: Record<string, string>) => api<SessionInfo>('POST', '/sessions', body)
   try { return await open({ Name: name }) } catch (e) {
     if (!(e instanceof ApiError && e.status === 422 && e.body.passwordRequired)) throw e
     const pw = await askSecret(`Password for ${name}`)
     if (pw === null) throw new Error('Cancelled')
     return open({ Name: name, Password: pw })
+  }
+}
+
+// openAgain opens a second session in the place of was, on the same database and schema: a connection opens on its default
+// database, where the tabs and their unsent changes would belong to other tables of the same names. It fails rather than land there.
+export async function openAgain(was: SessionInfo): Promise<SessionInfo> {
+  let at = await openSession(was.name)
+  try {
+    if (at.database !== was.database) at = await api<SessionInfo>('POST', `/sessions/${at.id}/database`, { Name: was.database })
+    if (at.database !== was.database) throw new Error(`the connection opened on ${at.database || 'another database'}, not on ${was.database}`)
+    if (was.schema && at.schema !== was.schema && was.caps.Schemas) at = await api<SessionInfo>('POST', `/sessions/${at.id}/schema`, { Name: was.schema })
+    return at
+  } catch (e) {
+    api('DELETE', `/sessions/${at.id}`).catch(() => {})
+    throw e
   }
 }
 

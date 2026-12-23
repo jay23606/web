@@ -5,7 +5,7 @@ import { saver } from '../utils/draft'
 import { show, showing, type Place } from '../utils/showing'
 import { api, ApiError, cancelInflight, clip, download, encPath, inflightCount, openWindow, signOut, postQuery, qs, RAN, recentKey, sameRef, saveBlob, switchSchema, type Connection, type FilterSet, type Meta, type ObjRef, type Plan, type SavedRef, type SessionInfo } from '../utils/api'
 import { DataTab } from '../components/grid/DataTab'
-import { Dialog, PlanDialog, ask, askMatch, confirm, openSession } from '../components/shell/Dialogs'
+import { Dialog, PlanDialog, ask, askMatch, confirm, openAgain, openSession } from '../components/shell/Dialogs'
 import { DataDiffDialog } from '../components/tools/DataDiffDialog'
 import { FakeDataDialog } from '../components/tools/FakeDataDialog'
 import { SchemaDiffDialog } from '../components/tools/SchemaDiffDialog'
@@ -406,7 +406,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   }
   const reconnect = async () => { // a fresh session for the same connection; the old one is closed once the new one is up
     try {
-      const r = await openSession(i.name)
+      const r = await openAgain(i)
       persistTabs.current(Object.fromEntries(tabs.flatMap((t) => { const c = holds.current[t.id]?.(); return c ? [[t.id, hold(c)]] : [] })))
       const sv = loadTabs(sid); if (sv) saveTabs(r.id, sv) // the new session starts with the tabs this one had
       await api('DELETE', `/sessions/${sid}`).catch(() => {})
