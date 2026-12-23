@@ -779,7 +779,7 @@ test.describe('editing', () => {
   })
   // without an open result Load more runs the statement again: what comes back in another order replaces the result, and that is said
   test('Load more on a statement that answers in another order replaces the rows', async ({ page }) => {
-    await connect(page)
+    await connect(page, 'shop')
     const nums = 'with recursive n(i) as (select 1 union all select i + 1 from n where i < 700) select i from n order by '
     await runSQL(page, nums + 'i')
     const button = page.getByRole('button', { name: 'Load more', exact: true }).last(), order = page.getByText('its rows came in another order')
