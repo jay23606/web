@@ -19,8 +19,9 @@ export function Layer({ onClose, children }: { onClose: () => void; children: Re
     window.addEventListener('keydown', key)
     window.addEventListener('blur', off)
     window.addEventListener('resize', off)
-    window.addEventListener('scroll', scroll, true)
-    return () => { open--; window.removeEventListener('keydown', key); window.removeEventListener('blur', off); window.removeEventListener('resize', off); window.removeEventListener('scroll', scroll, true) }
+    // from the next frame on: the click that opened the menu may have scrolled its half hidden button into view, and that event is still to come
+    const later = requestAnimationFrame(() => window.addEventListener('scroll', scroll, true))
+    return () => { open--; cancelAnimationFrame(later); window.removeEventListener('keydown', key); window.removeEventListener('blur', off); window.removeEventListener('resize', off); window.removeEventListener('scroll', scroll, true) }
   }, [])
   // at() and atPoint() clamp with the width they were given; a CSS-sized menu that came out wider is pulled back inside here
   const box = useRef<HTMLDivElement>(null)
