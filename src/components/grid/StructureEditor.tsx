@@ -47,7 +47,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns = [], 
   const loaded = creating || (!columns.length ? false : (!caps.Indexes || idxQ.isSuccess || idxQ.isError) && (!caps.ForeignKeys || fkQ.isSuccess || fkQ.isError))
   const base = useMemo<Draft>(() => (creating
     ? { name: obj.Name, cols: [{ orig: '', name: 'id', type: types[0] ?? 'integer', nullable: false, def: '', pk: true, extra: '' }], idx: [], fks: [] }
-    : draftOf(obj.Name, columns, idxQ.data ?? [], fkQ.data ?? [])),
+    : draftOf(obj.Name, columns, idxQ.data ?? [], fkQ.data ?? [], obj.Schema)),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [creating, obj.Name, columns, idxQ.data, fkQ.data])
   const [d, setD] = useState<Draft>(base)

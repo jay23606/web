@@ -16,7 +16,7 @@ export function FkDialog({ sid, from, col, to, onPlan, onClose }: { sid: string;
   const q = (what: string) => `/sessions/${sid}/object/${what}?${new URLSearchParams({ schema: from.ref.Schema, name: from.ref.Name, kind: from.ref.Kind })}`
   const defQ = useQuery({ queryKey: ['fkdef', sid, from.ref], gcTime: 0, queryFn: async () => {
     const [cols, idx, fks] = await Promise.all([api<any[]>('GET', q('columns')), api<any[]>('GET', q('indexes')).catch(() => []), api<any[]>('GET', q('fks')).catch(() => [])])
-    return draftOf(from.ref.Name, cols, idx, fks)
+    return draftOf(from.ref.Name, cols, idx, fks, from.ref.Schema)
   } })
   const first = to.columns.find((c) => c.pk)?.name ?? to.columns.find((c) => c.name === col)?.name ?? to.columns[0]?.name ?? ''
   const [pairs, setPairs] = useState<[string, string][]>([[col, first]])
