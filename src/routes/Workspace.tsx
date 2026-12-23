@@ -598,7 +598,15 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       case 'copy_name': return void copyText(db).then(() => notify('Copied the name'), (e) => notify(String(e)))
       case 'new_database': return kick('new_database')
       case 'rename': { const n = await ask(`Rename ${db} to`, db); if (n && n !== db) dbAdmin('rename_database', db, { new_name: n }); return }
-      case 'drop': { const t = await askMatch(`Type ${db} to drop it`, db, `On ${i.name}`); if (t === null) return; if (t !== db) return notify('The names did not match; nothing dropped.'); return dbAdmin('drop_database', db) }
+      case 'drop': {
+        const noun = i.caps.DatabaseNoun || 'database', empties = !!i.caps.NoNewDB // Redis: a db index is emptied, and only the open one can be
+        if (empties && db !== i.database) return notify(`only the open ${noun} can be emptied; open ${db} first`)
+        if (!empties && db === i.database) return notify('the open database cannot be dropped; open another one first')
+        const t = await askMatch(empties ? `Empty ${noun} ${db}? This deletes everything in it. Type ${db} to confirm` : `Type ${db} to drop it`, db, `On ${i.name}`)
+        if (t === null) return
+        if (t !== db) return notify(`The names did not match; nothing ${empties ? 'deleted' : 'dropped'}.`)
+        return dbAdmin('drop_database', db)
+      }
     }
   }
   const onPlugin = () => {
@@ -1177,14 +1185,13 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
   const renameQuery = async (s: { Path: string; Name: string }) => {
     const n = (await ask('Rename saved query', s.Name))?.trim()
     if (!n || n === s.Name) return
-    const dirPart = s.Path.includes('/') ? s.Path.slice(0, s.Path.lastIndexOf('/') + 1) : ''
-    try { await api('POST', '/queries/rename', { from: s.Path, to: dirPart + (n.endsWith('.sql') ? n : n + '.sql') }); saved.refetch() } catch (e) { fail('Could not rename')(e) }
+    try { await api('POST', '/queries/rename', { from: s.Path, name: n }); saved.refetch() } catch (e) { fail('Could not rename')(e) }
   }
   const delQuery = async (s: { Path: string; Name: string }) => {
     if (!(await confirm(`Delete the saved query ${s.Name}?`, undefined, 'Delete'))) return
     try { await api('DELETE', '/queries/' + encPath(s.Path)); saved.refetch() } catch (e) { fail('Could not delete')(e) }
   }
-  const moveQuery = async (s: { Path: string }, folder: string) => { // POST /queries/rename moves the file; a folder is part of the path
+  const moveQuery = async (s: { Path: string }, folder: string) => { // the same file name in another folder: the query keeps its name
     const base = s.Path.slice(s.Path.lastIndexOf('/') + 1), to = (folder ? folder.replace(/\/$/, '') + '/' : '') + base
     if (to === s.Path) return
     try { await api('POST', '/queries/rename', { from: s.Path, to }); saved.refetch() } catch (e) { fail('Could not move')(e) }
