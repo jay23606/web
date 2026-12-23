@@ -68,6 +68,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const [deletes, setDeletes] = useState<Set<string>>(carried?.pend.deletes ?? new Set())
   const [inserts, setInserts] = useState<Insert[]>(carried?.pend.inserts ?? [])
   const [selected, setSelected] = useState<string | null>(null)
+  // Rows marked with the box before their number: any rows of the page, so Delete, Duplicate, Set value and Copy can work on a set that
+  // is not a run (selectedRows). The keys are of this page's rows: a new page, sort, filter or reload starts with none.
+  const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set())
+  const mark = (keys: string[], on: boolean) => setMarked((m) => { const n = new Set(m); for (const k of keys) { if (on) n.add(k); else n.delete(k) } return n })
   const [detail, setDetail] = useState(false)
   const [cell, setCell] = useState<CellTarget | null>(null)
   const [trayOpen, setTrayOpen] = useState(true)
@@ -297,7 +301,9 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
 
   const addRow = () => { record(); const id = nextId.current++; setInserts((l) => [...l, { id, vals: {} }]); setSelected('n' + id); setFocusCell({ row: 'n' + id, col: Math.max(0, res?.columns.findIndex((c) => !c.pk) ?? 0), n: ++focusN.current }) } // the grid scrolls to the new row
   // the row actions cover the shift-selected rows, else the cursor row
-  const picked = selectedRows(rows, cursor.range, selected), keepRows = picked.length > 0 && picked.every((r) => r.state === 'deleted')
+  useEffect(() => { setMarked((m) => (m.size ? new Set() : m)) }, [rowsQ.data])
+  const picked = selectedRows(rows, cursor.range, selected, marked), keepRows = picked.length > 0 && picked.every((r) => r.state === 'deleted')
+  const nMarked = marked.size ? rows.reduce((n, r) => n + (marked.has(r.key) ? 1 : 0), 0) : 0 // of the rows that are there: a new row that was taken back keeps no mark
   const duplicate = () => {
     if (!picked.length || !res) return
     record()
@@ -521,7 +527,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     reload_tab: reload, filters: () => setShowBar(!showBar), columns: () => colsMenu.current?.toggle(),
     add_row: () => (view === 'structure' ? structCtl.current?.add() : canChange(addRow)), duplicate_rows: () => canChange(duplicate), delete_rows: () => (view === 'structure' ? structCtl.current?.del() : canChange(del)), commit, preview: previewSql, discard,
     undo: () => step(hist.current, undone.current, 'Nothing to undo'), redo: () => step(undone.current, hist.current, 'Nothing to redo'),
-    set_value: () => { if (view === 'structure') return structCtl.current?.toggle(); if (!res?.editable || !selRow || selRow.state === 'deleted') return notify(res?.editable ? 'Select a row first' : 'This result is not editable'); setDlg('setvalue') },
+    set_value: () => { if (view === 'structure') return structCtl.current?.toggle(); if (!res?.editable || !selRows.length) return notify(res?.editable ? 'Select a row first' : 'This result is not editable'); setDlg('setvalue') },
     paste_rows: pasteRows, paste_cells: pasteCells, quick_filter: quickFilter, follow_fk: followFk,
     page_settings: () => setDlg('page'), sort_columns: () => setDlg('sort'),
     hide_column: () => { const c = res?.columns[cc()]?.name ?? ''; if (c) colAct('hide_column', c) },
@@ -583,9 +589,12 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         </div>
         <span className="flex-1 min-w-0" />
         {view === 'data' && res?.editable && !stale && <div className="tool-group">
-          <button onClick={addRow} title="Add a row (saved on Send changes)">Add row</button>
-          <button onClick={duplicate} disabled={!picked.length} title="Duplicate the selected rows">Duplicate{picked.length > 1 ? ` ${rowsText(picked.length)}` : ''}</button>
-          <button onClick={del} disabled={!picked.length} className={keepRows ? '' : 'hover:text-del'} title={keepRows ? 'Keep the selected rows' : 'Mark the selected rows for deletion'}>{keepRows ? 'Keep' : 'Delete'} {rowsText(picked.length)}</button>
+          {nMarked > 0 && <span className="flex items-center gap-0.5 pl-1 text-ink-2 whitespace-nowrap" role="status"><b className="mr-1 font-semibold text-ink tabular-nums">{nMarked}</b>marked<button className="btn-ghost btn-icon" aria-label="Clear the marks" title="Clear the marks (Esc)" onClick={() => setMarked(new Set())}><Icon n="x" /></button></span>}
+          {nMarked > 0 && <button onClick={() => setDlg('setvalue')} title="Set one column of the marked rows to a value">Set value…</button>}
+          {/* while rows are marked the group is about them, and short: it must not grow so much that marking the first row wraps the bar and pushes the grid down */}
+          {nMarked === 0 && <button onClick={addRow} title="Add a row (saved on Send changes)">Add row</button>}
+          <button onClick={duplicate} disabled={!picked.length} title={nMarked ? `Duplicate the ${rowsText(nMarked)} that ${nMarked === 1 ? 'is' : 'are'} marked` : 'Duplicate the selected rows'}>Duplicate{!nMarked && picked.length > 1 ? ` ${rowsText(picked.length)}` : ''}</button>
+          <button onClick={del} disabled={!picked.length} className={keepRows ? '' : 'hover:text-del'} title={keepRows ? 'Keep the selected rows' : nMarked ? `Delete the ${rowsText(nMarked)} that ${nMarked === 1 ? 'is' : 'are'} marked (sent with Send changes)` : 'Mark the selected rows for deletion'}>{keepRows ? 'Keep' : 'Delete'}{nMarked ? '' : ` ${rowsText(picked.length)}`}</button>
         </div>}
         {view === 'data' && res && !res.editable && <div className="tool-group"><span className="chip" title={readOnlyWhy}>read only</span></div>}
         </div>
@@ -618,7 +627,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
                 <p className="m-0">{hasActive ? 'No rows match these filters.' : res.editable ? 'This table has no rows yet.' : 'This table has no rows.'}</p>
                 <p className="mt-3 mb-0 flex gap-2">{hasActive ? <button onClick={() => change<FilterSet>(setFilters)({ Filters: [], Or: false })}>Clear the filters</button> : res.editable ? <button className="btn-primary" onClick={addRow}>Add a row</button> : null}</p>
               </div>}
-              selected={selected} onSelect={setSelected} onSpace={() => setDetail(!detail)} onHeaderMenu={(col, x, y) => setHmenu({ col, x, y })}
+              selected={selected} onSelect={setSelected} marked={marked} onMark={res.editable && !stale ? mark : undefined} onSpace={() => setDetail(!detail)} onHeaderMenu={(col, x, y) => setHmenu({ col, x, y })}
               zebra={!!cfg(meta, 'table', 'alternatingRows', false)} spatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false} colTips={colTips} onCellMenu={(x, y) => setCmenu({ x, y })} onAddRow={() => res.editable && !stale && addRow()} onAddColumn={addColumn}
               widths={pxWidths} onResize={onResize} focusCell={focusCell} onCursor={(col, r) => setCursor((c) => (c.col === col && JSON.stringify(c.range) === JSON.stringify(r) ? c : { col, range: r }))} onFind={gridFind} /> : <div className="flex-1" />}
             {marks.length > 0 && (
@@ -695,7 +704,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {dlg === 'import' && <ImportDialog sid={sid} table={obj} notify={notify} onClose={() => setDlg('')} onDone={() => setNonce((n) => n + 1)} />}
       {hmenu && <ItemMenu x={hmenu.x} y={hmenu.y} label={`Column ${hmenu.col}`} onClose={() => setHmenu(null)} items={menuItems(listOf(meta.menus, 'header'), {}).filter((it) => it.action !== 'show_all_columns' || hidden.length > 0)} onPick={(it) => colAct(it.action, hmenu.col)} />}
       {cmenu && <ItemMenu x={cmenu.x} y={cmenu.y} label="Cell menu" onClose={() => setCmenu(null)} items={menuItems(listOf(meta.menus, 'grid'), { editable: !!res?.editable && !stale, caps: info.caps })} onPick={(it) => { const f = keyActions[it.action]; if (f) f(); else notify(`${it.label}: not available here`) }} />}
-      {dlg === 'setvalue' && selRow && res && <SetValueDialog sid={sid} schema={obj.Schema} col={res.columns[cc()].name} dialect={info.caps.Dialect} onClose={() => setDlg('')} onPick={(v) => { const c = res.columns[cc()].name; setDlg(''); selRows.forEach((r) => onEdit(r.key, c, v)) }} />}
+      {dlg === 'setvalue' && selRows.length > 0 && res && <SetValueDialog sid={sid} schema={obj.Schema} dialect={info.caps.Dialect} onClose={() => setDlg('')}
+        // the cursor's column when a row has the cursor; for rows that were only marked, the first column that is not the key
+        col={(selected ? res.columns[cc()] : res.columns.find((c) => !c.pk) ?? res.columns[0]).name} columns={res.columns.map((c) => c.name)} rows={selRows.length}
+        onPick={(v, c) => { setDlg(''); selRows.forEach((r) => onEdit(r.key, c, v)) }} />}
       {dlg === 'bulk' && res && <BulkUpdateDialog sid={sid} obj={obj} filters={filters} columns={colNames} first={res.columns.find((c) => !c.pk)?.name} onPlan={toolPlan} onClose={() => setDlg('')} />}
       {dlg === 'sort' && <SortDialog columns={colNames} sort={sort} onClose={() => setDlg('')} onApply={(v) => { setDlg(''); change<Sort[]>(setSortChosen)(v) }} />}
       {dlg === 'page' && <PageDialog limit={limit} offset={offset} onClose={() => setDlg('')} onApply={async (l, o) => { setDlg(''); if (await guard()) { clearPending(); setLimit(l); setOffset(o) } }} />}

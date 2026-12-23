@@ -113,6 +113,12 @@ right: by the column's type, and by its values when it has no type (a `count(*)`
 row is `bg-tint` with its number in the accent; the focused cell is `bg-tint-2` with a 1.5px ring and carries
 `data-selected`.
 
+**Marking rows.** A box stands before each row's number: it shows under the pointer, stays while its row is marked, and
+all of them show once one row is marked (always on a touch screen). The box in the header marks the page; a shift-click
+marks every row from the last one marked; `x` marks the cursor's row and Escape clears the marks. Marked rows wear the
+tint of a selected row. While rows are marked the row actions are about them (how many, Set value, Duplicate, Delete)
+and work on any set of rows, not only a run. Boxes are drawn only where rows can be changed.
+
 **Marks** never change hue: an edited cell is amber with an underline, a deleted row is struck through in coral, a new
 row carries a green number. The changes bar lists every mark as old value struck through next to the new one, and
 nothing is sent until "Send changes".

@@ -251,3 +251,50 @@ test('the table toolbar wraps in two halves: the row actions share their line wi
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
   }
 })
+
+test('rows are marked with the box before their number, and the row actions work on the marked ones', async ({ page }) => {
+  await connect(page)
+  await item(page, 'customers').click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), bar = page.getByRole('toolbar', { name: 'Table toolbar' }), staged = page.getByRole('region', { name: 'Staged changes' })
+  const box = (n: number) => grid.getByRole('checkbox', { name: `Mark row ${n}`, exact: true }), all = grid.getByRole('checkbox', { name: 'Mark all rows on this page' })
+  await expect(grid.getByRole('gridcell', { name: 'Ann', exact: true })).toBeVisible()
+  // two rows that are not next to each other
+  await box(1).check()
+  await box(3).check()
+  await expect(bar.getByRole('status')).toHaveText('2marked')
+  await expect(row(grid, 0)).toHaveAttribute('aria-selected', 'true')
+  await expect(row(grid, 1)).toHaveAttribute('aria-selected', 'false')
+  await expect(bar.getByRole('button', { name: 'Add row', exact: true })).toHaveCount(0) // while rows are marked, the group is about them
+  await bar.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(staged).toContainText('2staged changes')
+  await expect(staged).toContainText('remove')
+  await bar.getByRole('button', { name: 'Keep', exact: true }).click() // the same rows, taken back
+  await expect(staged).toHaveCount(0)
+  // the box in the header marks the page; Escape in the grid clears the marks
+  await all.check()
+  await expect(bar.getByRole('status')).toHaveText('4marked')
+  await expect(bar.getByRole('button', { name: 'Delete', exact: true })).toBeEnabled()
+  await grid.focus()
+  await page.keyboard.press('Escape')
+  await expect(bar.getByRole('status')).toHaveCount(0)
+  await expect(all).not.toBeChecked()
+  await expect(bar.getByRole('button', { name: 'Add row', exact: true })).toBeVisible()
+  // Set value takes the marked rows, not the row the cursor is in, and the cursor's column to start with
+  await grid.getByRole('gridcell', { name: 'Oslo', exact: true }).first().click() // row 1, city
+  await box(2).check()
+  await box(4).check()
+  await bar.getByRole('button', { name: 'Set value…', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Set value of city' })
+  await expect(dialog).toContainText('Sets it in 2 rows')
+  await dialog.getByRole('textbox', { name: 'Value', exact: true }).fill('Lund')
+  await page.keyboard.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await expect(grid.getByRole('gridcell', { name: 'Lund', exact: true })).toHaveCount(2)
+  await expect(cell(grid, 0, 3)).toHaveText('Oslo') // the cursor's own row was not marked
+  await expect(staged).toContainText('2staged changes')
+  // x marks the row the cursor is in
+  await grid.getByRole('gridcell', { name: 'Ann', exact: true }).click()
+  await page.keyboard.press('x')
+  await expect(box(1)).toBeChecked()
+  await expect(bar.getByRole('status')).toHaveText('3marked')
+})

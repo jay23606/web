@@ -32,8 +32,10 @@ export function editedMap(p: Pend): Edits {
   return m
 }
 
-// selectedRows: the rows a row action works on, the shift-selected rectangle's or else the cursor row.
-export function selectedRows<R extends { key: string }>(rows: R[], range: { r0: number; r1: number } | null, cursor: string | null): R[] {
+// selectedRows: the rows a row action works on. The rows marked with their boxes when there are any (any rows of the page, in the order
+// they stand in), else the shift-selected rectangle's, else the cursor row.
+export function selectedRows<R extends { key: string }>(rows: R[], range: { r0: number; r1: number } | null, cursor: string | null, marked?: ReadonlySet<string>): R[] {
+  if (marked?.size) { const l = rows.filter((r) => marked.has(r.key)); if (l.length) return l } // marks of rows that are gone count for nothing
   return range ? rows.slice(range.r0, range.r1 + 1) : rows.filter((r) => r.key === cursor)
 }
 

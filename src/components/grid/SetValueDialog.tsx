@@ -15,8 +15,11 @@ async function expression(e: string, onPick: (v: Val) => void) {
   if (MACROS.has(e.split(/\s+/).filter(Boolean).join('').toLowerCase())) return onPick({ $expr: e })
   if (await confirm('This expression is sent to the database as unescaped SQL. Use it?', e, 'Use it')) onPick({ $expr: e, $advanced: 'true' })
 }
-export function SetValueDialog({ sid, schema, col, dialect, onPick, onClose }: { sid: string; schema: string; col: string; dialect: string; onPick: (v: Val) => void; onClose: () => void }) {
+// col: the column it opens on. columns: the table's, to pick another (a set of marked rows has no cursor to say which). rows: how many rows take the value.
+export function SetValueDialog({ sid, schema, col, columns, rows = 1, dialect, onPick: picked, onClose }: { sid: string; schema: string; col: string; columns?: string[]; rows?: number; dialect: string; onPick: (v: Val, col: string) => void; onClose: () => void }) {
   const [date, setDate] = useState(''), [err, setErr] = useState(''), [expr, setExpr] = useState(''), [seq, setSeq] = useState('')
+  const [c, setC] = useState(col), [text, setText] = useState('')
+  const onPick = (v: Val) => picked(v, c)
   // PostgreSQL: a column can take the next value of a sequence
   const objs = useQuery({ queryKey: ['setvalue-seqs', sid, schema], queryFn: () => api<DbObject[]>('GET', `/sessions/${sid}/objects` + qs({ schema })), enabled: dialect === 'postgres', gcTime: 0 })
   const seqs = (objs.data ?? []).filter((o) => o.Kind === 'sequence').map((o) => {
@@ -33,9 +36,15 @@ export function SetValueDialog({ sid, schema, col, dialect, onPick, onClose }: {
     onPick('\\x' + Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(''))
   }
   return (
-    <Dialog title={`Set value of ${col}`} onClose={onClose}>
-      <div className="flex flex-wrap gap-1.5">
-        <button autoFocus onClick={() => onPick({ $: 'empty' })}>EMPTY</button>
+    <Dialog title={`Set value of ${c}`} onClose={onClose}>
+      {rows > 1 && <p className="m-0 mb-3 text-ink-2">Sets it in <b className="font-semibold text-ink">{rows} rows</b>. Nothing is sent until you choose Send changes.</p>}
+      {columns && columns.length > 1 && <div className="flex items-center gap-2.5 mb-3"><label className="w-24 text-ink-2">Column</label>
+        <Select className={PICK} aria-label="Column" value={c} onChange={setC} options={columns} /></div>}
+      <div className="flex items-center gap-2.5 mb-3"><label className="w-24 text-ink-2">Value</label>
+        <input autoFocus className="flex-1 min-w-0" aria-label="Value" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onPick(text) } }} />
+        <button onClick={() => onPick(text)}>Set value</button></div>
+      <div className="flex flex-wrap gap-1.5 pl-[106px] max-[760px]:pl-0">
+        <button onClick={() => onPick({ $: 'empty' })}>EMPTY</button>
         <button onClick={() => onPick({ $: 'null' })}>NULL</button>
         <button onClick={() => onPick({ $: 'default' })}>DEFAULT</button>
         <button onClick={() => onPick({ $expr: 'NOW()' })}>NOW()</button>

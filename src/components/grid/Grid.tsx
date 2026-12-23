@@ -27,6 +27,10 @@ type Props = {
   onOpen?: (t: CellTarget) => void
   selected?: string | null
   onSelect?: (rowKey: string | null) => void // null: Esc deselected the row
+  // Rows marked with the box before their number: any rows of the page, not only a run of them. The owner's row actions work on them.
+  // Without onMark the grid draws no boxes. The box shows under the pointer, stays while its row is marked, and all of them show once one is.
+  marked?: ReadonlySet<string>
+  onMark?: (keys: string[], on: boolean) => void
   onSpace?: () => void
   ctx?: 'grid' | 'results'
   colRef?: { current: number } // the cursor column, for copy_cells
@@ -82,6 +86,8 @@ const HEAD = 'h-[29px] leading-[29px] font-medium select-none' // and the header
 const FILL = "after:content-[''] after:flex-1 after:border-b after:border-[color:var(--grid-line,color-mix(in_srgb,var(--rule)_72%,transparent))]"
 // the sticky row-number column: its grounds are opaque, for the cells scroll under it
 const LN = 'sticky left-0 z-[2] text-right cursor-pointer text-caption'
+// the box that marks a row: the size of the digits beside it, in the connection's colour when it is on
+const BOX = 'size-[13px] m-0 p-0 flex-none cursor-pointer'
 const SEL_BG = 'bg-[var(--selection,color-mix(in_srgb,var(--accent)_13%,transparent))]' // bg-tint
 const SEL_LN = 'bg-[color-mix(in_srgb,var(--accent)_13%,var(--canvas))]'
 const SEL_FILL = 'after:bg-[var(--cell-selection,color-mix(in_srgb,var(--accent)_13%,transparent))]' // the theme's cell_selection, as styles.css gives the cells
@@ -123,7 +129,7 @@ export const show = (v: Val | undefined, server: string | null): string | null =
 const specialOf = (v: Val | undefined, shown: string | null, isNew: boolean): '' | 'null' | 'empty' | 'default' =>
   shown === null ? 'null' : v !== undefined && typeof v === 'object' && v !== null && '$' in v ? (v.$ === 'default' ? 'default' : v.$ === 'empty' ? 'empty' : '') : isNew && v === undefined ? 'default' : shown === '' && !isNew ? 'empty' : ''
 
-export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, selected, onSelect, onSpace, ctx = 'grid', colRef, onHeaderMenu, pretty, widths, onResize, focusCell, onCursor, onFind, zebra, spatial, colTips, onCellMenu, onAddRow, onAddColumn, empty }: Props) {
+export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, selected, onSelect, marked, onMark, onSpace, ctx = 'grid', colRef, onHeaderMenu, pretty, widths, onResize, focusCell, onCursor, onFind, zebra, spatial, colTips, onCellMenu, onAddRow, onAddColumn, empty }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const [col, setColState] = useState(0) // the cursor column; the cursor row is `selected`
   const setCol = (c: number) => { setColState(c); if (colRef) colRef.current = c }
@@ -145,7 +151,15 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
   const colW = columns.map((c, i) => (drag?.name === idOf(c) ? drag.px : widths?.[idOf(c)] ?? auto[i] ?? COL_W))
   const numeric = useMemo(() => columns.map((c, i) => numericColumn(c.type, i, rows)), [columns, rows])
   const lefts = colW.reduce<number[]>((a, _w, i) => (a.push(i ? a[i - 1] + colW[i - 1] : 0), a), [])
-  const lnW = Math.max(40, Math.ceil(String(rows.length).length * charWidth()) + 18) // six digits and more need a wider number column
+  const lnW = Math.max(40, Math.ceil(String(rows.length).length * charWidth()) + 18) + (onMark ? 20 : 0) // six digits and more need a wider number column; the box of a row stands before its number
+  const anyMarked = !!marked?.size, allMarked = rows.length > 0 && rows.every((r) => marked?.has(r.key))
+  // a shift-click on a box marks every row from the one marked last to this one, as in a list of files
+  const lastMark = useRef(-1), shiftMark = useRef(false)
+  const markAt = (i: number, on: boolean) => {
+    const from = shiftMark.current && lastMark.current >= 0 && lastMark.current < rows.length ? lastMark.current : i
+    onMark?.(rows.slice(Math.min(from, i), Math.max(from, i) + 1).map((r) => r.key), on)
+    lastMark.current = i; shiftMark.current = false
+  }
   const width = lnW + colW.reduce((a, b) => a + b, 0)
   // only the columns near the view are drawn. The cursor's stay in the page (the menus open at them), and so does a header whose edge has the keyboard focus
   const view = useColumnView(scroller)
@@ -223,7 +237,8 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
       case 'PageUp': go(idx - 20, col); break
       case 'Enter': if (idx >= 0) open(rows[idx], col); break
       case ' ': onSpace?.(); break
-      case 'Escape': if (anchor) setAnchor(null); else if (selected) onSelect?.(null); else return; break
+      case 'Escape': if (anchor) setAnchor(null); else if (anyMarked && onMark) onMark([...marked!], false); else if (selected) onSelect?.(null); else return; break
+      case 'x': if (!onMark || idx < 0) return; markAt(idx, !marked?.has(rows[idx].key)); break // marks the cursor's row, as the box before its number does
       case 'ContextMenu': menuAt(); break
       case 'F10': if (!e.shiftKey) return; menuAt(); break
       case '/': if (!onFind) return; onFind(0); break
@@ -236,9 +251,12 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
 
   const heads = table.getHeaderGroups()[0]?.headers ?? []
   return (
-    <div className="flex-1 min-h-0 overflow-auto relative text-small bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-rowcount={rows.length} aria-colcount={columns.length}>
+    <div className="flex-1 min-h-0 overflow-auto relative text-small bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-multiselectable={onMark ? true : undefined} aria-rowcount={rows.length} aria-colcount={columns.length}>
       <div className="sticky top-0 z-[3] flex min-w-full bg-panel border-b border-rule" style={{ width }} data-fill="1" onFocus={(e) => setHeld(Number((e.target as HTMLElement).closest<HTMLElement>('[data-h]')?.dataset.h ?? -1))}>
-        <div className={`${CELL} ${HEAD} ${LN} text-ink-3 bg-panel`} style={{ width: lnW }} aria-hidden>#</div>
+        {onMark
+          ? <div className={`${CELL} ${HEAD} ${LN} flex items-center justify-between text-ink-3 bg-panel cursor-default`} style={{ width: lnW }}>
+            <input type="checkbox" tabIndex={-1} className={BOX} aria-label="Mark all rows on this page" title="Mark all rows on this page" checked={allMarked} ref={(el) => { if (el) el.indeterminate = anyMarked && !allMarked }} onChange={(e) => onMark(rows.map((r) => r.key), e.target.checked)} /><span aria-hidden>#</span></div>
+          : <div className={`${CELL} ${HEAD} ${LN} text-ink-3 bg-panel`} style={{ width: lnW }} aria-hidden>#</div>}
         {drawn.map((c, n) => {
           const h = heads[c]
           const i = sortOf(h.column.id)
@@ -257,21 +275,24 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
       <div className="relative min-w-full" style={{ height: virt.getTotalSize(), width }}>
         {virt.getVirtualItems().map((v) => {
           const row = rows[v.index]
-          const sel = selected === row.key
+          const sel = selected === row.key, mk = !!marked?.has(row.key)
           const del = row.state === 'deleted', isNew = row.state === 'new'
           const band = zebra && v.index % 2 === 1 ? ZEBRA : ''
           return (
-            <div key={row.key} data-rk={row.key} data-fill="1" className={`group flex absolute left-0 w-full ${FILL} ${sel ? SEL_FILL : band ? ZEBRA_FILL : 'hover:after:bg-hover'}`}
-              style={{ top: v.start, height: ROW_H }} role="row" aria-selected={sel}>
-              <div className={`${CELL} ${ROW} ${LN} ${del ? 'line-through decoration-1' : ''} ${sel ? SEL_LN : 'bg-canvas group-hover:bg-[color-mix(in_srgb,var(--ink)_6%,var(--canvas))]'} ${isNew ? 'text-new' : sel ? 'text-accent-ink' : del ? 'text-del' : 'text-ink-3'} ${
-                sel ? 'font-semibold shadow-[inset_2px_0_0_var(--accent)]' : isNew ? 'font-semibold shadow-[inset_2px_0_0_var(--new)]' : ''}`} style={{ width: lnW }} role="rowheader" aria-label={row.state === 'new' ? 'New row, select' : `Row ${v.index + 1}, select`} onClick={() => onSelect?.(row.key)}>{row.state === 'new' ? '+' : v.index + 1}</div>
+            <div key={row.key} data-rk={row.key} data-fill="1" className={`group flex absolute left-0 w-full ${FILL} ${sel || mk ? SEL_FILL : band ? ZEBRA_FILL : 'hover:after:bg-hover'}`}
+              style={{ top: v.start, height: ROW_H }} role="row" aria-selected={sel || mk}>
+              <div className={`${CELL} ${ROW} ${LN} ${onMark ? 'flex items-center justify-between' : ''} ${del ? 'line-through decoration-1' : ''} ${sel || mk ? SEL_LN : 'bg-canvas group-hover:bg-[color-mix(in_srgb,var(--ink)_6%,var(--canvas))]'} ${isNew ? 'text-new' : sel ? 'text-accent-ink' : del ? 'text-del' : 'text-ink-3'} ${
+                sel ? 'font-semibold shadow-[inset_2px_0_0_var(--accent)]' : isNew ? 'font-semibold shadow-[inset_2px_0_0_var(--new)]' : ''}`} style={{ width: lnW }} role="rowheader" aria-label={row.state === 'new' ? 'New row, select' : `Row ${v.index + 1}, select`} onClick={() => onSelect?.(row.key)}>
+                {onMark && <input type="checkbox" tabIndex={-1} className={`${BOX} ${mk || anyMarked ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'}`} aria-label={row.state === 'new' ? 'Mark the new row' : `Mark row ${v.index + 1}`} title="Mark this row (x). Shift-click marks every row from the last one marked." checked={mk}
+                  onClick={(e) => { e.stopPropagation(); shiftMark.current = e.shiftKey }} onChange={(e) => markAt(v.index, e.target.checked)} />}
+                <span>{row.state === 'new' ? '+' : v.index + 1}</span></div>
               {drawn.map((i, n) => {
                 const c = columns[i]
                 const ed = edited?.[row.key]?.[c.name]
                 const val = show(ed, row.cells[i])
                 const kind = specialOf(ed, val, isNew)
                 const wkt = spatial && val ? cellWkt(val) : null
-                const cur = sel && col === i, picked = ed === undefined && (sel || inRange(v.index, i)) // picked: styles.css puts the theme's cell_selection on it
+                const cur = sel && col === i, picked = ed === undefined && (sel || mk || inRange(v.index, i)) // picked: styles.css puts the theme's cell_selection on it
                 return (
                   <div key={idOf(c)} data-c={i} role="gridcell" aria-colindex={i + 1} aria-selected={sel && col === i} data-selected={picked ? '' : undefined} className={`${CELL} ${ROW} ${numeric[i] ? 'text-right' : ''} ${kind ? 'italic' : ''} ${
                       del ? 'text-del line-through decoration-1' : ed !== undefined ? 'text-edit' : kind ? (picked ? 'text-ink-2' : 'text-ink-3') : ''} ${
