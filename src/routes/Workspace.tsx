@@ -18,7 +18,7 @@ import { JobsDrawer, useJobs } from '../components/admin/JobsDrawer'
 import { LOCK_EVENT } from '../components/shell/Lock'
 import { ImportDialog } from '../components/tools/ImportDialog'
 import { filterMenu, whyNot } from '../utils/menus'
-import { openRecentFile, openSqlFile, revealPath } from '../utils/files'
+import { openRecentFile, openSqlFile, revealPath, sqlText } from '../utils/files'
 import { QueryTab } from '../components/query/QueryTab'
 import type { Query } from '../utils/querybuild'
 import { Splitter } from '../components/shell/Splitter'
@@ -414,7 +414,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (!f) return
     e.preventDefault()
     if (t.kind === 'table' && t.obj.Kind === 'table' && /\.(csv|tsv|json|sql)$/i.test(f.name)) return setDropImport({ obj: t.obj, file: f })
-    if (/\.sql$/i.test(f.name)) return void f.text().then(newQuery)
+    if (/\.sql$/i.test(f.name)) return void sqlText(f).then(newQuery, (e) => notify(e.message))
     notify(t.kind === 'table' ? 'Drop a CSV, JSON or SQL file to import it into this table' : 'Drop a .sql file to open it')
   }
   // Log out: asks about unsent changes like closing every tab, closes this browser tab's sessions, forgets the token and the login cookie
@@ -676,7 +676,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       case 'prev_workspace': return cycle(-1)
       case 'connection_details': return setInfoDlg(true)
       case 'settings': return setSettingsDlg(true)
-      case 'open_file': return void openSqlFile().then(withFile)
+      case 'open_file': return void openSqlFile().then(withFile, (e) => notify(e.message))
       case 'open_recent': return setRecentDlg(true)
       case 'close_other_connections': return closeOtherConns()
       case 'cancel_queries': return cancelQueries()
@@ -936,7 +936,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {safeDlg && <SafeModeDialog sid={sid} info={i} onClose={() => setSafeDlg(false)} onDone={() => { setSafeDlg(false); qc.invalidateQueries({ queryKey: ['session', sid] }) }} />}
       {infoDlg && <DetailsDialog sid={sid} info={i} onClose={() => setInfoDlg(false)} onSaved={() => { setInfoDlg(false); qc.invalidateQueries({ queryKey: ['session', sid] }) }} />}
       {settingsDlg && <SettingsDialog notify={notify} onClose={() => setSettingsDlg(false)} />}
-      {recentDlg && <RecentDialog onClose={() => setRecentDlg(false)} onPick={(e) => openRecentFile(e).then(withFile)} />}
+      {recentDlg && <RecentDialog onClose={() => setRecentDlg(false)} onPick={(e) => openRecentFile(e).then(withFile, (e) => notify(e.message))} />}
       {palette && <PaletteHost sid={sid} info={i} dbs={dbs.data?.databases ?? []} bindings={bindings} onTable={(o, nt) => openObj(o, true, undefined, !!nt)} onSql={newQuery} onDb={switchDb} onAction={(a) => act.current(a)} onNotify={notify} onClose={() => setPalette(false)} />}
       {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => { const closed = afterPlan(plan.then); setPlan(null); objectsChanged(qc, sid); qc.invalidateQueries(); notify(closed ? `Changes sent.${closed}` : 'Changes sent') }} />}
       {pending && machine.current && (
@@ -1209,7 +1209,7 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
   const menuKey = (e: React.KeyboardEvent, m: { h?: { id: string; sql: string }; s?: QRow }) => { if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) openMenu(e, m) }
   const readFile = (e: React.ChangeEvent<HTMLInputElement>, then: (name: string, text: string) => Promise<void> | void) => {
     const f = e.target.files?.[0]; e.target.value = ''
-    if (f) f.text().then((t) => then(f.name, t))
+    if (f) sqlText(f).then((t) => then(f.name, t), (e) => notify(e.message))
   }
   return (
     <div className="relative w-[clamp(240px,var(--dr-w,340px),34vw)] flex-none border-l border-rule flex flex-col min-h-0 bg-[var(--sidebar-bg,var(--panel))] max-[760px]:fixed max-[760px]:z-30 max-[760px]:inset-0 max-[760px]:w-full">
