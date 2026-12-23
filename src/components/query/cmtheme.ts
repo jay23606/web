@@ -18,11 +18,12 @@ const colours = HighlightStyle.define([
 
 const chrome = EditorView.theme({
   '&': { color: 'var(--ink)', backgroundColor: 'var(--canvas)' },
-  '.cm-scroller': { fontFamily: 'inherit' }, // CodeMirror sets plain monospace here, inside the .cm-editor the stylesheet gives the data face
-  '.cm-content': { caretColor: 'var(--ink)', padding: '6px 0' },
-  '.cm-line': { padding: '0 8px' },
-  '.cm-gutters': { backgroundColor: 'var(--canvas)', color: 'var(--ink-3)', borderRight: '1px solid var(--rule)' },
-  '.cm-lineNumbers .cm-gutterElement': { padding: '0 10px 0 12px', minWidth: '3.2em' },
+  '.cm-scroller': { fontFamily: 'inherit', lineHeight: '1.65' }, // CodeMirror sets plain monospace here, inside the .cm-editor the stylesheet gives the data face
+  '.cm-content': { caretColor: 'var(--ink)', padding: '8px 0' },
+  '.cm-line': { padding: '0 12px' },
+  '.cm-gutters': { backgroundColor: 'var(--canvas)', color: 'var(--ink-3)', borderRight: '1px solid var(--rule)' }, // styles.css softens the line to the hairline of a grid
+  // the numbers are smaller than the text (styles.css) and take the text's line, so both sit on one baseline
+  '.cm-lineNumbers .cm-gutterElement': { padding: '0 6px 0 12px', minWidth: '3.2em', lineHeight: 'calc((var(--fs, 13px) - 0.5px) * 1.65)' },
   '.cm-activeLineGutter': { color: 'var(--ink-2)' }, // the active line's ground is in styles.css
   '.cm-matchingBracket, &.cm-focused .cm-matchingBracket': { backgroundColor: 'color-mix(in srgb, var(--accent) 22%, transparent)', outline: '1px solid color-mix(in srgb, var(--accent) 50%, transparent)' },
   '.cm-nonmatchingBracket, &.cm-focused .cm-nonmatchingBracket': { backgroundColor: 'color-mix(in srgb, var(--del) 25%, transparent)' },
@@ -36,6 +37,12 @@ const chrome = EditorView.theme({
   '.cm-completionDetail': { color: 'var(--ink-3)', fontStyle: 'normal', marginLeft: '8px' },
   '.cm-completionIcon': { color: 'var(--ink-3)' },
   '.cm-completionMatchedText': { textDecoration: 'none', color: 'var(--accent)', fontWeight: '600' },
+  // the editor's own find panel: CodeMirror draws its buttons and fields with a gradient and a grey edge of their own
+  '.cm-panel.cm-search': { padding: '6px 32px 6px 10px', '& label': { fontSize: 'inherit' }, '& input[type=checkbox]': { verticalAlign: '-2px' }, '& [name=close]': { top: '4px', right: '8px', fontSize: 'var(--text-title)', color: 'var(--ink-2)' } },
+  '.cm-button': { backgroundImage: 'none', backgroundColor: 'color-mix(in srgb, var(--ink) 8%, transparent)', border: '1px solid transparent', borderRadius: '6px', padding: '1px 8px', fontSize: 'inherit' },
+  '.cm-button:hover': { backgroundColor: 'color-mix(in srgb, var(--ink) 14%, transparent)' },
+  '.cm-button:active': { backgroundImage: 'none' },
+  '.cm-textfield': { backgroundColor: 'var(--canvas)', border: '1px solid var(--rule-2)', borderRadius: '6px', padding: '1px 8px', fontSize: 'inherit' },
   '.cm-placeholder': { color: 'var(--ink-3)' },
 })
 

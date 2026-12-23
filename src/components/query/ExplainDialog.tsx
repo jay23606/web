@@ -16,16 +16,16 @@ export function ExplainDialog({ sid, body, onClose, onSql, notify }: { sid: stri
       {q.isLoading && <div className="text-ink-2">Planning…</div>}
       {q.error && <div className="text-del whitespace-pre-wrap">{msg(q.error)}</div>}
       {q.data && <>
-        <pre className="mb-3">{q.data.statement}</pre>
-        <div className="font-mono text-body max-h-[50vh] overflow-auto" role="tree" aria-label="Query plan">
+        <pre>{q.data.statement}</pre>
+        <div className="font-mono text-small mt-3 max-h-[50vh] overflow-auto overscroll-contain" role="tree" aria-label="Query plan">
           {q.data.nodes.map((n, i) => (
-            <div key={i} role="treeitem" aria-level={n.depth + 1} className="flex gap-3 py-0.5 border-b border-rule" style={{ paddingLeft: n.depth * 18 }}>
+            <div key={i} role="treeitem" aria-level={n.depth + 1} className="flex gap-3 py-1 border-b border-hair" style={{ paddingLeft: n.depth * 18 }}>
               <span className="flex-1 min-w-0 wrap-anywhere"><span className="text-ink-3">{n.depth ? '└ ' : ''}</span>{n.label}</span>
               {n.cost && <span className="text-ink-2 whitespace-nowrap">cost {n.cost}</span>}
               {n.rows && <span className="text-ink-2 whitespace-nowrap">rows {n.rows}</span>}
             </div>
           ))}
-          {!q.data.nodes.length && <div className="text-ink-2">The plan is empty.</div>}
+          {!q.data.nodes.length && <div className="font-sans text-body text-ink-2">The plan is empty.</div>}
         </div>
         {q.data.suggestions && <Suggestions a={q.data} onSql={onSql && ((t) => { onClose(); onSql(t) })} notify={notify} />}
       </>}
@@ -38,8 +38,8 @@ export function ExplainDialog({ sid, body, onClose, onSql, notify }: { sid: stri
 function Suggestions({ a, onSql, notify }: { a: Answer; onSql?: (text: string) => void; notify: (m: string) => void }) {
   const list = a.suggestions ?? []
   return (
-    <section aria-label="Index suggestions" className="mt-4 text-body">
-      <h3 className="m-0 mb-1.5 text-body">Index suggestions</h3>
+    <section aria-label="Index suggestions" className="mt-5 text-body">
+      <h3 className="m-0 mb-1.5 text-body font-semibold">Index suggestions</h3>
       {a.suggestError && <div className="text-del" role="alert">Could not be checked: {a.suggestError}</div>}
       {!list.length && !a.suggestError && <div className="text-ink-2">None: {a.noSuggestion}</div>}
       {list.map((s) => (
@@ -52,7 +52,7 @@ function Suggestions({ a, onSql, notify }: { a: Answer; onSql?: (text: string) =
           </div>
         </div>
       ))}
-      {list.length > 0 && <div className="text-ink-2">{a.indexNote}</div>}
+      {list.length > 0 && <div className="text-small text-ink-2">{a.indexNote}</div>}
     </section>
   )
 }
