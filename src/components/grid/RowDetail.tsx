@@ -40,7 +40,7 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
   const commit = (name: string, val: string | null) => { setEditing(null); const v = keepBreaks(val ?? '', draft); if (v !== (val ?? '')) onSet(name, v) }
   const quick = (name: string, v: Val) => { setEditing(null); onSet(name, v) }
   return (
-    <div className="relative w-[clamp(240px,var(--dr-w,340px),34vw)] flex-none border-l border-rule flex flex-col min-h-0 bg-panel max-[760px]:fixed max-[760px]:inset-0 max-[760px]:z-30 max-[760px]:w-full" role="region" aria-label="Row details" data-ctx="detail" tabIndex={0}>
+    <div className="relative w-[clamp(240px,var(--dr-w,300px),34vw)] flex-none border-l border-rule flex flex-col min-h-0 bg-panel max-[760px]:fixed max-[760px]:inset-0 max-[760px]:z-30 max-[760px]:w-full" role="region" aria-label="Row details" data-ctx="detail" tabIndex={0}>
       <Splitter pane="dr" edge="left" label="Resize the side panel" />
       <div className="flex flex-none items-center pl-3.5 pr-1.5 pt-2 pb-1.5"><strong className="flex-1 min-w-0 truncate text-body font-semibold">Row details</strong><button className="btn-ghost btn-icon" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
       <label className="flex-none mx-2.5 mb-2 flex items-center gap-1.5 h-7 px-2 rounded-md bg-canvas border border-rule text-ink-3 focus-within:border-ink"><Icon n="search" /><input className="flex-1 min-w-0 border-0 bg-transparent p-0 font-sans text-body text-ink focus-visible:outline-none" aria-label="Search for field" placeholder="Search for field…" value={fieldQ} onChange={(e) => onFieldQ(e.target.value)} /></label>
@@ -52,9 +52,9 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
           const val = show(ed, cells[i])
           const open = editing === c.name
           return (
-            <div key={c.name} ref={hit ? hitRef : undefined} className={`pl-3.5 pr-2.5 py-2 border-b border-hair ${editable && !open ? 'cursor-pointer' : ''} ${ed !== undefined ? 'shadow-[inset_2px_0_0_var(--edit)]' : ''} ${hit ? 'bg-tint' : editable && !open ? 'hover:bg-hover' : ''}`}
+            <div key={c.name} ref={hit ? hitRef : undefined} className={`pl-3.5 pr-2.5 py-[7px] border-b border-hair ${editable && !open ? 'cursor-pointer' : ''} ${ed !== undefined ? 'shadow-[inset_2px_0_0_var(--edit)]' : ''} ${hit ? 'bg-tint' : editable && !open ? 'hover:bg-hover' : ''}`}
               onClick={() => !open && begin(c.name, val)} title={editable && !open ? 'Click to edit' : undefined}>
-              <div className="font-mono text-small text-ink-2 min-h-6 mb-0.5 flex items-center gap-[5px]">{c.pk && <Icon n="key" size={8} className="text-accent-ink" />}<span className="font-medium wrap-anywhere">{c.name}</span><span className="text-ink-3 text-caption flex-1 min-w-0 ml-[3px] truncate">{c.type}</span>
+              <div className="font-mono text-small text-ink-2 min-h-6 flex items-center gap-[5px]">{c.pk && <Icon n="key" size={8} className="text-accent-ink" />}<span className="font-medium wrap-anywhere">{c.name}</span><span className="text-ink-3 text-caption flex-1 min-w-0 ml-[3px] truncate">{c.type}</span>
                 {editable && <button className="btn-ghost btn-icon" aria-label={`Open ${c.name} in the editor`} title="Open in the editor" onClick={(e) => { e.stopPropagation(); setEditing(null); onOpen(c.name) }}><Icon n="pencil" /></button>}</div>
               {open ? (
                 <div onClick={(e) => e.stopPropagation()}>
