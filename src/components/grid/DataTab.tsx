@@ -40,6 +40,7 @@ import { JsonView } from './JsonView'
 import { CENTER, FACT, FACTS, FRAME, H, NONE, TABLE } from './ledger'
 
 type Edits = Record<string, Record<string, Val>>
+const NO_UNDO = 'The structure draft has no undo steps: change the field back, or use Discard'
 const NO_COLUMNS: Column[] = [] // one array for all renders: the structure draft starts again with a new one
 // one half of the table toolbar: its groups are apart as a toolbar's are
 const HALF = 'flex flex-wrap items-center gap-x-4 gap-y-1.5 max-[760px]:gap-x-1.5'
@@ -522,11 +523,14 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     for (const c of res.columns) { const sc = match(q, c.name); if (sc >= 0 && (!contains || sc < 1000) && sc < score) { name = c.name; score = sc } }
     return name
   })()
+  const previewStructure = () => (structCtl.current ? structCtl.current.preview() : notify('No structure changes'))
   const canChange = (f: () => void) => (res?.editable ? f() : notify(readOnlyWhy))
   const keyActions: Record<string, () => void> = {
     reload_tab: reload, filters: () => setShowBar(!showBar), columns: () => colsMenu.current?.toggle(),
-    add_row: () => (view === 'structure' ? structCtl.current?.add() : canChange(addRow)), duplicate_rows: () => canChange(duplicate), delete_rows: () => (view === 'structure' ? structCtl.current?.del() : canChange(del)), commit, preview: previewSql, discard,
-    undo: () => step(hist.current, undone.current, 'Nothing to undo'), redo: () => step(undone.current, hist.current, 'Nothing to redo'),
+    add_row: () => (view === 'structure' ? structCtl.current?.add() : canChange(addRow)), duplicate_rows: () => canChange(duplicate), delete_rows: () => (view === 'structure' ? structCtl.current?.del() : canChange(del)),
+    // the keys act on the view that shows, like the terminal's: a structure draft is always previewed first, so commit opens the same dialog
+    commit: () => (view === 'structure' ? previewStructure() : commit()), preview: () => (view === 'structure' ? previewStructure() : previewSql()), discard: () => (view === 'structure' ? structCtl.current?.discard() : discard()),
+    undo: () => (view === 'structure' ? notify(NO_UNDO) : step(hist.current, undone.current, 'Nothing to undo')), redo: () => (view === 'structure' ? notify(NO_UNDO) : step(undone.current, hist.current, 'Nothing to redo')),
     set_value: () => { if (view === 'structure') return structCtl.current?.toggle(); if (!res?.editable || !selRows.length) return notify(res?.editable ? 'Select a row first' : 'This result is not editable'); setDlg('setvalue') },
     paste_rows: pasteRows, paste_cells: pasteCells, quick_filter: quickFilter, follow_fk: followFk,
     page_settings: () => setDlg('page'), sort_columns: () => setDlg('sort'),
