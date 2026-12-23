@@ -217,6 +217,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     else if (res && !res.editable && obj.Kind === 'table' && !res.columns.some((c) => c.pk) && !noPkTold.current) { noPkTold.current = true; notify(res.message || 'This table has no primary key, so rows cannot be edited here.') } // message: the server could not read the column details
     setCell(t)
   }
+  const unorderedTold = useRef(false)
+  useEffect(() => { if (res?.unordered && offset > 0 && !unorderedTold.current) { unorderedTold.current = true; notify(res.unordered) } }, [res, offset]) // eslint-disable-line react-hooks/exhaustive-deps
   // a reload that changed the data under the pending changes: keep what still points at a row with the same key, drop the rest
   const seen = useRef<ResultData | undefined>(undefined)
   useEffect(() => {
@@ -661,6 +663,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
           {limit > page && <span className="text-ink-3" title="Set by [general] row_limit in the config">capped at {page.toLocaleString()} per page by row_limit</span>}
           <span className="flex-1 min-w-0" />
           {res?.editable && !stale && marks.length === 0 && !!res.cells.length && <span className="text-ink-3 mr-3 max-[900px]:hidden" title="Double-click a cell, or select it and press Enter, to change its value. Changes are staged until you send them.">Double-click a cell to edit it</span>}
+          {res?.unordered && <span className="chip border-edit text-edit" title={res.unordered}>no fixed order</span>}
           {res?.truncated && <span className="chip border-edit text-edit">stopped at the row limit</span>}
           {rowsQ.isFetching && <span className="text-ink-3">Loading…</span>}
           <label className="flex items-center gap-1.5 text-ink-2">Rows per page <input className="w-[96px] text-right" type="number" min={1} aria-label="Rows per page" defaultValue={limit} key={limit}

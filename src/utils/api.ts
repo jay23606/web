@@ -196,7 +196,7 @@ export type Caps = {
   Schemas: boolean; Indexes: boolean; Triggers: boolean; ForeignKeys: boolean; Views: boolean; MatViews: boolean
   Functions: boolean; Sequences: boolean; Transactions: boolean; Document: boolean; Editor: string; Dialect: string
   DatabaseNoun: string; Types: string[] | null; ReorderColumns?: boolean; ProcessList?: boolean; Users?: boolean
-  NoEdit?: boolean; NoDesign?: boolean; NoBulkUpdate?: boolean; NoDrop?: boolean; NoDatabases?: boolean; NoSubquery?: boolean; Explain?: string
+  NoEdit?: boolean; NoDesign?: boolean; NoBulkUpdate?: boolean; NoDrop?: boolean; NoDatabases?: boolean; Explain?: string
   Cascade?: boolean; CloneNote?: string
   ObjectLimit?: number // the object list stops at this many (0 = it holds all); see utils/cutlist
   QueryBuilder?: boolean // an engine whose SELECT the query builder writes
@@ -224,6 +224,7 @@ export type ResultCol = { name: string; type: string; pk?: boolean; auto?: boole
 export type ResultData = {
   resultId?: string; columns: ResultCol[]; cells: (string | null)[][]; docs?: string[]; affected: number
   hasRows: boolean; message?: string; durationMs: number; truncated: boolean; editable: boolean
+  unordered?: string // a table page without a fixed order: what to tell the user
   table?: { schema: string; name: string; pk: string[] } // exec results: the table an editable SELECT reads
 }
 export type ExecItem = ResultData & { stmt: string; label?: string; error?: string; noticeId?: string; cursor?: string; pageSize?: number; pinned?: boolean; db?: string } // db: the database the workspace was on after the run

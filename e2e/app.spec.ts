@@ -777,6 +777,22 @@ test.describe('editing', () => {
     await expect(res.getByRole('gridcell', { name: 'Roma; DROP TABLE customers --' })).toBeVisible() // stored as data, not run
     await expect(res.getByRole('gridcell', { name: '4', exact: true })).toBeVisible()
   })
+  // without an open result Load more runs the statement again: what comes back in another order replaces the result, and that is said
+  test('Load more on a statement that answers in another order replaces the rows', async ({ page }) => {
+    await connect(page, 'shop')
+    const nums = 'with recursive n(i) as (select 1 union all select i + 1 from n where i < 700) select i from n order by '
+    await runSQL(page, nums + 'i')
+    const button = page.getByRole('button', { name: 'Load more', exact: true }).last(), order = page.getByText('its rows came in another order')
+    await button.click()
+    await expect(page.getByText('600 rows')).toBeVisible()
+    await expect(order).toHaveCount(0)
+    await runSQL(page, nums + 'random()')
+    await button.click()
+    await expect(order).toBeVisible()
+    await button.click()
+    await expect(page.getByText('700 rows')).toBeVisible()
+    await expect(button).toHaveCount(0) // every number once, not 700 of three draws
+  })
   // SQLite keeps a cut result open in WAL mode only; without it Load more runs the statement again
   for (const [mode, open] of [['delete', false], ['wal', true]] as const) {
     test(`a result stays editable after Load more, with its pending changes (journal mode ${mode})`, async ({ page }) => {

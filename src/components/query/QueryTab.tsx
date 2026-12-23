@@ -39,7 +39,7 @@ import { OBJECTS, objectsChanged } from '../../utils/objects'
 import { showing, whereIs, type Place } from '../../utils/showing'
 import { completionKeys, completionSource, openCompletion, preselect, type Env } from './Completion'
 import { cmTheme } from './cmtheme'
-import { compareValues, normItem, pinIdOf, stmtAt } from '../../utils/results'
+import { compareValues, normItem, pinIdOf, startsWith, stmtAt } from '../../utils/results'
 import { visible } from '../../utils/visible'
 
 // parameter values are remembered per session, so running a statement again pre-fills the dialog
@@ -474,22 +474,24 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       setVars({ names: r.params, body: { text: t } })
     } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
-  // Load more (POST .../exec/page) reads on in the result's open cursor. Without one the server fetches a page of a plain SELECT, or runs the
-  // statement again with a larger limit. An editable result only ever gets rows below the ones it has, here and in the server's copy behind
-  // resultId, so its pending changes, undo history and row numbers stay; any other result may be answered whole (replace).
+  // Load more (POST .../exec/page) reads on in the result's open cursor. Without one the server runs the statement
+  // again with a larger limit. An editable result only ever gets rows below the ones it has, here and in the server's copy behind
+  // resultId, so its pending changes, undo history and row numbers stay; any other result is answered whole (replace), because the second run
+  // may come in another order.
   const loadingMore = useRef(false)
   const dropPend = (id: string) => { for (const st of [hist, undone]) st.current = st.current.filter((h) => h.id !== id); setPends((m) => ({ ...m, [id]: emptyPend() })) }
   // moreOf returns the result x with up to size more rows
   const moreOf = async (x: ExecItem, size: number): Promise<ExecItem | undefined> => {
     const p = await api<{ supported: boolean; reason?: string; notice?: string; replace?: boolean; result?: ExecItem; more?: boolean }>('POST', `/sessions/${sid}/exec/page`, { text: x.stmt, limit: size, offset: x.cells.length, cursor: x.cursor, resultId: x.resultId, tab: pinId, pin: pinned ? pinId : undefined })
-    if (!p.supported || !p.result) { notify(p.reason ?? 'Nothing more to load'); return } // the engine cannot page (Cassandra, DynamoDB), or running the statement again would write
+    if (!p.supported || !p.result) { notify(p.reason ?? 'Nothing more to load'); return } // running the statement again would write
     const add = normItem(p.result), pageSize = x.pageSize ?? x.cells.length, notes = p.notice ? [p.notice] : []
     if (p.replace && x.resultId) { // the server no longer had the copy the pending changes were made on, so they could not be committed
       if (pendCount(pendsRef.current[x.resultId]) > 0) notes.push('The pending changes in this result were lost')
       dropPend(x.resultId)
     }
+    if (p.replace && !startsWith(add.cells, x.cells)) notes.splice(0, p.notice ? 1 : 0, 'The statement ran again and its rows came in another order, so the whole result was replaced') // in place of the notice, which says the first half
     if (notes.length) notify(notes.join('. '))
-    return p.replace ? { ...add, label: x.label, pinned: x.pinned, pageSize } : { ...x, cells: [...x.cells, ...add.cells], truncated: !!p.more, cursor: add.cursor, pageSize, durationMs: x.durationMs + add.durationMs }
+    return p.replace ? { ...add, label: x.label, pinned: x.pinned, pageSize } : { ...x, cells: [...x.cells, ...add.cells], docs: x.docs && add.docs ? [...x.docs, ...add.docs] : x.docs, truncated: !!p.more, cursor: add.cursor, pageSize, durationMs: x.durationMs + add.durationMs }
   }
   const loadMore = async () => {
     if (!cur?.truncated) return notify('Nothing more to load')
