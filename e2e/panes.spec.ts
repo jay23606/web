@@ -129,3 +129,29 @@ test('coming back to a pane goes to the part of its tab that had the focus', asy
   await press(page, NEXT)
   await expect(pane(page, 1).locator('.cm-content')).toBeFocused()
 })
+
+test('the arrow keys, Home and End move between the tabs of a pane', async ({ page }) => {
+  await item(page, 'customers').dblclick()
+  await item(page, 'orders').dblclick()
+  const bar = page.getByRole('tablist', { name: 'Tabs, pane 2' }), tab = (name: string) => bar.getByRole('tab', { name: new RegExp('^' + name) })
+  await expect(tab('orders')).toHaveAttribute('aria-selected', 'true')
+  await tab('orders').focus()
+  for (const [key, name] of [['ArrowLeft', 'customers'], ['ArrowLeft', 'pane_r'], ['ArrowLeft', 'orders'], ['ArrowRight', 'pane_r'], ['End', 'orders'], ['Home', 'pane_r']]) {
+    await page.keyboard.press(key)
+    await expect(tab(name)).toBeFocused()
+    await expect(tab(name)).toHaveAttribute('aria-selected', 'true')
+  }
+  await expect(cell(page, 1, 'pane_r1')).toBeVisible()
+  await expect(cell(page, 0, 'pane_l1')).toBeVisible() // the other pane stays as it is
+  // Tab goes to the two buttons of the open tab and past those of the others
+  for (const name of ['Menu of pane_r', 'Close pane_r', 'New query tab']) {
+    await page.keyboard.press('Tab')
+    await expect(bar.getByRole('button', { name, exact: true })).toBeFocused()
+  }
+  // in the grid the arrows are the grid's
+  await cell(page, 1, 'pane_r1').click()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowLeft')
+  await expect(cell(page, 1, 'pane_r1')).toHaveAttribute('aria-selected', 'false')
+  await expect(tab('pane_r')).toHaveAttribute('aria-selected', 'true')
+})
