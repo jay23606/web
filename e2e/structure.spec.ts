@@ -122,5 +122,5 @@ test('The prefix keys act on the structure draft while it shows, not on the rows
   await press('z')
   await page.getByRole('button', { name: 'View', exact: true }).click()
   await page.getByRole('menuitemradio', { name: 'Data' }).click()
-  await expect(page.getByText('new row').first()).toBeVisible() // the staged row is still there
+  await expect(page.getByRole('button', { name: 'Undo change to new row' })).toBeVisible() // the staged row is still there
 })
