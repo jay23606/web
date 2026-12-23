@@ -1,7 +1,7 @@
 // Run: node --test tests/tabledef.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { draftOf, newDef, oldDef } from '../src/utils/tabledef.ts'
+import { draftOf, newDef, oldDef, joinKeys, splitKeys } from '../src/utils/tabledef.ts'
 
 test('P1-09: expression index entries and untouched rows do not block a structure edit', () => {
   const cols = [{ Name: 'email', Type: 'text', Nullable: false, Default: '', HasDef: false, PK: false, Extra: '' }]
@@ -35,4 +35,10 @@ test('a table picked instead of one in another schema is looked for here; a rena
   d.fks[0].refTable = 'parent'; d.cols[0].name = 'b'
   const f = newDef('public', d, base).ForeignKeys[0]
   assert.deepEqual([f.RefSchema, f.RefTable, f.Columns], ['public', 'parent', ['a']]) // the planner follows the rename
+})
+
+test('a column list takes names in backticks, as MySQL writes them', () => {
+  const isCol = (n) => ['a, b', 'x`y'].includes(n)
+  assert.deepEqual(splitKeys('`a, b` DESC, `x``y`, `no column`', isCol), ['a, b DESC', 'x`y', '`no column`'])
+  assert.deepEqual(splitKeys(joinKeys(['x`y', 'a, b'], isCol), isCol), ['x`y', 'a, b'])
 })

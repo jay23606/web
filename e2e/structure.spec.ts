@@ -45,3 +45,37 @@ test('Reload reads the columns again and asks before it drops a draft; a rename 
   await expect(page.getByLabel('Column 3 name')).toHaveValue('b')
   await expect(button(page, 'Preview changes')).toBeDisabled()
 })
+
+test('The structure editor by keyboard: the focus stays with what was pressed, moved or added', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await expect(item(page, 'customers')).toBeVisible()
+  await button(page, 'New query').first().click()
+  await expect(page.locator('.cm-content').last()).toBeFocused() // typing goes into the new tab
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New view…' }).press('Enter')
+  await expect(page.locator('.cm-content').last()).toBeFocused()
+
+  // the columns are there before the indexes: a row added in between would be lost, so the editor waits
+  await page.route('**/object/indexes?*', async (r) => { await new Promise((f) => setTimeout(f, 1500)); await r.continue() })
+  await item(page, 'customers').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Open structure' }).press('Enter')
+  await button(page, 'Add column').click()
+  await page.keyboard.type('early')
+  await expect(page.getByText('This table has no foreign keys.')).toBeVisible()
+  await expect(page.getByLabel(/^Column \d+ name$/).last()).toHaveValue('early')
+  await button(page, 'Discard').press('Enter')
+  await button(page, 'Add column').press('Enter')
+  await page.keyboard.type('note')
+  const added = page.getByLabel(/^Column \d+ name$/).last()
+  await expect(added).toHaveValue('note')
+  await expect(added).toBeFocused()
+  await page.getByRole('button', { name: 'Delete column note' }).press('Enter') // the row goes, the focus does not go with it
+  await expect(button(page, 'Add column')).toBeFocused()
+  await page.getByRole('button', { name: /^Delete column / }).last().press('Enter')
+  await expect(page.getByRole('button', { name: /^Keep column / })).toBeFocused()
+  await button(page, 'Preview changes').press('Enter')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(button(page, 'Preview changes')).toBeFocused()
+})

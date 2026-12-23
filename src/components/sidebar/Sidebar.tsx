@@ -119,8 +119,8 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
     if (typed === null) return
     if (typed !== o.Name) return notify(`Type "${o.Name}" to confirm; nothing changed.`)
     const opts: Record<string, string> = {}
-    // dependents exist only on SQL engines; the answer goes into the preview, which still asks before anything is sent
-    if (info.caps.Editor === 'sql' && !info.caps.NoDesign && await confirm(`Also ${op === 'drop' ? 'drop' : 'truncate'} everything that depends on ${o.Name}?`, undefined, op === 'drop' ? 'Drop with dependents' : 'Truncate with dependents', op === 'drop' ? 'Drop only this' : 'Truncate only this')) opts.cascade = 'true'
+    // the answer goes into the preview, which still asks before anything is sent; the same rule as Capabilities.CanCascade
+    if (info.caps.Cascade && (o.Kind === 'table' || info.caps.Dialect === 'postgres') && await confirm(`Also ${op === 'drop' ? 'drop' : 'truncate'} everything that depends on ${o.Name}?`, undefined, op === 'drop' ? 'Drop with dependents' : 'Truncate with dependents', op === 'drop' ? 'Drop only this' : 'Truncate only this')) opts.cascade = 'true'
     if (op === 'truncate' && info.caps.Dialect === 'postgres' && await confirm('Also reset the sequences of the table (restart identity)?', undefined, 'Reset the sequences', 'Keep the sequences')) opts.restart_identity = 'true'
     admin(op, o, opts)
   }
@@ -198,7 +198,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
       case 'export': return setTool({ kind: 'export', obj: o })
       case 'export_many': return setMany([o])
       case 'import': return setTool({ kind: 'import', obj: o })
-      case 'clone': { const n = await ask('Clone as'); if (!n) return; const withData = info.caps.Dialect === 'cql' ? false : await confirm('Copy the rows too, or only the structure?', undefined, 'Structure and rows', 'Structure only'); admin('clone', o, { new_name: n, with_data: String(withData) }); return }
+      case 'clone': { const n = await ask('Clone as'); if (!n) return; const withData = info.caps.Dialect === 'cql' ? false : await confirm('Copy the rows too, or only the structure?', info.caps.CloneNote || undefined, 'Structure and rows', 'Structure only'); admin('clone', o, { new_name: n, with_data: String(withData) }); return }
       case 'rename': { const n = await ask('New name', o.Name); if (n) admin('rename', o, { new_name: n }); return }
       case 'truncate': return dropOrTruncate('truncate', o)
       case 'delete_item': return dropOrTruncate('drop', o)

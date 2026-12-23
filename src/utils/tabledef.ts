@@ -41,10 +41,10 @@ function splitOn(s: string, sep: string): string[] {
   return [...out, s.slice(from)]
 }
 
-// splitKeys: commas inside brackets and quotes belong to an expression or a name
+// splitKeys: commas inside brackets and quotes belong to an expression or a name; MySQL's backticks quote a name as well
 export const splitKeys = (s: string, isCol: (n: string) => boolean = anyName) => splitOn(s, ',').map((x) => x.trim()).filter(Boolean).map((x) => {
-  const m = /^"((?:[^"]|"")*)"(.*)$/.exec(x), name = m?.[1].replaceAll('""', '"')
-  return m && isCol(name!) ? name + m[2] : x
+  const m = /^(?:"((?:[^"]|"")*)"|`((?:[^`]|``)*)`)(.*)$/.exec(x), name = m?.[1]?.replaceAll('""', '"') ?? m?.[2]?.replaceAll('``', '`')
+  return m && isCol(name!) ? name + m[3] : x
 })
 
 // a referenced table of another schema is written schema.table; a dot inside a name needs double quotes

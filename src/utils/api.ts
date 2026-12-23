@@ -197,6 +197,7 @@ export type Caps = {
   Functions: boolean; Sequences: boolean; Transactions: boolean; Document: boolean; Editor: string; Dialect: string
   DatabaseNoun: string; Types: string[] | null; ReorderColumns?: boolean; ProcessList?: boolean; Users?: boolean
   NoEdit?: boolean; NoDesign?: boolean; NoBulkUpdate?: boolean; NoDrop?: boolean; NoDatabases?: boolean; NoSubquery?: boolean; Explain?: string
+  Cascade?: boolean; CloneNote?: string
   QueryBuilder?: boolean // an engine whose SELECT the query builder writes
 }
 export type SessionInfo = {

@@ -42,10 +42,14 @@ export function Layer({ onClose, children }: { onClose: () => void; children: Re
 // useReturnFocus puts the focus back where it was when the dialog or bar that uses it goes away. The element is read
 // on the first render: in an effect, a field with autoFocus has taken the focus already. A dialog that replaces another
 // one (Tab in the cell editor) goes back to where the first was opened from.
+// A button that was disabled while its dialog was prepared ("Planning…") has lost the focus by then: lastFocus still knows it.
+let lastFocus: Element | null = null
+if (typeof document !== 'undefined') document.addEventListener('focusin', (e) => { lastFocus = e.target as Element }, true)
+const focused = () => (document.activeElement && document.activeElement !== document.body ? document.activeElement : lastFocus)
 type Return = { el: Element | null; up?: Return }
 const returns: Return[] = []
 export function useReturnFocus() {
-  const [me] = useState<Return>(() => ({ el: document.activeElement, up: returns[returns.length - 1] }))
+  const [me] = useState<Return>(() => ({ el: focused(), up: returns[returns.length - 1] }))
   useEffect(() => {
     returns.push(me)
     return () => {
@@ -56,6 +60,27 @@ export function useReturnFocus() {
       if (r?.el instanceof HTMLElement) r.el.focus()
     }
   }, [me])
+}
+
+// useKeepFocus: a form whose focused control is removed or disabled (Delete, Discard, a move to the top) gives the focus to
+// the nearest one that is left, not to the page. Put the ref on the form; quiet = leave it alone for now (a request runs).
+const CONTROLS = 'button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])'
+export function useKeepFocus<T extends HTMLElement>(quiet: boolean) {
+  const box = useRef<T>(null), at = useRef<{ el: Element; all: HTMLElement[] } | null>(null)
+  useEffect(() => {
+    const el = box.current
+    const on = (e: FocusEvent) => { at.current = { el: e.target as Element, all: [...el!.querySelectorAll<HTMLElement>(CONTROLS)] } }
+    el?.addEventListener('focusin', on)
+    return () => el?.removeEventListener('focusin', on)
+  }, [])
+  useEffect(() => {
+    const was = at.current, now = document.activeElement
+    if (quiet || !was || !box.current || lastFocus !== was.el || (now && now !== document.body && now !== was.el) || (was.el.isConnected && !was.el.matches(':disabled'))) return
+    // outwards from where it was, over the neighbours of that time that are still there
+    const l = was.all, i = l.indexOf(was.el as HTMLElement), ok = (x?: HTMLElement) => !!x?.isConnected && !x.matches(':disabled') && x.getClientRects().length > 0
+    for (let d = 1; d < l.length; d++) for (const x of [l[i + d], l[i - d]]) if (ok(x)) return x.focus()
+  })
+  return box
 }
 
 // menuKeys: the arrow, Home and End keys of a menu panel move between its items (put it on the role=menu element).
