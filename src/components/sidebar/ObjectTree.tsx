@@ -3,7 +3,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useQueries } from '@tanstack/react-query'
-import { defaultRangeExtractor, measureElement, useVirtualizer, type Range } from '@tanstack/react-virtual'
+import { defaultRangeExtractor, measureElement, useVirtualizer, type Range, observeElementOffset } from '@tanstack/react-virtual'
 import { api, keyOf, qs, type Column, type DbObject } from '../../utils/api'
 import { placeRows } from '../../utils/treeplace'
 
@@ -65,6 +65,10 @@ export function ObjectTree({ sid, sort, rows: given, top, children }: { sid: str
   const virt = useVirtualizer({
     count: rows.length, getScrollElement: () => scroller.current, overscan: 12, scrollMargin: margin,
     estimateSize: (i) => rows[i].h,
+    // The virtualizer reads the scroll position again 150 ms after the last scroll event. A list hidden by then (the sidebar closed
+    // right after a scroll) reads 0, and once shown again it drew the first rows while it stood far down: an empty list. A hidden
+    // list keeps the place it had.
+    observeElementOffset: (v, cb) => observeElementOffset(v, (offset, isScrolling) => cb(v.scrollElement?.getClientRects().length ? offset : v.scrollOffset ?? offset, isScrolling)),
     // a hidden sidebar reports a height of 0 for its rows: they keep the one they had, or the list scrolls up by it
     measureElement: (el, entry, v) => { const i = v.indexFromElement(el); return el.getClientRects().length ? measureElement(el, entry, v) : v.itemSizeCache.get(rows[i]?.key) ?? rows[i]?.h ?? 0 },
     getItemKey: useCallback((i: number) => rows[i].key, [rows]),
@@ -75,9 +79,14 @@ export function ObjectTree({ sid, sort, rows: given, top, children }: { sid: str
   // When rows come or go above the view, what is in view stays where it is. The browser does this for rows that are all in the
   // page; here the first row in view is looked up in the new list. At the very top the list stays at the top.
   const was = useRef<{ rows: TreeRow[]; top: string; margin: number; drawn: { key: string; start: number; end: number; moves?: boolean }[] }>(undefined)
+  const hid = useRef(false)
   useLayoutEffect(() => {
     const el = scroller.current!, l = list.current!
-    if (!l.offsetParent) return // the sidebar is hidden
+    if (!l.offsetParent) { hid.current = true; return } // the sidebar is hidden
+    if (hid.current) { // shown again: the browser gives the list its place back without a scroll event, and a scroll made in the frame it was hidden in was never heard
+      hid.current = false
+      if (Math.abs(el.scrollTop - (virt.scrollOffset ?? 0)) > 1) el.dispatchEvent(new Event('scroll')) // the virtualizer reads the place again and draws the rows that stand there
+    }
     const m = l.offsetTop, old = was.current, at = virt.scrollOffset ?? 0
     if (m !== margin) setMargin(m)
     was.current = { rows, top, margin: m, drawn: drawn.map((v) => ({ key: v.key as string, start: v.start - margin + m, end: v.end - margin + m, moves: rows[v.index].moves })) }
