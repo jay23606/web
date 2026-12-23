@@ -83,9 +83,10 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const [invis, setInvis] = useState(() => flag('manydb-invisibles'))
   const ed = meta.config.editor
   const [edH, setEdH] = useState(() => { try { return Math.max(80, Math.min(900, Number(localStorage.getItem('manydb-editor-h')) || ED_H)) } catch { return ED_H } })
+  const shownH = (e: React.SyntheticEvent) => Math.min(edH, e.currentTarget.parentElement!.clientHeight) // a low window shows it smaller than it was set
   const dragH = (e: React.MouseEvent) => {
     e.preventDefault()
-    const y0 = e.clientY, h0 = edH
+    const y0 = e.clientY, h0 = shownH(e)
     let h = h0
     const move = (m: MouseEvent) => { h = Math.max(80, Math.min(900, h0 + m.clientY - y0)); setEdH(h) }
     const off = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); dragOff.current = null }
@@ -247,7 +248,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     if (!ran.current) return
     ran.current = false
     const on = document.activeElement as HTMLButtonElement | null, v = view.current // a disabled button keeps the focus until the next frame
-    if ((!on || on === document.body || on.disabled) && v?.dom.checkVisibility()) v.focus()
+    if ((!on || on === document.body || on.disabled) && shown && v?.dom.checkVisibility()) v.focus()
   }, [running])
   // POST .../exec/stream: columns, then rows in batches, then done per statement. A cancel keeps the rows that arrived.
   const runStream = async (req: Record<string, unknown>, signal: AbortSignal, keep: ExecItem[], ranOn: (db: string) => void) => {
@@ -808,7 +809,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     notify(n ? `Replaced in ${n} cell${n === 1 ? '' : 's'}${sk}` : skipped ? `Nothing replaced${sk}` : `"${find.text}" is not in the loaded rows`)
   }
   // RESULTS: the body under the result tabs (rows, JSON, message, error). The editable results grid mounts here in place of the read-only Grid.
-  const resultsView = () => cur && (msgView && !cur.error ? <MessageView sid={sid} item={cur} notify={notify} /> : cur.error ? <div className="flex-1 min-h-0 overflow-auto" role="alert">{downHint(cur.error) && <p className="m-0 px-4 pt-3 text-body">{downHint(cur.error)}</p>}<pre className="m-0 px-4 py-3 text-small leading-relaxed max-w-[100ch] whitespace-pre-wrap text-del">{cur.error}</pre></div>
+  const resultsView = () => cur && (msgView && !cur.error ? <MessageView sid={sid} item={cur} notify={notify} /> : cur.error ? <div className="flex-1 min-h-30 overflow-auto" role="alert">{downHint(cur.error) && <p className="m-0 px-4 pt-3 text-body">{downHint(cur.error)}</p>}<pre className="m-0 px-4 py-3 text-small leading-relaxed max-w-[100ch] whitespace-pre-wrap text-del">{cur.error}</pre></div>
         : cur.hasRows ? (
           json && cur.docs ? <JsonView docs={cur.docs} /> : <>
             {find && <FindBar value={find} columns={ids} editable={canEdit} onChange={setFind} onStep={stepRes} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
@@ -828,10 +829,12 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
           </>
         ) : <MessageView sid={sid} item={cur} notify={notify} />)
 
+  const edPx = second === null ? edH : Math.max(100, Math.round(edH * 0.64)) // each of two stacked editors is lower
   // one filled button a view: while the result shown has unsent changes it is Send changes, and Run steps back
   const staged = canEdit && !chart && !msgView && pendCount(P) > 0
   return (
-    <div className="flex-1 min-h-0 flex flex-col" ref={root}>
+    // in a low window (a page zoomed to 200%) the editor gives way first, down to 80px; the result keeps room for a few rows, and then the tab scrolls
+    <div className="flex-1 min-h-0 flex flex-col overflow-x-hidden overflow-y-auto" ref={root}>
       <div className="@container flex-none">
       <div className={`toolbar bg-canvas ${TIGHT.bar}`} role="toolbar" aria-label="Query toolbar">
         {/* [editor] run_default decides what the primary button runs */}
@@ -862,17 +865,17 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       </div>
       </div>
       {built ? <div data-ctx="editor" onKeyDown={(e) => { if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || !e.currentTarget.contains(e.target as Node)) return; e.preventDefault(); setTimeout(() => runRef.current(true)) /* after the field has taken its text */ }}
-        className={showRes && (results.length > 0 || running || error) ? 'h-1/2 flex-none border-b border-rule' : 'flex-1 min-h-0'}>{built.above}</div> : <div className={`relative border-b border-rule ${second === null && pane === 0 ? '' : ''}`} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
+        className={showRes && (results.length > 0 || running || error) ? 'h-1/2 flex-none border-b border-rule' : 'flex-1 min-h-0'}>{built.above}</div> : <div className="relative border-b border-rule shrink min-h-20" style={{ height: edPx + 1 }} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
         {/* over the editor, not in the toolbar: a chip there pushes the buttons into a second line */}
         {blockOn && <span className="absolute right-2 top-1 z-[3] px-2 border border-rule-2 rounded-sm bg-panel text-caption text-ink-2 pointer-events-none" role="status">Block selection</span>}
-        <CodeMirror value={text} height={second === null ? `${edH}px` : `${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={(t) => { setText(t); syncFolds() }} onCreateEditor={(v) => { views.current[0] = v; view.current = v; restoreFolds(v); if (fresh && !matchMedia('(pointer: coarse)').matches) setTimeout(() => v.focus()) }} basicSetup={setup} readOnly={vimWait} />
+        <CodeMirror value={text} className="h-full" height="100%" theme={cmTheme} extensions={ext} onChange={(t) => { setText(t); syncFolds() }} onCreateEditor={(v) => { views.current[0] = v; view.current = v; restoreFolds(v); if (fresh && !matchMedia('(pointer: coarse)').matches) setTimeout(() => v.focus()) }} basicSetup={setup} readOnly={vimWait} />
         {second === null && <div role="separator" aria-orientation="horizontal" aria-label="Resize the editor" aria-valuenow={edH} aria-valuemin={80} aria-valuemax={900} tabIndex={0} title="Drag to resize the editor (or focus it and use the up and down arrows)"
-          onKeyDown={(e) => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); e.stopPropagation(); const h = Math.max(80, Math.min(900, edH + (e.key === 'ArrowDown' ? 20 : -20))); setEdH(h); try { localStorage.setItem('manydb-editor-h', String(h)) } catch { /* private mode */ } }}
+          onKeyDown={(e) => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); e.stopPropagation(); const h = Math.max(80, Math.min(900, shownH(e) + (e.key === 'ArrowDown' ? 20 : -20))); setEdH(h); try { localStorage.setItem('manydb-editor-h', String(h)) } catch { /* private mode */ } }}
           className="absolute left-0 right-0 -bottom-[3px] h-[6px] z-[3] cursor-row-resize hover:bg-accent/40 active:bg-accent/60" onMouseDown={dragH} onDoubleClick={() => { setEdH(ED_H); try { localStorage.removeItem('manydb-editor-h') } catch { /* private mode */ } }} />}
       </div>}
       {second !== null && (
-        <div className="border-b border-rule" data-ctx="editor" onFocusCapture={() => { if (views.current[1]) { view.current = views.current[1]; setPane(1) } }}>
-          <CodeMirror value={second} height={`${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={setSecond} onCreateEditor={(v) => { views.current[1] = v }} basicSetup={setup} readOnly={vimWait} />
+        <div className="border-b border-rule shrink min-h-20" style={{ height: edPx + 1 }} data-ctx="editor" onFocusCapture={() => { if (views.current[1]) { view.current = views.current[1]; setPane(1) } }}>
+          <CodeMirror value={second} className="h-full" height="100%" theme={cmTheme} extensions={ext} onChange={setSecond} onCreateEditor={(v) => { views.current[1] = v }} basicSetup={setup} readOnly={vimWait} />
         </div>
       )}
       {showRes && (!built || results.length > 0 || running || error) && <>
@@ -972,7 +975,7 @@ function MessageView({ sid, item, notify }: { sid: string; item: ExecItem; notif
   const head = q.data?.message || (item.message && !item.noticeId ? item.message : item.hasRows ? `${item.cells.length} rows` : `${item.affected} rows affected`)
   const text = [head, ...(q.data?.notices ?? []).map((n) => `${n.severity}: ${n.message}`), `${item.durationMs} ms`].join('\n')
   return (
-    <div className="flex-1 min-h-0 flex flex-col">
+    <div className="flex-1 min-h-38 flex flex-col">
       <pre className="flex-1 min-h-0 overflow-auto m-0 px-4 py-3 text-small leading-relaxed whitespace-pre-wrap" data-ctx="results">{text}</pre>
       <div className={FOOT}><button className={SMALL} onClick={() => saveBlob(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }), 'message.txt')}>Save as text</button><button className={SMALL} onClick={() => copyText(text).then(() => notify('Copied the message'), (e) => notify(String(e)))}>Copy</button></div>
     </div>
