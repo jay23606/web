@@ -75,6 +75,18 @@ export function leftOver(sent: Pend, now: Pend): { p: Pend; late: number } {
   return { p: { edits, deletes: new Set([...now.deletes].filter((k) => !sent.deletes.has(k))), inserts: now.inserts.filter((n) => !was.has(n.id)) }, late: now.inserts.filter((n) => was.has(n.id) && !same(was.get(n.id)!.vals, n.vals)).length }
 }
 
+// savedPart is the part of sent that a commit saved before it failed: saved has the places of its changes in the request, which
+// lists the deletes, the updates and the inserts (dels: the deletes in the order they were sent in).
+export function savedPart(sent: Pend, saved: number[], dels: string[] = [...sent.deletes]): Pend {
+  const updates = Object.keys(sent.edits).filter((k) => !sent.deletes.has(k)), done = new Set(saved)
+  const is = (i: number) => done.has(i)
+  return {
+    deletes: new Set(dels.filter((_, i) => is(i))),
+    edits: Object.fromEntries(updates.filter((_, i) => is(dels.length + i)).map((k) => [k, sent.edits[k]])),
+    inserts: sent.inserts.filter((_, i) => is(dels.length + updates.length + i)),
+  }
+}
+
 // onNewRows moves changes keyed by row number to the same rows of the reloaded result, found by their primary key; lost counts the rows that are not in it, uncopied the copies whose row is not (moveSources).
 export function onNewRows(p: Pend, columns: Col[], old: (string | null)[][], next: (string | null)[][]): { p: Pend; lost: number; uncopied: number } {
   const pk = columns.flatMap((c, i) => (c.pk ? [i] : [])), id = (r: (string | null)[] | undefined) => JSON.stringify(pk.map((i) => r?.[i] ?? null))
@@ -118,13 +130,16 @@ export function moveSources(ins: Insert[], to: (key: string) => string | undefin
 }
 export const lostSources = (n: number) => `The row behind ${n === 1 ? 'a copy' : `${n} copies`} is no longer loaded: check binary values and numbers in it before you send it`
 
+// deleteOrder is the order planBody sends the deletes in
+export const deleteOrder = (p: Pend) => [...p.deletes].sort((a, b) => rowNo(a) - rowNo(b))
+
 // planBody is the POST .../plan request: the PK values the user saw ride along so the server rejects a stale snapshot.
 export function planBody(resultId: string | undefined, columns: Col[], cells: (string | null)[][], p: Pend) {
   const keyOf = (k: string) => {
     const row = cells[rowNo(k)] ?? []
     return Object.fromEntries(columns.flatMap((c, i) => (c.pk ? [[c.name, row[i] ?? '']] : [])))
   }
-  const dels = [...p.deletes].sort((a, b) => rowNo(a) - rowNo(b))
+  const dels = deleteOrder(p)
   return {
     resultId,
     updates: Object.entries(p.edits).filter(([k]) => !p.deletes.has(k)).map(([k, set]) => ({ row: rowNo(k), set, key: keyOf(k) })),
