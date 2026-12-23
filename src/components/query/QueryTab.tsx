@@ -22,6 +22,7 @@ import { Icon } from '../shell/Icon'
 import { ACTIONS } from '../shell/ui'
 import { Select, type SelectHandle } from '../shell/Select'
 import { Grid, show, type GridRow, type Range } from '../grid/Grid'
+import { useHeldResults } from '../grid/useHeldResults'
 import { FindBar, newFind, type FindState } from '../grid/GridFind'
 import { SetValueDialog } from '../grid/SetValueDialog'
 import { SortDialog } from '../grid/SortDialog'
@@ -29,7 +30,7 @@ import { cellsAs, columnText, columnIds, rectOf, rectSize } from '../../utils/se
 import { cannot } from '../shell/Logo'
 import { listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
-import { downHint, saveFailed } from '../../utils/failure'
+import { downHint, READ_AGAIN, readAgain, saveFailed } from '../../utils/failure'
 import { foldedIndexes, loadHashes, saveHashes, stmtHash } from '../../utils/folds'
 import { ItemMenu } from '../grid/ItemMenu'
 import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfind'
@@ -106,6 +107,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const setChart = (on: boolean) => setResView((v) => (on ? 'chart' : v === 'chart' ? 'rows' : v))
   const uid = useId() // ties each result tab to the result panel for screen readers
   const [results, setResults] = useState<ExecItem[]>([])
+  useHeldResults(sid, results.flatMap((r) => r.resultId ?? []))
   const [active, setActive] = useState(0)
   useEffect(() => { setMsgView(false); setChart(false); setJson(false) }, [active]) // the view toggles belong to one result: another tab starts on its rows
   // a run opens on the statement that failed, and next/previous result move by key: the strip scrolls to the active tab
@@ -729,7 +731,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const discard = async () => { const q = discardQuestion(pendCount(P)); if (!q || (await confirm(q, undefined, 'Discard'))) dropPend(rid) }
   const makePlan = async (): Promise<Plan | null> => {
     sent.current = P
-    try { return await api<Plan>('POST', `/sessions/${sid}/plan`, planBody(rid, curCols, cur!.cells, P)) } catch (e) { txLost(e); notify(e instanceof Error ? e.message : String(e)); return null }
+    try { return await api<Plan>('POST', `/sessions/${sid}/plan`, planBody(rid, curCols, cur!.cells, P)) } catch (e) { txLost(e); if (readAgain(e)) { notify(READ_AGAIN); void refresh(active, cur!, 0) } else notify(e instanceof Error ? e.message : String(e)); return null }
   }
   // after a commit the statement runs again for the fresh rows (and a fresh resultId); the other result tabs stay
   const refresh = async (idx: number, item: ExecItem, added: number) => {
@@ -744,7 +746,8 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         next = n
       }
       const late = pendsNow.current[item.resultId ?? '']
-      if (pendCount(late)) { // edited while the changes were on their way: the edits move to the same rows of the new result
+      if (pendCount(late) && (next.table?.schema !== item.table?.schema || next.table?.name !== item.table?.name)) return notify('The statement reads another table now, so your changes were not moved to its rows')
+      if (pendCount(late)) { // edited while the changes were on their way, or the server dropped the rows they were made on: the edits move to the same rows of the new result
         const { p, lost } = onNewRows(late, item.columns, item.cells, next.cells)
         dropPend(item.resultId ?? '')
         if (next.resultId) setPends((m) => ({ ...m, [next.resultId!]: p }))

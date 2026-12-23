@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { liveSort, tableStateBody } from '../../utils/tablestate'
 import { api, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
@@ -6,6 +6,7 @@ import { PlanDialog, confirm } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { FilterBar } from './FilterBar'
 import { Grid, show, type GridRow, type Range } from './Grid'
+import { useHeldResults } from './useHeldResults'
 import { RowDetail } from './RowDetail'
 import { FindBar, newFind, type FindState } from './GridFind'
 import { StructureEditor, type StructureCtl } from './StructureEditor'
@@ -32,7 +33,7 @@ import { cannot } from '../shell/Logo'
 import { columnDef, columnTip, listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
 import { carriedOf, letGo, type Carried } from '../../utils/carry'
-import { downHint, mayHaveSaved, saveFailed } from '../../utils/failure'
+import { downHint, mayHaveSaved, READ_AGAIN, readAgain, saveFailed } from '../../utils/failure'
 import { ItemMenu } from './ItemMenu'
 import { Icon } from '../shell/Icon'
 import { Splitter } from '../shell/Splitter'
@@ -153,11 +154,13 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const hasActive = filters.Filters.some((f) => f.Enabled)
   const nActive = filters.Filters.filter((f) => f.Enabled).length
 
+  const own = useId()
   const rowsQ = useQuery({
-    queryKey: ['rows', sid, obj, filters, sort, hidden, offset, limit, nonce],
+    queryKey: ['rows', sid, obj, filters, sort, hidden, offset, limit, nonce, own], // own: a page belongs to one tab, which gives it back to the server
     queryFn: ({ signal }) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort, columns: hidden.length ? visible : [], limit, offset }, signal),
     enabled: ready && cols.isSuccess, placeholderData: keepPreviousData, gcTime: 0,
   })
+  useHeldResults(sid, rowsQ.data?.resultId ? [rowsQ.data.resultId] : [])
   useEffect(() => { // only after a failed load: a document store may sort by a field that the sampled columns miss
     const live = rowsQ.isError && cols.data ? liveSort(sort, cols.data) : null
     if (live) setSortChosen(live)
@@ -336,7 +339,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   })
   const makePlan = async (): Promise<Plan | null> => {
     sent.current = now
-    try { return await api<Plan>('POST', `${base}/plan`, body()) } catch (e) { notify(e instanceof Error ? e.message : String(e)); return null }
+    try { return await api<Plan>('POST', `${base}/plan`, body()) } catch (e) { if (readAgain(e)) { setNonce((n) => n + 1); notify(READ_AGAIN) } else notify(e instanceof Error ? e.message : String(e)); return null }
   }
   // only the grid's own commit sends the staged edits; a plan from a tool (bulk update, column edit, move column) leaves them staged
   const applied = (own: boolean) => {
