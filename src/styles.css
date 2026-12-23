@@ -14,6 +14,8 @@
   --edit: #e0af68; --del: #f7768e; --new: #9ece6a;
   --accent: #7aa2f7; --accent-ink: var(--accent); --accent-share: 50%; --on-accent: #1a1b26; --on-edit: #16161e;
   --syn-keyword: #bb9af7; --syn-string: #9ece6a; --syn-number: #ff9e64; --syn-comment: #7d86ac; --syn-fn: #7dcfff; --syn-type: #2ac3de;
+  /* the colours a connection, a tag or a sidebar item can be given (utils/theme.ts: PRESETS), as this theme draws them */
+  --c-red: #f7768e; --c-orange: #ff9e64; --c-amber: #e0af68; --c-green: #9ece6a; --c-teal: #73daca; --c-cyan: #7dcfff; --c-blue: #7aa2f7; --c-purple: #bb9af7; --c-pink: #f5a3c7; --c-grey: #a9b1d6;
   --backdrop: rgba(8, 8, 14, .62); --shadow: 0 14px 36px -10px rgba(0, 0, 0, .6), 0 2px 6px rgba(0, 0, 0, .3);
   color-scheme: dark;
 }
@@ -24,6 +26,8 @@
     --edit: #855106; --del: #b01e42; --new: #2f6b08;
     --accent: #2e5cb8; --accent-ink: var(--accent); --accent-share: 35%; --on-accent: #ffffff; --on-edit: #ffffff;
     --syn-keyword: #7847bd; --syn-string: #2f6b08; --syn-number: #964e00; --syn-comment: #5f647b; --syn-fn: #006a83; --syn-type: #0f7b8c;
+    /* the same names on a light ground: dark enough to read as text and to carry white text (4.5:1 both ways) */
+    --c-red: #c4264a; --c-orange: #b34d0a; --c-amber: #8f5c06; --c-green: #347309; --c-teal: #0d7a68; --c-cyan: #0a6f8a; --c-blue: #2e5cb8; --c-purple: #6f44c2; --c-pink: #b3306e; --c-grey: #5a5f76;
     --backdrop: rgba(30, 34, 50, .4); --shadow: 0 14px 36px -10px rgba(30, 34, 50, .25), 0 2px 6px rgba(30, 34, 50, .08);
     color-scheme: light;
   }
@@ -34,6 +38,7 @@
   --edit: #855106; --del: #b01e42; --new: #2f6b08;
   --accent: #2e5cb8; --accent-ink: var(--accent); --accent-share: 35%; --on-accent: #ffffff; --on-edit: #ffffff;
   --syn-keyword: #7847bd; --syn-string: #2f6b08; --syn-number: #964e00; --syn-comment: #5f647b; --syn-fn: #006a83; --syn-type: #0f7b8c;
+  --c-red: #c4264a; --c-orange: #b34d0a; --c-amber: #8f5c06; --c-green: #347309; --c-teal: #0d7a68; --c-cyan: #0a6f8a; --c-blue: #2e5cb8; --c-purple: #6f44c2; --c-pink: #b3306e; --c-grey: #5a5f76;
   --backdrop: rgba(30, 34, 50, .4); --shadow: 0 14px 36px -10px rgba(30, 34, 50, .25), 0 2px 6px rgba(30, 34, 50, .08);
   color-scheme: light;
 }

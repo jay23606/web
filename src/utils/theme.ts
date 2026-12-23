@@ -71,7 +71,8 @@ export function themeStyle(t: Meta['theme'] | undefined): Record<string, string>
   // a colour the theme leaves unset is the stylesheet's for that data-theme; the surfaces the stylesheet has no value
   // for are reset (initial), so they do not inherit the page's own theme
   for (const [k, vars] of Object.entries(VARS)) { const v = t?.Colors?.[k]; for (const n of vars) if (v || OWN.has(n)) out[n] = v || 'initial' }
-  for (const [n] of PRESETS) out['--c-' + n] = t?.Colors?.['color.' + n] || 'initial'
+  // a preset colour the theme leaves unset is the stylesheet's for that data-theme too (every theme block has all of them)
+  for (const [n] of PRESETS) { const v = t?.Colors?.['color.' + n]; if (v) out['--c-' + n] = v }
   return out
 }
 

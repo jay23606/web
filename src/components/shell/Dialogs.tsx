@@ -64,8 +64,10 @@ export function Dialog({ title, children, onClose, wide }: { title: string; chil
     return () => { window.removeEventListener('keydown', key); stack.splice(stack.indexOf(me), 1) }
   }, [])
   useEffect(() => { // the focused control went away or was disabled (Save while saving): keep the focus inside the dialog
-    const el = box.current, a = document.activeElement
-    if (el && (!a || a === document.body)) el.focus()
+    // looked at a moment later: between one field's blur and the next one's focus nothing has the focus either, and a render just
+    // then (an onBlur that sets state) must not pull it to the dialog itself, away from the field Tab was going to
+    const t = setTimeout(() => { const el = box.current, a = document.activeElement; if (el?.isConnected && (!a || a === document.body)) el.focus() })
+    return () => clearTimeout(t)
   })
   // closed on the click, not the press: the release must not land on whatever the dialog covered (F-02); a press inside dragged out does not count
   const downOut = useRef(false)
@@ -78,14 +80,14 @@ export function Dialog({ title, children, onClose, wide }: { title: string; chil
   }
   return (
     <div className="fixed inset-0 bg-backdrop flex items-center justify-center z-50 motion-safe:animate-fade max-[760px]:items-stretch" onMouseDown={(e) => { downOut.current = e.target === e.currentTarget }} onClick={(e) => { if (downOut.current && e.target === e.currentTarget) onClose(); downOut.current = false }}>
-      <div className={`popover rounded-xl motion-safe:animate-rise flex flex-col focus:outline-none font-sans [font-stretch:normal] [font-variant-numeric:normal] text-body font-normal text-ink text-left whitespace-normal ${wide === 'mid' ? 'w-[min(800px,94vw)]' : wide ? 'w-[min(960px,94vw)]' : 'w-[min(680px,94vw)]'} max-h-[88vh] overflow-hidden overscroll-contain max-[760px]:w-full max-[760px]:max-h-none max-[760px]:h-full max-[760px]:rounded-none max-[760px]:border-0 [&_input]:bg-canvas [&_select]:bg-canvas [&_pre]:m-0 [&_pre]:bg-canvas [&_pre]:border [&_pre]:border-rule [&_pre]:rounded-md [&_pre]:px-3 [&_pre]:py-[10px] [&_pre]:max-h-[40vh] [&_pre]:overflow-auto [&_pre]:text-small [&_pre]:whitespace-pre-wrap`} role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1} onKeyDown={trap}>
+      <div className={`popover rounded-xl motion-safe:animate-rise flex flex-col focus:outline-none font-sans [font-stretch:normal] [font-variant-numeric:normal] text-body font-normal text-ink text-left whitespace-normal ${wide === 'mid' ? 'w-[min(800px,94vw)]' : wide ? 'w-[min(960px,94vw)]' : 'w-[min(680px,94vw)]'} max-h-[88vh] overflow-hidden overscroll-contain max-[760px]:w-full max-[760px]:max-h-none max-[760px]:h-full max-[760px]:rounded-none max-[760px]:border-0 [&_input]:bg-canvas [&_select]:bg-canvas [&_pre]:m-0 [&_pre]:bg-canvas [&_pre]:border [&_pre]:border-rule [&_pre]:rounded-md [&_pre]:px-3 [&_pre]:py-[10px] [&_pre]:max-h-[40vh] [&_pre]:overflow-auto [&_pre]:text-small [&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere`} role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1} onKeyDown={trap}>
         {/* the title and the close button stay put; only the body scrolls, so a long form never loses its way out */}
         <div className="flex-none flex items-start gap-3 pl-[18px] pr-3 pt-[14px] pb-[10px] max-[760px]:pl-4">
           <h2 className="flex-1 min-w-0 m-0 pt-0.5 text-title leading-snug [overflow-wrap:anywhere]">{title}</h2>
           <button className="btn-ghost btn-icon" onClick={onClose} aria-label="Close" title="Close (Esc)"><Icon n="x" /></button>
         </div>
         {/* data-dialog-body: what scrolls. A form with a section list (the connection form) listens to it */}
-        <div data-dialog-body className="flex-auto min-h-0 overflow-auto overscroll-contain px-[18px] pb-[18px] pt-[2px] max-[760px]:px-4">
+        <div data-dialog-body className="flex-auto min-h-0 overflow-auto overscroll-contain scroll-pb-16 px-[18px] pb-[18px] pt-[2px] max-[760px]:px-4">
           {children}
         </div>
       </div>
