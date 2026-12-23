@@ -1,12 +1,15 @@
 // Run: node --test tests/carry.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { carriedOf, hold, letGo, otherServer, reconnectText } from '../src/utils/carry.ts'
+import { carriedOf, hold, letGo, otherServer, reconnectText, stopsText } from '../src/utils/carry.ts'
 
 test('the question before a reconnect counts what is kept and what is lost', () => {
   assert.equal(reconnectText(0, 0, false), 'The open tabs stay.')
   assert.equal(reconnectText(1, 0, false), 'The open tabs stay. 1 unsent change in table tabs is kept.')
   assert.equal(reconnectText(2, 3, true), 'The open tabs stay. 2 unsent changes in table tabs are kept. 3 unsent changes in query results or a table structure will be lost. An open transaction is rolled back.')
+  assert.equal(stopsText(false, 0), '')
+  assert.equal(reconnectText(0, 0, false, stopsText(true, 1)), 'The open tabs stay. The running statement is cancelled. A job is still running and is stopped.')
+  assert.equal(stopsText(false, 2), '2 jobs are still running and are stopped.')
 })
 test('held changes are handed to one tab', () => {
   const a = hold({ offset: 1 }), b = hold({ offset: 2 })

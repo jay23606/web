@@ -114,11 +114,11 @@ export function Prompts() {
 }
 
 // onEnter: Enter in the password box presses the dialog's own button
-export function GateFields({ gate, label, password, setPassword, onEnter }: { gate: Gate; label: string; password: string; setPassword: (s: string) => void; onEnter: () => void }) {
+export function GateFields({ gate, label, what = 'the statements', password, setPassword, onEnter }: { gate: Gate; label: string; what?: string; password: string; setPassword: (s: string) => void; onEnter: () => void }) {
   if (!gate.confirm && !gate.password) return null
   return (
     <div className="mt-2.5">
-      <div className="text-ink-2"><span className="chip mr-1.5">{label}</span>{gate.password ? 'enter the database password to continue' : 'check the statements above, then continue'}</div>
+      <div className="text-ink-2"><span className="chip mr-1.5">{label}</span>{gate.password ? 'enter the database password to continue' : `check ${what} above, then continue`}</div>
       {gate.password && (
         <input type="password" autoFocus placeholder="database password" aria-label="Database password" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => { if (password) enterSubmits(e, onEnter) }} className="mt-1.5 w-full" />
       )}

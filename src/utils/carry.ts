@@ -22,8 +22,12 @@ export function otherServer(was: Server, now: Server): string {
   return `It was edited since it was opened. It was on ${name(was)}${was.driver === now.driver ? '' : ` (${was.driver})`}, now it goes to ${name(now)}${was.driver === now.driver ? '' : ` (${now.driver})`}.`
 }
 
+// stopsText is what closing a session ends: '' when nothing runs.
+export const stopsText = (statement: boolean, jobs: number): string =>
+  [statement ? 'The running statement is cancelled.' : '', jobs ? `${jobs === 1 ? 'A job is' : `${jobs} jobs are`} still running and ${jobs === 1 ? 'is' : 'are'} stopped.` : ''].filter(Boolean).join(' ')
+
 // reconnectText is what the question before a reconnect says: lost counts the unsent changes that belong to a result or a draft of the old session.
-export function reconnectText(kept: number, lost: number, openTx: boolean): string {
+export function reconnectText(kept: number, lost: number, openTx: boolean, stops = ''): string {
   const some = (k: number) => `${k} unsent change${k === 1 ? '' : 's'}`
-  return ['The open tabs stay.', kept ? `${some(kept)} in table tabs ${kept === 1 ? 'is' : 'are'} kept.` : '', lost ? `${some(lost)} in query results or a table structure will be lost.` : '', openTx ? 'An open transaction is rolled back.' : ''].filter(Boolean).join(' ')
+  return ['The open tabs stay.', kept ? `${some(kept)} in table tabs ${kept === 1 ? 'is' : 'are'} kept.` : '', lost ? `${some(lost)} in query results or a table structure will be lost.` : '', openTx ? 'An open transaction is rolled back.' : '', stops].filter(Boolean).join(' ')
 }

@@ -45,7 +45,7 @@ import { Layer, MENU, at as place, menuKeys } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
 import { Machine, canon, contextOf, display, inTextField, keysLocked, moveFocus } from '../utils/keys'
-import { hold, otherServer, reconnectText, type Carried } from '../utils/carry'
+import { hold, otherServer, reconnectText, stopsText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
 import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessions, remember, saveTabs, tabsFor } from '../utils/workspaces'
 import { objectsChanged } from '../utils/objects'
@@ -578,6 +578,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   }
   const disconnect = async () => {
     if (!(await okToDrop(tabs))) return // unsent changes are asked about first, as they are when a tab closes
+    const stops = stopsText(statementRuns(), jobs.running)
+    if (stops && !(await confirm(`Disconnect ${i.name}?`, stops, 'Disconnect'))) return
     try { await api('DELETE', `/sessions/${sid}`) } catch (e) { if (!(e instanceof ApiError && e.status === 404)) return notify(`Could not disconnect: ${e instanceof Error ? e.message : e}. Try again.`) }
     ended.current = true; dropWorkspace(i.name); forget(sid); qc.clear(); nav({ to: '/' }) }
   // Switching keeps this session open on the server, so coming back is instant; Disconnect closes it.
@@ -627,7 +629,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (action.startsWith('plugin:')) return pluginRun.current(action.slice(7))
     switch (action) {
       case 'help': return setHelp(true)
-      case 'reconnect': return void confirm(`Reconnect to ${i.name}?`, reconnectText(tabs.reduce((n, t) => n + pendCount(holds.current[t.id]?.()?.pend), 0), tabs.reduce((n, t) => n + (lost.current[t.id] ?? 0), 0), tabs.some((t) => txOpen.current[t.id])), 'Reconnect').then((ok) => { if (ok) reconnect() })
+      case 'reconnect': return void confirm(`Reconnect to ${i.name}?`, reconnectText(tabs.reduce((n, t) => n + pendCount(holds.current[t.id]?.()?.pend), 0), tabs.reduce((n, t) => n + (lost.current[t.id] ?? 0), 0), tabs.some((t) => txOpen.current[t.id]), stopsText(statementRuns(), jobs.running)), 'Reconnect').then((ok) => { if (ok) reconnect() })
       case 'safe_mode': return setSafeDlg(true)
       case 'toggle_console': return zen ? notify(`The panels are hidden: ${shortcutOf('toggle_panels')} brings them back`) : setConsoleOn((c) => !c)
       case 'open_anything': return setPalette(true)
