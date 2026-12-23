@@ -92,7 +92,8 @@ export function newDef(schema: string, d: Draft, d0?: Draft): TableDef {
   if (!cols.length) throw new Error('A table needs at least one column')
   const seen = new Set<string>()
   for (const c of cols) {
-    if (!c.name.trim() || !c.type.trim()) throw new Error('Every column needs a name and a data type')
+    const untyped = c.orig !== '' && d0?.cols.find((x) => x.orig === c.orig)?.type === '' // SQLite allows a column without a type
+    if (!c.name.trim() || (!c.type.trim() && !untyped)) throw new Error('Every column needs a name and a data type')
     const k = nameOf(c.name, c.orig) // exact: PostgreSQL has "ID" next to "id", and a server that does not says so itself
     if (seen.has(k)) throw new Error(`Duplicate column name "${k}"`)
     seen.add(k)
