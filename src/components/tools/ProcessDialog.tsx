@@ -82,7 +82,7 @@ export function ProcessDialog({ sid, info, onClose, notify }: { sid: string; inf
               </tr>))}</tbody>
           </table>
         </div>))}
-      {kill && <><GateFields gate={kill.gate} label="Safe mode" password={password} setPassword={setPassword} onEnter={() => send(kill.ids, true)} /><div className={ACTIONS}><button onClick={() => setKill(null)}>Cancel</button><button className="btn-primary" disabled={kill.gate.password && !password} onClick={() => send(kill.ids, true)}>Kill {kill.ids.length === 1 ? kill.ids[0] : `${kill.ids.length} processes`}</button></div></>}
+      {kill && <><GateFields gate={kill.gate} label="Safe mode" what="the process" password={password} setPassword={setPassword} onEnter={() => send(kill.ids, true)} /><div className={ACTIONS}><button onClick={() => setKill(null)}>Cancel</button><button className="btn-primary" disabled={kill.gate.password && !password} onClick={() => send(kill.ids, true)}>Kill {kill.ids.length === 1 ? kill.ids[0] : `${kill.ids.length} processes`}</button></div></>}
       {err && <div className="text-del mt-2" role="alert">{err}</div>}
       {look !== null && <CellEditor col="Query" readOnly value={look} onDone={() => setLook(null)} />}
       {copyAs && <CopyAsDialog onPick={copyRows} onClose={() => setCopyAs(false)} />}
