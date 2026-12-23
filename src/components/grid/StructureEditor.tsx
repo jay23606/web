@@ -66,6 +66,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns: given
   useEffect(() => { if (creating) onDirty?.(!!seen.current && dirty(d, seen.current)) }, [d]) // eslint-disable-line react-hooks/exhaustive-deps -- a new table: edited past its one-column start
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps -- leaving the view drops the draft, so the tab is clean again
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false)
+  useEffect(() => setErr(''), [nonce]) // Reload: what was said is about the draft that is gone
   const cur = useRef<{ sec: Sec; i: number }>({ sec: 'columns', i: 0 })
   const focus = (sec: Sec, i: number) => () => { cur.current = { sec, i } }
 

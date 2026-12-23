@@ -32,10 +32,21 @@ test('Reload reads the columns again and asks before it drops a draft; a rename 
   await runSQL(page, 'ALTER TABLE moving ADD COLUMN b TEXT')
   await page.getByRole('tab', { name: /^moving/ }).click()
   await page.getByLabel('Column 2 name').fill('draft')
+  await page.evaluate(async () => { // somebody else, in a session of their own
+    const call = (m: string, path: string, body?: unknown) => fetch('/api/sessions' + path, { method: m, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') }, body: JSON.stringify(body) })
+    const { id } = await (await call('POST', '', { Name: 'shop' })).json()
+    const r = await call('POST', `/${id}/exec`, { text: 'ALTER TABLE moving ADD COLUMN c TEXT', confirmed: true })
+    if (!r.ok) throw new Error(await r.text())
+    await call('DELETE', '/' + id)
+  })
+  await button(page, 'Preview changes').click()
+  await expect(page.getByRole('alert').filter({ hasText: 'column c is new' })).toBeVisible()
   await button(page, 'Reload').click()
   await page.getByRole('dialog').getByRole('button', { name: 'Discard' }).click()
   await expect(page.getByLabel('Column 2 name')).toHaveValue('a')
   await expect(page.getByLabel('Column 3 name')).toHaveValue('b')
+  await expect(page.getByLabel('Column 4 name')).toHaveValue('c')
+  await expect(page.getByRole('alert')).toHaveCount(0) // it said to press Reload
 
   await page.getByLabel('Table name').fill('moved')
   await button(page, 'Preview changes').click()
