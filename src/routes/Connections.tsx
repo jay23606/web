@@ -12,7 +12,7 @@ import { Select } from '../components/shell/Select'
 import { Favicon, Mark } from '../components/shell/Mark'
 import { LABELS, Logo } from '../components/shell/Logo'
 import { ACTIONS } from '../components/shell/ui'
-import { forget, lastWorkspaces, markReopened, openSessions, remember, reopenDue } from '../utils/workspaces'
+import { forget, lastWorkspaces, markReopened, openSessions, remember, renameConnection, reopenDue } from '../utils/workspaces'
 import { ago, recentRank } from '../utils/ago'
 import { whyNot } from '../utils/menus'
 import { hint } from '../utils/hint'
@@ -208,7 +208,9 @@ export function Connections() {
   }
   const tagColor = (c: Connection) => meta.data?.tags?.find((t) => t.name === c.Tag)?.color
   const groups = [...new Set(list.map((c) => c.Group ?? ''))].sort()
-  const upsert = (c: Connection, idx: number) => save.mutate(idx < 0 ? [...list, c] : list.map((x, i) => (i === idx ? c : x)))
+  const upsert = (c: Connection, idx: number) => save.mutate(idx < 0 ? [...list, c] : list.map((x, i) => (i === idx ? c : x)), {
+    onSuccess: () => { if (idx >= 0 && list[idx].Name !== c.Name) { renameConnection(list[idx].Name, c.Name); setOpen(openSessions()) } }, // what the server keeps per name it moves itself
+  })
   // Paste a URL on the start page: the server parses it and the form opens filled in.
   const fromUrl = async () => {
     if (!url.trim()) return
