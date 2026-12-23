@@ -3,7 +3,7 @@
 import type { Val } from './api'
 
 export type Edits = Record<string, Record<string, Val>>
-export type Insert = { id: number; vals: Record<string, Val> }
+export type Insert = { id: number; vals: Record<string, Val>; like?: string } // like: the document this row is a copy of, for the types its text does not show
 export type Pend = { edits: Edits; deletes: Set<string>; inserts: Insert[] }
 type Col = { name: string; pk?: boolean; auto?: boolean }
 
@@ -101,6 +101,8 @@ export function dupVals(columns: Col[], cells: (string | null)[], edited: Record
   return vals
 }
 
+export const insertsBody = (ins: Insert[]) => ({ inserts: ins.map((n) => n.vals), like: ins.some((n) => n.like) ? ins.map((n) => n.like ?? '') : undefined })
+
 // planBody is the POST .../plan request: the PK values the user saw ride along so the server rejects a stale snapshot.
 export function planBody(resultId: string | undefined, columns: Col[], cells: (string | null)[][], p: Pend) {
   const keyOf = (k: string) => {
@@ -113,6 +115,6 @@ export function planBody(resultId: string | undefined, columns: Col[], cells: (s
     updates: Object.entries(p.edits).filter(([k]) => !p.deletes.has(k)).map(([k, set]) => ({ row: rowNo(k), set, key: keyOf(k) })),
     deletes: dels.map(rowNo),
     deleteKeys: dels.map(keyOf),
-    inserts: p.inserts.map((n) => n.vals),
+    ...insertsBody(p.inserts),
   }
 }

@@ -700,7 +700,10 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const keepRows = picked.length > 0 && !live.length
   const duplicate = () => {
     if (!canEdit || !picked.length) return notify('Select a row first')
-    const add = picked.map((r) => ({ id: nextId.current++, vals: r.state === 'new' ? { ...edited[r.key] } : dupVals(curCols, r.cells, edited[r.key], show, cur?.docs?.[rowNo(r.key)]) }))
+    const add = picked.map((r) => {
+      const like = r.state === 'new' ? P.inserts.find((n) => 'n' + n.id === r.key)?.like : cur?.docs?.[rowNo(r.key)]
+      return { id: nextId.current++, like, vals: r.state === 'new' ? { ...edited[r.key] } : dupVals(curCols, r.cells, edited[r.key], show, like) }
+    })
     change((p) => ({ ...p, inserts: [...p.inserts, ...add] })); setSel('n' + add[0].id)
   }
   const delRows = () => {
