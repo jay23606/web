@@ -414,6 +414,18 @@ test.describe('SQL editor', () => {
     await expect(page.getByRole('grid', { name: 'Query result' })).toBeVisible()
   })
 
+  test('negative values have bars that hang from the zero line', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, "-- barchart x: m, y: profit, loss\nselect 'a' as m, 10 as profit, -5 as loss union all select 'b', -20, -10")
+    await page.getByRole('button', { name: 'Chart', exact: true }).click()
+    const chart = page.getByRole('img', { name: 'Bar chart' })
+    await expect(chart).toBeVisible()
+    const bars = await chart.evaluate((svg) => { const zero = Number(svg.querySelector('line')!.getAttribute('y1')); return [...svg.querySelectorAll('path')].map((p) => { const b = p.getBBox(); return { h: b.height, above: Math.abs(b.y + b.height - zero) < 0.5, below: Math.abs(b.y - zero) < 0.5 } }) })
+    expect(bars.map((b) => (b.above ? 'up' : b.below ? 'down' : '?'))).toEqual(['up', 'down', 'down', 'down'])
+    const unit = bars[0].h / 10
+    expect(bars.map((b) => Math.round(b.h / unit))).toEqual([10, 5, 20, 10])
+  })
+
   test('a saved query opened again keeps its name and is written back, and the open history shows a run', async ({ page }) => {
     await connect(page, 'frozen')
     await runSQL(page, 'select 41 as before')
@@ -1159,6 +1171,37 @@ test.describe('keyboard', () => {
     await page.keyboard.press('Control+d')
     await page.keyboard.press('e')
     await expect(page.getByRole('toolbar', { name: 'Query toolbar' })).toBeVisible()
+  })
+
+  test('the panel after the prefix shows every key at once, the focused pane first, and counts what a small window leaves out', async ({ page }) => {
+    await connect(page, 'shop')
+    await item(page, 'orders').click()
+    await page.getByRole('grid', { name: 'Table data' }).getByRole('gridcell', { name: '10.5', exact: true }).click()
+    const panel = page.getByRole('status', { name: 'Keys after the prefix' })
+    // the keys that lie wholly inside the panel and the window
+    const seen = () => panel.evaluate((el) => {
+      const b = el.getBoundingClientRect(), all = [...el.querySelectorAll('[data-key]')]
+      return { all: all.length, inside: all.filter((x) => { const r = x.getBoundingClientRect(); return r.top >= Math.max(0, b.top) && r.bottom <= Math.min(innerHeight, b.bottom) }).length }
+    })
+    await page.keyboard.press('Control+d')
+    await expect(panel).toContainText('add row')
+    const full = await seen()
+    expect(full.all).toBeGreaterThan(80)
+    expect(full.inside).toBe(full.all)
+    await expect(panel).not.toContainText('more')
+    await expect(panel.locator('[data-key]').filter({ hasText: 'go to tab' })).toHaveText('1-9go to tab')
+    const text = await panel.innerText()
+    expect(text.indexOf('add row')).toBeLessThan(text.indexOf('Global'))
+    await page.keyboard.press('Escape')
+    await expect(panel).toHaveCount(0)
+    await page.setViewportSize({ width: 800, height: 500 })
+    await page.keyboard.press('Control+d')
+    await expect(panel).toContainText(/… \d+ more: C-d \? lists them all/)
+    const cut = await seen()
+    expect(cut.inside).toBe(cut.all)
+    await expect(panel).toContainText(`… ${full.all - cut.all} more`)
+    await expect(panel).toContainText('add row')
+    await page.keyboard.press('Escape')
   })
 
   test('the connection menu opened by its key takes the keys, and gives the focus back', async ({ page }) => {

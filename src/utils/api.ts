@@ -203,7 +203,10 @@ export type Caps = {
 }
 
 // documentJSON is db.DocumentJSON: the engines whose rows are whole documents in JSON exports and imports.
-export const documentJSON = (caps: Pick<Caps, 'Dialect'>) => caps.Dialect === 'mongo' || caps.Dialect === 'partiql'
+export const documentJSON = (caps: Pick<Caps, 'Dialect'>) => caps.Dialect === 'mongo' || caps.Dialect === 'partiql' || caps.Dialect === 'elasticsearch'
+// keepsFields is importer.KeepsFields: every field of the file goes in under its own name, also one the table does not show yet.
+// Elasticsearch needs a JSON file for that: the text of a CSV cell does not say what type a new field gets.
+export const keepsFields = (caps: Pick<Caps, 'Dialect'>, source: string) => documentJSON(caps) && (source === 'json' || caps.Dialect !== 'elasticsearch')
 export type SessionInfo = {
   id: string; name: string; driver: string; caps: Caps; serverInfo: string; database: string; schema: string
   level: string; levelLabel: string; rowLimit: number; color: string; tag: string; encoding?: string

@@ -1,7 +1,7 @@
 // Run: node --test tests/pending.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyPend, pendCount, pendOf, setEdit, editedMap, leftOver, onNewRows, toggleDelete, dupVals, planBody, selectedRows, takeStep, discardQuestion } from '../src/utils/pending.ts'
+import { emptyPend, pendCount, pendOf, setEdit, editedMap, leftOver, onNewRows, toggleDelete, dupVals, insertsBody, planBody, selectedRows, takeStep, discardQuestion } from '../src/utils/pending.ts'
 
 const cols = [{ name: 'id', pk: true }, { name: 'name' }]
 const cells = [['1', 'a'], ['2', null]]
@@ -88,8 +88,8 @@ test('#28: what is changed while a commit is on its way stays pending', () => {
 })
 test('#28: pending changes follow their rows into the reloaded result', () => {
   let p = toggleDelete(setEdit(emptyPend(), 'r1', 'name', 'x'), 'r0')
-  assert.deepEqual(onNewRows(p, cols, cells, [['2', null], ['1', 'a']]), { p: { edits: { r0: { name: 'x' } }, deletes: new Set(['r1']), inserts: [] }, lost: 0 })
-  assert.deepEqual(onNewRows(p, cols, cells, [['1', 'a']]), { p: { edits: {}, deletes: new Set(['r0']), inserts: [] }, lost: 1 })
+  assert.deepEqual(onNewRows(p, cols, cells, [['2', null], ['1', 'a']]), { p: { edits: { r0: { name: 'x' } }, deletes: new Set(['r1']), inserts: [] }, lost: 0, uncopied: 0 })
+  assert.deepEqual(onNewRows(p, cols, cells, [['1', 'a']]), { p: { edits: {}, deletes: new Set(['r0']), inserts: [] }, lost: 1, uncopied: 0 })
   assert.equal(onNewRows(p, [{ name: 'id' }, { name: 'name' }], cells, cells).lost, 2) // no key: nothing says which row is which
 })
 
@@ -117,4 +117,15 @@ test('a copy of a document sends the document along, for the types its text does
   assert.deepEqual(b.inserts, [{ a: '5', b: 'x' }, { a: '6' }])
   assert.deepEqual(b.like, ['{"a":5}', ''])
   assert.equal(planBody('r', [], [], { ...p, inserts: [p.inserts[1]] }).like, undefined)
+})
+
+test('a copy names the row it was made from, so the server takes the stored values and not their text', () => {
+  const p = { ...emptyPend(), inserts: [{ id: 1, vals: { id: '1', name: 'a' }, from: 'r0' }, { id: 2, vals: { name: 'new' } }] }
+  assert.deepEqual(planBody('r', cols, cells, setEdit(p, 'n1', 'id', '9')).from, [0, -1])
+  assert.equal(planBody('r', cols, cells, { ...p, inserts: [p.inserts[1]] }).from, undefined)
+  const moved = onNewRows(p, cols, cells, [['2', null], ['1', 'a']]) // the row stands elsewhere after a reload
+  assert.deepEqual([moved.p.inserts.map((n) => n.from), moved.uncopied], [['r1', undefined], 0])
+  const gone = onNewRows(p, cols, cells, [['2', null]])
+  assert.deepEqual([gone.p.inserts.map((n) => n.from), gone.uncopied, gone.lost], [[undefined, undefined], 1, 0])
+  assert.deepEqual(insertsBody(p.inserts, () => -1).from, [-1, -1])
 })
