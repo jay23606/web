@@ -3,7 +3,7 @@
 import type { Val } from './api'
 
 export type Edits = Record<string, Record<string, Val>>
-export type Insert = { id: number; vals: Record<string, Val>; like?: string } // like: the document this row is a copy of, for the types its text does not show
+export type Insert = { id: number; vals: Record<string, Val>; like?: string; from?: string } // of a copy, for the types its text does not show: like = the document of the row behind it, from = the key of that row
 export type Pend = { edits: Edits; deletes: Set<string>; inserts: Insert[] }
 type Col = { name: string; pk?: boolean; auto?: boolean }
 
@@ -87,15 +87,16 @@ export function savedPart(sent: Pend, saved: number[], dels: string[] = [...sent
   }
 }
 
-// onNewRows moves changes keyed by row number to the same rows of the reloaded result, found by their primary key; lost counts the rows that are not in it.
-export function onNewRows(p: Pend, columns: Col[], old: (string | null)[][], next: (string | null)[][]): { p: Pend; lost: number } {
+// onNewRows moves changes keyed by row number to the same rows of the reloaded result, found by their primary key; lost counts the rows that are not in it, uncopied the copies whose row is not (moveSources).
+export function onNewRows(p: Pend, columns: Col[], old: (string | null)[][], next: (string | null)[][]): { p: Pend; lost: number; uncopied: number } {
   const pk = columns.flatMap((c, i) => (c.pk ? [i] : [])), id = (r: (string | null)[] | undefined) => JSON.stringify(pk.map((i) => r?.[i] ?? null))
   const at = new Map(pk.length ? next.map((r, i) => [id(r), 'r' + i]) : [])
   const to = (k: string) => at.get(id(old[rowNo(k)]))
-  const keys = new Set([...Object.keys(p.edits), ...p.deletes])
+  const keys = new Set([...Object.keys(p.edits), ...p.deletes]), { inserts, lost: uncopied } = moveSources(p.inserts, to)
   return {
-    p: { edits: Object.fromEntries(Object.entries(p.edits).flatMap(([k, v]) => (to(k) ? [[to(k)!, v]] : []))), deletes: new Set([...p.deletes].flatMap((k) => to(k) ?? [])), inserts: p.inserts },
+    p: { edits: Object.fromEntries(Object.entries(p.edits).flatMap(([k, v]) => (to(k) ? [[to(k)!, v]] : []))), deletes: new Set([...p.deletes].flatMap((k) => to(k) ?? [])), inserts },
     lost: [...keys].filter((k) => !to(k)).length,
+    uncopied,
   }
 }
 
@@ -115,7 +116,19 @@ export function dupVals(columns: Col[], cells: (string | null)[], edited: Record
   return vals
 }
 
-export const insertsBody = (ins: Insert[]) => ({ inserts: ins.map((n) => n.vals), like: ins.some((n) => n.like) ? ins.map((n) => n.like ?? '') : undefined })
+// insertsBody: rowOf is the row number a key has in the result that is sent along, below 0 = it is not in it.
+export const insertsBody = (ins: Insert[], rowOf: (key: string) => number) => ({
+  inserts: ins.map((n) => n.vals),
+  like: ins.some((n) => n.like) ? ins.map((n) => n.like ?? '') : undefined,
+  from: ins.some((n) => n.from) ? ins.map((n) => (n.from ? rowOf(n.from) : -1)) : undefined,
+})
+// moveSources gives the copies the new keys of the rows behind them after a reload; to answers undefined for a row that is not loaded
+// any more. lost counts those: such a copy is sent as the text it shows.
+export function moveSources(ins: Insert[], to: (key: string) => string | undefined): { inserts: Insert[]; lost: number } {
+  const inserts = ins.map((n) => (n.from && to(n.from) !== n.from ? { ...n, from: to(n.from) } : n))
+  return { inserts, lost: inserts.filter((n, i) => ins[i].from && !n.from).length }
+}
+export const lostSources = (n: number) => `The row behind ${n === 1 ? 'a copy' : `${n} copies`} is no longer loaded: check binary values and numbers in it before you send it`
 
 // deleteOrder is the order planBody sends the deletes in
 export const deleteOrder = (p: Pend) => [...p.deletes].sort((a, b) => rowNo(a) - rowNo(b))
@@ -132,6 +145,6 @@ export function planBody(resultId: string | undefined, columns: Col[], cells: (s
     updates: Object.entries(p.edits).filter(([k]) => !p.deletes.has(k)).map(([k, set]) => ({ row: rowNo(k), set, key: keyOf(k) })),
     deletes: dels.map(rowNo),
     deleteKeys: dels.map(keyOf),
-    ...insertsBody(p.inserts),
+    ...insertsBody(p.inserts, rowNo),
   }
 }

@@ -14,6 +14,9 @@ export function downHint(detail: string): string {
 // commit, partial = a part may have been applied, saved = which of the changes are (see savedPart), when it knows. An error without an answer of manydb itself (it stopped, a proxy gave up) says as little.
 type SaveError = { status?: number; body?: { unknown?: boolean; partial?: boolean; saved?: number[]; changes?: number }; message?: string }
 const unanswered = ({ status, body }: SaveError) => status === undefined || !!body?.unknown || (body?.partial === undefined && status >= 500)
+// readAgain: the server dropped the rows the changes were made on (it keeps a limited number of results), so the page reads them again
+export const readAgain = (e: unknown) => !!(e as { body?: { evicted?: boolean } }).body?.evicted
+export const READ_AGAIN = 'The server no longer had these rows, so they are read again. Your changes stay: look at them and send them again.'
 export const mayHaveSaved = (e: unknown) => unanswered(e as SaveError) || !!(e as SaveError).body?.partial
 export const savedOf = (e: unknown): number[] => (e as SaveError).body?.saved ?? []
 export function saveFailed(e: unknown, sent: { display: string }[] = []): string {

@@ -6,10 +6,10 @@ import { CHECK, FIELD, GROUP, HINT, LABEL, STACK } from '../tools/form'
 import { Dialog, GateFields, On, confirm } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { askNotify, desktopNotify } from '../../utils/theme'
-import { commonBackupOptions, extraArgs, type BackupOption } from '../../utils/backup'
+import { commonBackupOptions, extraArgs, extraExample, plainName, type BackupOption } from '../../utils/backup'
 import { enterSubmits } from '../../utils/forms'
 import { ACTIONS, ROW, msg } from '../shell/ui'
-import { whereIs } from '../../utils/showing'
+import { showing, whereIs } from '../../utils/showing'
 import { visible } from '../../utils/visible'
 
 type Review = { display: string; tool: { Name: string; Path?: string; Found: boolean }; gate?: Gate; levelLabel: string; job?: string; exists?: boolean; create?: { Text: string }[] }
@@ -46,7 +46,7 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
     const o = last.data?.options; if (!o || used.current) return
     used.current = true
     const p = restore ? 'restore.' : 'backup.' // the terminal UI's keys
-    if (o[p + 'file']) setFile(o[p + 'file'])
+    if (plainName(o[p + 'file'])) setFile(o[p + 'file'])
     if (o[p + 'location']) setFile(o[p + 'location'])
     setGzip(o[p + 'gzip'] === 'true'); if (o[p + 'format']) setFormat(o[p + 'format']); setDataOnly(o[p + 'data'] === 'true'); setSchemaOnly(o[p + 'schema'] === 'true')
   }, [last.data])
@@ -59,6 +59,7 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
   const call = async (run: boolean) => {
     setErr('')
     if (run && !restore && rev?.exists && !(await confirm('That backup file already exists in the backups folder. Overwrite it?', undefined, 'Overwrite'))) return
+    if (run && restore && !(await confirm(`Restore ${showing(sid)?.database ?? info.database} on ${info.name}?`, [...(rev?.create?.length ? [`First creates database ${dbName.trim()}:`, ...rev.create.map((c) => c.Text), ''] : []), rev?.display ?? ''].join('\n'), 'Restore'))) return // it overwrites data: asked like the terminal does, whichever key or button got here
     if (run) askNotify()
     try {
       const r = await api<Review>('POST', path, { ...body, Run: run, Confirmed: run, Password: password })
@@ -102,7 +103,7 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
           {!!common.data?.options.length && <fieldset className="min-w-0 mt-4"><legend className={`${GROUP} mb-1.5`}>Common options</legend>
             {restore && info.driver === 'postgres' && !byFile && <div className="text-ink-2 text-small mb-1.5">Pick a file to see its tool's options (psql for .sql, pg_restore for an archive).</div>}
             <div className="flex flex-col gap-1.5">{common.data.options.map((o) => <label key={o.Flag} className="flex items-start gap-2" title={o.Desc}><input type="checkbox" className="mt-[3px] flex-none" checked={ticked.includes(o.Flag)} onChange={(e) => { setTicked(e.target.checked ? [...ticked, o.Flag] : ticked.filter((x) => x !== o.Flag)); setRev(null) }} /><code className="flex-none text-small">{o.Flag}</code><span className="text-small text-ink-2">{o.Desc}</span></label>)}</div></fieldset>}
-          <div className={`${ROW} mt-3`}><label className={LABEL} htmlFor="backup-extra">Extra options</label><input id="backup-extra" className={FIELD} placeholder="--no-comments --lock-wait-timeout=5" value={extra} onChange={(e) => { setExtra(e.target.value); setRev(null) }} /></div>
+          <div className={`${ROW} mt-3`}><label className={LABEL} htmlFor="backup-extra">Extra options</label><input id="backup-extra" className={FIELD} placeholder={restore && info.driver === 'postgres' && !byFile ? '' : extraExample(common.data)} value={extra} onChange={(e) => { setExtra(e.target.value); setRev(null) }} /></div>
           {!!common.data?.extra.length && <div className={HINT}>Also accepted: <code>{common.data.extra.map((x, i) => <Fragment key={x}>{i ? ' ' : ''}<span className="whitespace-nowrap">{x}</span></Fragment>)}</code></div>}</>}
           {rev && (
             <div className="mt-3">

@@ -72,3 +72,38 @@ test('beside the tabs, Open anything gives way by the room the row has and keeps
   await expect(page.getByPlaceholder('Search history')).toHaveCount(0)
   expect((await find.boundingBox())!.width).toBeGreaterThan(150)
 })
+
+test('in a page zoomed to 200% the rows of a result and of a table can be reached', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // shop, the last by name
+  const orders = page.getByRole('treeitem', { name: 'orders', exact: true }).last()
+  await expect(orders).toBeVisible()
+  await page.locator('body').press('Control+d')
+  await page.keyboard.press('e')
+  const editor = page.locator('.cm-content:visible')
+  await editor.click()
+  await page.keyboard.insertText('with recursive n(i) as (select 1 union all select i + 1 from n where i < 50) select i from n')
+  await page.keyboard.press('ControlOrMeta+Enter')
+  const result = page.getByRole('grid', { name: 'Query result' })
+  await expect(result.getByRole('gridcell', { name: '1', exact: true })).toBeVisible()
+  const height = async (l: typeof result) => (await l.boundingBox())!.height
+  expect(Math.round(await height(page.locator('.cm-editor:visible')))).toBe(150) // room enough: the editor has the height it was given
+  await page.setViewportSize({ width: 640, height: 400 }) // a window of 1280 x 800 at 200%
+  expect(await height(result)).toBeGreaterThanOrEqual(120)
+  await result.hover() // brings it into view
+  await page.mouse.wheel(0, 5000)
+  await expect(result.getByRole('gridcell', { name: '50', exact: true })).toBeInViewport({ ratio: 1 })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await orders.click()
+  const table = page.getByRole('grid', { name: 'Table data' }), foot = page.getByLabel('Rows per page')
+  await table.getByRole('gridcell', { name: '10.5' }).click()
+  await page.getByRole('button', { name: 'Filters' }).click()
+  await page.getByRole('button', { name: 'Delete row' }).click()
+  await page.setViewportSize({ width: 640, height: 400 })
+  expect(await height(table)).toBeGreaterThanOrEqual(120)
+  await table.getByRole('gridcell', { name: '10.5' }).scrollIntoViewIfNeeded()
+  await expect(table.getByRole('gridcell', { name: '10.5' })).toBeInViewport({ ratio: 1 })
+  await foot.scrollIntoViewIfNeeded()
+  await expect(foot).toBeInViewport({ ratio: 1 })
+  await foot.click({ trial: true }) // nothing lies over it
+})

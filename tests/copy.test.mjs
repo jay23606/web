@@ -1,7 +1,7 @@
 // Run: node --test tests/copy.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formatRows, parseTabs, plainText, readClip } from '../src/utils/copy.ts'
+import { formatRows, parseTabs, plainText, readClip, withoutHeader } from '../src/utils/copy.ts'
 import { columnText } from '../src/utils/selection.ts'
 
 test('#50: rows copied as plain text are pasted as the same cells', () => {
@@ -28,4 +28,14 @@ test('#50: text from elsewhere', () => {
   assert.deepEqual(parseTabs('"a" b\tc'), [['"a" b', 'c']])
   assert.deepEqual(parseTabs('a\t\n\nb'), [['a', ''], [''], ['b']])
   assert.deepEqual(parseTabs(''), [])
+})
+
+test('#189: the header line of "CSV with Header" is not pasted as a row', () => {
+  const cols = [{ name: 'id' }, { name: '-a' }, { name: 'b' }], names = cols.map((c) => c.name), rows = [['1', 'x', null], ['2', 'y', '']]
+  const paste = (text) => withoutHeader(readClip(text), names)
+  assert.deepEqual(paste(formatRows('CSV with Header', cols, rows, {}, 'postgres')), rows)
+  assert.deepEqual(paste("id\t'-a\n7\tz"), [['7', 'z']]) // from elsewhere, the first columns only
+  assert.deepEqual(paste(formatRows('CSV', cols, rows, {}, 'postgres')), rows)
+  assert.deepEqual(paste('id\t-a\tb'), [['id', '-a', 'b']]) // one row alone is data
+  assert.deepEqual(paste('id\tb\n1\t2'), [['id', 'b'], ['1', '2']]) // other columns than the grid's first ones
 })

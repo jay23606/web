@@ -23,7 +23,7 @@ const anything = async (page: Page, label: string) => {
 async function played(page: Page) {
   await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) Object.assign(s.caps, { Users: true, ProcessList: true }); await r.fulfill({ response: a, json: s }) })
   await page.route(/\/users$/, (r) => r.fulfill({ json: { supported: true, users: [{ Name: 'reporting_readonly', Host: '%', Attrs: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'], Grants: [{ Object: 'shop.customers', Privs: ['SELECT', 'INSERT', 'UPDATE'] }] }] } }))
-  await page.route(/\/processes$/, (r) => r.fulfill({ json: { supported: true, processes: [{ id: '4711', user: 'reporting_readonly', db: 'warehouse', state: 'idle in transaction', elapsedMs: 1200, query: 'SELECT country, count(*) FROM orders JOIN customers ON customers.id = orders.customer_id GROUP BY country' }] } }))
+  await page.route(/\/processes$/, (r) => r.fulfill({ json: { supported: true, processes: [{ id: '4711', user: 'reporting_readonly', db: 'warehouse', state: 'idle in transaction', elapsedMs: 1200, query: 'SELECT country, count(*) FROM orders JOIN customers ON customers.id = orders.customer_id GROUP BY country', ends: 'runs nothing: Kill ends the session and rolls its transaction back' }] } }))
   await page.route(/\/processes\/kill$/, (r) => r.fulfill({ status: 409, json: { error: 'wrong password', gate: { confirm: true, password: true } } }))
 }
 
@@ -44,7 +44,11 @@ test('an error of the safe mode and of the process list stands above the buttons
   await anything(page, 'process list') // not its key: in a query tab, which the workspace may have restored, that key cancels the statement
   const list = page.getByRole('dialog', { name: 'Process list' })
   await list.getByRole('button', { name: 'Kill process 4711' }).click()
-  await page.getByRole('dialog', { name: 'Kill process 4711?' }).getByRole('button', { name: 'Kill', exact: true }).click()
+  const sure = page.getByRole('dialog', { name: 'Kill process 4711?' })
+  await expect(sure.getByText('4711 runs nothing: Kill ends the session and rolls its transaction back')).toBeVisible()
+  const sent = page.waitForRequest(/\/processes\/kill$/)
+  await sure.getByRole('button', { name: 'Kill', exact: true }).click()
+  expect((await sent).postDataJSON()).toMatchObject({ ID: '4711', Ends: true })
   await expect(list.getByText('wrong password')).toBeVisible()
   await above(list.getByText('wrong password'), list.getByRole('button', { name: 'Kill 4711', exact: true }))
 })
@@ -98,4 +102,26 @@ test('a diagram that is restored behind another tab is fitted when it is shown',
   await page.reload()
   await page.getByRole('tab', { name: /Diagram/ }).click()
   await expect(zoom).toHaveText(fitted!)
+})
+
+test('a restore is asked about: no number of Enters in the File field runs it', async ({ page }) => {
+  const sent: { Run: boolean }[] = [] // the server's answers are played: nothing is restored
+  await page.route(/\/sessions\/[^/]+\/restore$/, (r) => { const b = r.request().postDataJSON(); sent.push(b); return r.fulfill({ json: { display: 'psql -f nightly.sql shop', tool: { Name: 'psql', Path: '/bin/psql', Found: true }, gate: { confirm: false, password: false }, levelLabel: 'Silent Mode', ...(b.Run ? { job: 'j1' } : {}) } }) })
+  const runs = () => sent.filter((b) => b.Run).length
+  await connect(page)
+  await anything(page, 'restore database')
+  const dialog = page.getByRole('dialog', { name: 'Restore database' }), asked = page.getByRole('dialog', { name: /^Restore .* on shop\?$/ })
+  await dialog.getByLabel('File path').fill('nightly.sql')
+  await page.keyboard.press('Enter')
+  await expect(dialog.getByText('This will run:')).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(asked.getByText('psql -f nightly.sql shop')).toBeVisible()
+  await expect(asked.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter') // cancels
+  await expect(asked).toHaveCount(0)
+  await expect(dialog).toBeVisible()
+  expect(runs()).toBe(0)
+  await dialog.getByRole('button', { name: 'Restore', exact: true }).click()
+  await asked.getByRole('button', { name: 'Restore', exact: true }).click()
+  await expect.poll(runs).toBe(1)
 })
