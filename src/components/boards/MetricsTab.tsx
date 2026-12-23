@@ -201,7 +201,7 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
                 onMouseUp={(e) => { const h = Math.round(e.currentTarget.offsetHeight); if (Math.abs(h - (layout.h[i] ?? 0)) > 4 && e.currentTarget.dataset.resized === '1') setLayout({ ...layout, h: { ...layout.h, [i]: h } }) }}
                 onMouseDown={(e) => { const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.dataset.resized = e.clientY > r.bottom - 16 && e.clientX > r.right - 16 ? '1' : '0' }}>
                 {p.error ? <div className="text-del whitespace-pre-wrap">{p.error}</div>
-                  : p.kind === 'number' ? <div className="text-display leading-none font-medium">{p.number}</div>
+                  : p.kind === 'number' ? <div className="text-display leading-none font-medium">{p.number || '–'}</div>
                   : p.kind === 'table' && p.result ? (
                     <table className="border-collapse w-full"><thead><tr>{p.result.columns.map((c) => <th key={c.name} className="text-left px-1.5 py-1 border-b border-rule font-medium text-ink-2">{c.name}</th>)}</tr></thead>
                       <tbody>{p.result.cells.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k} className="px-1.5 py-1 border-b border-hair">{c ?? <span className="text-ink-3 italic">NULL</span>}</td>)}</tr>)}
