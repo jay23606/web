@@ -16,8 +16,9 @@ import { CopyAsDialog } from '../query/CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
 import { ImportDialog } from '../tools/ImportDialog'
 import { PageDialog } from './PageDialog'
+import { pageBefore } from '../../utils/paging'
 import { SetValueDialog } from './SetValueDialog'
-import { dupVals, emptyPend, leftOver, pendCount, rowsText, selectedRows, takeStep, toggleMarks, type Pend, type Step } from '../../utils/pending'
+import { discardQuestion, dupVals, emptyPend, leftOver, pendCount, rowsText, selectedRows, takeStep, toggleMarks, type Pend, type Step } from '../../utils/pending'
 import { SortDialog } from './SortDialog'
 import { TabMenu } from '../shell/TabMenu'
 import { Tree } from './Tree'
@@ -186,6 +187,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   useEffect(() => { onHold?.(() => (pending ? { pend: now, filters, sort, offset, limit } : null)) })
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const clearPending = () => { hist.current = []; undone.current = []; setPend(emptyPend()); setSelected(null) }
+  const discard = async () => {
+    const q = discardQuestion(pending)
+    if (!q || (await confirm(q, undefined, 'Discard'))) clearPending()
+  }
   const guard = async () => pending === 0 || (await confirm('Discard pending changes?', undefined, 'Discard'))
   // the columns are read again too: the structure draft starts from them, so unsent structure changes are asked about
   const reload = async () => { if (structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; if (await guard()) { clearPending(); setNonce((n) => n + 1); cols.refetch() } }
@@ -342,14 +347,16 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const send = async () => {
     const p = await makePlan(); if (!p) return
     if (p.gate.confirm || p.gate.password) { ownPlan(p); return }
-    try { await api('POST', `${base}/apply`, { planId: p.planId, confirmed: true }); applied(true) } catch (e) { failed(e, true) }
+    try { await api('POST', `${base}/apply`, { planId: p.planId, confirmed: true }); applied(true) } catch (e) { failed(e, p.statements) }
   }
   // after a save that may have arrived the rows are read again, with the changes still staged: the two can be compared
-  const failed = (e: unknown, tell: boolean) => { if (mayHaveSaved(e)) setNonce((n) => n + 1); if (tell) notify(saveFailed(e)) }
+  const failed = (e: unknown, sent?: Plan['statements']) => { if (mayHaveSaved(e)) setNonce((n) => n + 1); if (sent) notify(saveFailed(e, sent)) }
 
   const total = countQ.data
   const from = res && res.cells.length ? offset + 1 : 0
   const to = offset + (res?.cells.length ?? 0)
+  // the last page went away (its rows were deleted here or elsewhere): show the one before instead of "This table has no rows yet"
+  useEffect(() => { if (res && !stale && !res.cells.length && offset > 0 && !inserts.length) setOffset(pageBefore(offset, page, total)) }, [res, stale]) // eslint-disable-line react-hooks/exhaustive-deps
   // a full page has a next one, unless the exact count says it ended here (the TUI's hasNextPage)
   const hasNext = !!res && res.cells.length >= page && !(total?.exact && to >= total.n)
   const ops = meta.operators[info.caps.Dialect] ?? meta.operators.postgres
@@ -505,7 +512,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const canChange = (f: () => void) => (res?.editable ? f() : notify(readOnlyWhy))
   const keyActions: Record<string, () => void> = {
     reload_tab: reload, filters: () => setShowBar(!showBar), columns: () => colsMenu.current?.toggle(),
-    add_row: () => (view === 'structure' ? structCtl.current?.add() : canChange(addRow)), duplicate_rows: () => canChange(duplicate), delete_rows: () => (view === 'structure' ? structCtl.current?.del() : canChange(del)), commit, preview: previewSql, discard: clearPending,
+    add_row: () => (view === 'structure' ? structCtl.current?.add() : canChange(addRow)), duplicate_rows: () => canChange(duplicate), delete_rows: () => (view === 'structure' ? structCtl.current?.del() : canChange(del)), commit, preview: previewSql, discard,
     undo: () => step(hist.current, undone.current, 'Nothing to undo'), redo: () => step(undone.current, hist.current, 'Nothing to redo'),
     set_value: () => { if (view === 'structure') return structCtl.current?.toggle(); if (!res?.editable || !selRow || selRow.state === 'deleted') return notify(res?.editable ? 'Select a row first' : 'This result is not editable'); setDlg('setvalue') },
     paste_rows: pasteRows, paste_cells: pasteCells, quick_filter: quickFilter, follow_fk: followFk,
@@ -622,7 +629,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
             <div className="tool-group">
             <button onClick={() => setTrayOpen(!trayOpen)} aria-expanded={trayOpen}>{trayOpen ? 'Hide list' : 'Show list'}</button>
             <button onClick={previewSql}>Preview SQL</button>
-            <button onClick={clearPending}>Discard all</button>
+            <button onClick={discard}>Discard all</button>
             <button className="btn-primary" onClick={commit}>Send changes</button>
             </div>
           </div>
@@ -662,7 +669,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
             }} /></label>
         </div>
       )}
-      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => applied(planOwn)} onFailed={(e) => failed(e, false)} />}
+      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => applied(planOwn)} onFailed={(e) => failed(e)} />}
       {dlg === 'export' && <ExportDialog sid={sid} notify={notify} onClose={() => setDlg('')} source={{ mode: 'table', ref: obj, filters: expFilters ?? filters, sort, columns: hidden.length ? visible : [], limit: expFilters ? 0 : limit, offset: expFilters ? 0 : offset }} />}
       {dlg === 'import' && <ImportDialog sid={sid} table={obj} notify={notify} onClose={() => setDlg('')} onDone={() => setNonce((n) => n + 1)} />}
       {hmenu && <ItemMenu x={hmenu.x} y={hmenu.y} label={`Column ${hmenu.col}`} onClose={() => setHmenu(null)} items={menuItems(listOf(meta.menus, 'header'), {}).filter((it) => it.action !== 'show_all_columns' || hidden.length > 0)} onPick={(it) => colAct(it.action, hmenu.col)} />}

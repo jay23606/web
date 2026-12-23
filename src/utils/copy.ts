@@ -71,7 +71,8 @@ export function formatRows(fmt: CopyFormat, cols: ResultCol[], rows: Cells, csv:
         : dialect === 'mysql' || dialect === 'mariadb' || dialect === 'clickhouse' ? '`' + id.replace(/`/g, '``') + '`' : '"' + id.replace(/"/g, '""') + '"')
       const bs = dialect === 'mysql' || dialect === 'mariadb' || dialect === 'clickhouse' || dialect === 'snowflake' || dialect === 'bigquery' || dialect === 'influxql' // these read \ as an escape, like db.Bind
       const lit = (v: string | null) => (v === null ? 'NULL' : "'" + (bs ? v.replace(/\\/g, '\\\\') : v).replace(/'/g, "''") + "'")
-      return rows.map((r) => `INSERT INTO ${q(table)} (${names.map(q).join(', ')}) VALUES (${r.map(lit).join(', ')});`).join('\n')
+      const text = (v: string | null) => (dialect === 'bigquery' && v !== null ? "'" + v.replace(/[\\']/g, '\\$&').replace(/\n/g, '\\n').replace(/\r/g, '\\r') + "'" : lit(v)) // '' does not escape a quote there, and a string is one line
+      return rows.map((r) => `INSERT INTO ${q(table)} (${names.map(q).join(', ')}) VALUES (${r.map(text).join(', ')});`).join('\n')
     }
   }
 }

@@ -15,13 +15,22 @@ export function downHint(detail: string): string {
 type SaveError = { status?: number; body?: { unknown?: boolean; partial?: boolean }; message?: string }
 const unanswered = ({ status, body }: SaveError) => status === undefined || !!body?.unknown || (body?.partial === undefined && status >= 500)
 export const mayHaveSaved = (e: unknown) => unanswered(e as SaveError) || !!(e as SaveError).body?.partial
-export function saveFailed(e: unknown): string {
+export function saveFailed(e: unknown, sent: { display: string }[] = []): string {
   const { body, message } = e as SaveError
-  const text = message ?? String(e)
+  const text = reasonFirst(message ?? String(e), sent)
   if (unanswered(e as SaveError)) return 'It is not known whether the changes were saved: no answer came. They are still here. Compare them with the data before you send them again.\n' + text
   if (body?.partial === undefined) return text // never reached the database (a refused plan, a wrong safe mode password)
   if (body.partial) return 'A part of the changes may have been saved. Compare the data before you send them again.\n' + text
   return 'Nothing was saved. Your changes are still here.\n' + text
+}
+
+// reasonFirst turns "statement 2 (UPDATE …): the reason" around: a toast shows one line of it, and that line was all statement and no reason.
+function reasonFirst(msg: string, sent: { display: string }[]): string {
+  for (const [i, s] of sent.entries()) {
+    const head = `statement ${i + 1} (${s.display}): `
+    if (msg.startsWith(head)) return `${msg.slice(head.length)}\n\nStatement ${i + 1}: ${s.display}`
+  }
+  return msg
 }
 
 // manyLines: Chromium needs seconds to focus a text box with tens of thousands of lines (18 s for 65,000), so such a text gets LongText.

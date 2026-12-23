@@ -46,6 +46,15 @@ test.describe('connections page', () => {
     await expect(page.getByText('read only', { exact: true })).toBeVisible() // the frozen connection's chip
   })
 
+  test('the printed address works in a tab that shows the page already', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.getByText('4 connections')).toBeVisible()
+    await page.evaluate(() => { location.hash = 'token=printed' }) // what typing the address into this tab does: only the fragment differs
+    await page.waitForFunction(() => sessionStorage.getItem('manydb-token') === 'printed') // waits over the page load in between
+    await expect(page).toHaveURL('/') // the token does not stay in the address bar
+    await expect(page.getByText('4 connections')).toBeVisible()
+  })
+
   test('the new-connection form of a file engine asks for a path, not a host, and offers the mask field', async ({ page }) => {
     await page.goto('/')
     await page.getByTitle('New SQLite connection').click()
@@ -54,6 +63,19 @@ test.describe('connections page', () => {
     await page.keyboard.press('Escape')
     await page.getByTitle('New PostgreSQL connection').click()
     await expect(page.getByLabel('Host', { exact: true })).toBeVisible()
+  })
+
+  test('an error of Save is in view, wherever the form is scrolled to', async ({ page }) => {
+    await page.goto('/')
+    await page.getByTitle('New MySQL connection').click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Bootstrap SQL').fill('SET NAMES utf8mb4') // the server takes this one from the config file only
+    await dialog.getByLabel('Name', { exact: true }).fill('refused')
+    const save = (await dialog.getByRole('button', { name: 'Save', exact: true }).boundingBox())!
+    await page.mouse.click(save.x + save.width / 2, save.y + save.height / 2) // a locator's click() scrolls the form to its end first, a hand does not
+    const alert = dialog.getByRole('alert')
+    await expect(alert).toContainText('can only be edited in connections.toml')
+    await expect(alert).toBeInViewport({ ratio: 1 })
   })
 
   test('a pasted URL becomes a connection form with its path filled in', async ({ page }) => {
@@ -139,6 +161,19 @@ test.describe('browsing', () => {
     await expect(value).toBeFocused()
     await page.getByRole('button', { name: 'Clear all', exact: true }).click()
     await expect(value).toHaveValue('')
+  })
+
+  test('Recent forgets a table that was dropped', async ({ page }) => {
+    await connect(page, 'shop')
+    const name = `short_lived_${Date.now()}` // Recent is kept on the server: a name of its own does not meet an earlier run
+    const listed = page.getByRole('tree', { name: 'Objects' }).getByText(name, { exact: true }) // the text: the row under the pointer has its buttons in its name
+    await runSQL(page, `create table ${name} (id integer primary key)`)
+    await page.getByRole('button', { name: 'Refresh the list' }).click()
+    await listed.click()
+    await expect(listed).toHaveCount(2) // under Recent and under Tables
+    await runSQL(page, `drop table ${name}`)
+    await page.getByRole('button', { name: 'Refresh the list' }).click()
+    await expect(listed).toHaveCount(0)
   })
 
   test('a masked connection hides the column everywhere it is read', async ({ page }) => {
@@ -460,6 +495,24 @@ test.describe('editing', () => {
     const confirm = page.getByRole('dialog')
     if (await confirm.count()) await confirm.getByRole('button', { name: /discard/i }).click()
     await expect(grid.getByRole('gridcell', { name: 'Ann', exact: true })).toBeVisible()
+  })
+
+  test('deleting the last row of the last page shows the page before', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, 'create table if not exists five (id integer primary key); insert or ignore into five values (1), (2), (3), (4), (5)')
+    await page.getByRole('button', { name: 'Refresh the list' }).click()
+    await item(page, 'five').click()
+    await page.getByLabel('Rows per page').fill('2')
+    await page.getByLabel('Rows per page').press('Enter')
+    await expect(page.getByText('1–2 of 5')).toBeVisible()
+    await page.getByRole('button', { name: 'Next page' }).click()
+    await expect(page.getByText('3–4 of 5')).toBeVisible()
+    await page.getByRole('button', { name: 'Next page' }).click()
+    await page.getByRole('grid', { name: 'Table data' }).getByRole('gridcell', { name: '5', exact: true }).click()
+    await page.getByRole('button', { name: 'Delete row' }).click()
+    await page.getByRole('button', { name: 'Send changes' }).click()
+    await expect(page.getByText('3–4 of 4')).toBeVisible()
+    await runSQL(page, 'drop table five') // the schema diff specs list the tables of this file
   })
 
   test('discarding staged changes restores the grid', async ({ page }) => {
@@ -833,6 +886,50 @@ test.describe('layout', () => {
   })
 })
 
+test.describe('the password of a safe mode', () => {
+  test('is sent with Enter, and is not kept after Cancel', async ({ page }) => {
+    await connect(page, 'shop')
+    const sent: string[] = []
+    let ends = '' // how the next confirmed run ends
+    // SQLite has no password: the server's refusal is played here, as Safe Mode 1 gives it on a server engine
+    await page.route('**/exec', async (r) => {
+      const { password } = r.request().postDataJSON()
+      if (password !== undefined) sent.push(password)
+      if (password === 'right' && ends === 'no answer') return r.abort()
+      if (password === 'right' && ends === 'error') return r.fulfill({ status: 400, json: { error: 'no statement at the cursor' } })
+      if (password === 'right' && ends === 'cancel') return // never answered
+      if (password === 'right') return r.continue()
+      await r.fulfill({ status: 409, json: { error: password ? 'wrong password' : 'Safe Mode 1: enter the database password', gate: { confirm: true, password: true }, level: 'Safe Mode 1', statements: ['select 5 as five'] } })
+    })
+    await runSQL(page, 'select 5 as five')
+    const box = page.getByLabel('Database password')
+    await box.fill('half-typed')
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('toolbar', { name: 'Query toolbar' }).getByRole('button', { name: 'Run all' }).click()
+    await expect(box).toHaveValue('')
+    await expect(page.getByRole('dialog').getByText('Safe Mode 1: enter')).toHaveCount(0) // nothing was tried yet, so nothing is wrong yet
+    await box.fill('right')
+    await box.press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('grid', { name: 'Query result' }).getByRole('gridcell', { name: '5' })).toBeVisible()
+    expect(sent).toEqual(['right'])
+    // nor after a run that was confirmed and then did not finish: no answer, an error, or Cancel in the toolbar
+    const toolbar = page.getByRole('toolbar', { name: 'Query toolbar' }), run = toolbar.getByRole('button', { name: 'Run all' })
+    for (const end of ['no answer', 'error', 'cancel']) {
+      ends = end
+      await run.click()
+      await expect(box).toHaveValue('')
+      await box.fill('right')
+      await box.press('Enter')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      if (end === 'cancel') await toolbar.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(page.getByRole('alert')).toBeVisible()
+    }
+    await run.click()
+    await expect(box).toHaveValue('')
+  })
+})
+
 test.describe('keyboard', () => {
   test('the prefix key opens the key-binding list, and Escape closes it', async ({ page }) => {
     await connect(page, 'shop')
@@ -886,6 +983,23 @@ test.describe('keyboard', () => {
     await page.keyboard.press('Control+d')
     await page.keyboard.press('e')
     await expect(page.getByRole('toolbar', { name: 'Query toolbar' })).toBeVisible()
+  })
+
+  test('focus left and right reach the object list and the grid, and a menu gives the focus back', async ({ page }) => {
+    await connect(page, 'shop')
+    await item(page, 'orders').click()
+    const grid = page.getByRole('grid', { name: 'Table data' })
+    await expect(grid).toHaveAttribute('aria-rowcount', '3')
+    await grid.focus()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Shift+F10')
+    await expect(page.getByRole('menu', { name: 'Cell menu' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(grid).toBeFocused()
+    await page.keyboard.press('Control+h')
+    await expect(page.locator('[data-sb-item][aria-current=true]').first()).toBeFocused() // not the handle that resizes the sidebar
+    await page.keyboard.press('Control+l')
+    await expect(grid).toBeFocused()
   })
 })
 
@@ -1066,4 +1180,18 @@ test('Enter in the editor keeps the word just typed; an arrow key or Tab takes a
   await page.waitForTimeout(150)
   await page.keyboard.press('Enter')
   expect((await text()).split('\n')[2].trim()).toBe('customers')
+})
+
+test.describe('structure', () => {
+  test('Delete on a column works with the first click', async ({ page }) => {
+    await connect(page, 'locked')
+    await item(page, 'orders').click()
+    await expect(page.getByRole('grid', { name: 'Table data' })).toBeVisible()
+    await page.getByLabel('View', { exact: true }).click()
+    await page.getByText('Structure', { exact: true }).last().click()
+    await page.getByRole('button', { name: 'Delete column placed' }).click()
+    await expect(page.getByRole('button', { name: 'Keep column placed' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Preview changes' })).toBeEnabled()
+    await page.getByRole('button', { name: 'Discard', exact: true }).click()
+  })
 })

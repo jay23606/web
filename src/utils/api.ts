@@ -200,6 +200,9 @@ export type Caps = {
   Cascade?: boolean; CloneNote?: string
   QueryBuilder?: boolean // an engine whose SELECT the query builder writes
 }
+
+// documentJSON is db.DocumentJSON: the engines whose rows are whole documents in JSON exports and imports.
+export const documentJSON = (caps: Pick<Caps, 'Dialect'>) => caps.Dialect === 'mongo' || caps.Dialect === 'partiql'
 export type SessionInfo = {
   id: string; name: string; driver: string; caps: Caps; serverInfo: string; database: string; schema: string
   level: string; levelLabel: string; rowLimit: number; color: string; tag: string; encoding?: string
@@ -213,7 +216,7 @@ export type Column = { Name: string; Type: string; Nullable: boolean; Default: s
 export type Filter = { Column: string; Op: string; Value: string; Enabled: boolean }
 export type FilterSet = { Filters: Filter[]; Or: boolean }
 export type Sort = { Column: string; Desc: boolean }
-export type ResultCol = { name: string; type: string; pk?: boolean; id?: string } // id: tells two result columns of one name apart (columnIds)
+export type ResultCol = { name: string; type: string; pk?: boolean; auto?: boolean; id?: string } // auto: the server gives a new row its value; id: tells two result columns of one name apart (columnIds)
 export type ResultData = {
   resultId?: string; columns: ResultCol[]; cells: (string | null)[][]; docs?: string[]; affected: number
   hasRows: boolean; message?: string; durationMs: number; truncated: boolean; editable: boolean

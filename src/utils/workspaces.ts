@@ -15,7 +15,7 @@ const json = <T,>(s: Storage, k: string, d: T): T => { try { return JSON.parse(g
 export const asRecord = (v: unknown): Record<string, string> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, string>) : {})
 export const asSavedTabs = (v: unknown): SavedTabs | null => {
   const o = v as SavedTabs | null
-  return o && typeof o === 'object' && Array.isArray(o.tabs) && Array.isArray(o.active) && o.active.length >= 2 ? { tabs: o.tabs.filter((t) => t && typeof t === 'object'), active: [Number(o.active[0]) || 0, Number(o.active[1]) || 0], split: !!o.split, ...(typeof o.database === 'string' && { database: o.database }) } : null
+  return o && typeof o === 'object' && Array.isArray(o.tabs) && Array.isArray(o.active) && o.active.length >= 2 ? { tabs: o.tabs.filter((t) => t && typeof t === 'object'), active: [Number(o.active[0]) || 0, Number(o.active[1]) || 0], split: !!o.split, ...(typeof o.database === 'string' && { database: o.database }), ...(typeof o.place === 'string' && { place: o.place }) } : null
 }
 
 export const openSessions = (): Record<string, string> => asRecord(json(sessionStorage, OPEN, {}))
@@ -23,7 +23,7 @@ export function remember(name: string, sid: string) { const o = openSessions(); 
 export function forget(sid: string) { const o = openSessions(); for (const k in o) if (o[k] === sid) delete o[k]; set(sessionStorage, OPEN, JSON.stringify(o)); set(sessionStorage, TABS + sid, null) }
 
 // open tabs of one session, restored after a reload
-export type SavedTabs = { tabs: Record<string, unknown>[]; active: [number, number]; split: boolean; database?: string } // database: where the tables of the table tabs are
+export type SavedTabs = { tabs: Record<string, unknown>[]; active: [number, number]; split: boolean; database?: string; place?: string } // database: where the tables of the table tabs are; place: on which server (SessionInfo.place)
 export const loadTabs = (sid: string): SavedTabs | null => asSavedTabs(json<unknown>(sessionStorage, TABS + sid, null))
 // A tab whose first line is `-- sensitive` is never persisted (the documented opt-out), and one tab's text is capped at 64 KB.
 export const MAX_TAB_TEXT = 64 * 1024

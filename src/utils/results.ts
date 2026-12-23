@@ -27,3 +27,8 @@ export function compareValues(x: string | null, y: string | null): number {
   const p = n(a[1], ai, af), q = n(b[1], bi, bf)
   return p < q ? -1 : p > q ? 1 : 0
 }
+
+// pinIdOf names a query tab's own connection on the server. Two browser tabs can show the same session and both have a "Query 1",
+// so the name carries a part made once per page: otherwise they would share one connection, and a COMMIT in one would commit the other's work.
+const PAGE = Math.random().toString(36).slice(2, 10)
+export const pinIdOf = (tabKey: string, page = PAGE) => `${tabKey.replace(/[^A-Za-z0-9_-]/g, '_')}_${page}`

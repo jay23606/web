@@ -1,7 +1,7 @@
 // Run: node --test tests/tabledef.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { draftOf, newDef, oldDef, joinKeys, splitKeys } from '../src/utils/tabledef.ts'
+import { changeCount, draftOf, newDef, oldDef, joinKeys, splitKeys } from '../src/utils/tabledef.ts'
 
 test('P1-09: expression index entries and untouched rows do not block a structure edit', () => {
   const cols = [{ Name: 'email', Type: 'text', Nullable: false, Default: '', HasDef: false, PK: false, Extra: '' }]
@@ -41,4 +41,15 @@ test('a column list takes names in backticks, as MySQL writes them', () => {
   const isCol = (n) => ['a, b', 'x`y'].includes(n)
   assert.deepEqual(splitKeys('`a, b` DESC, `x``y`, `no column`', isCol), ['a, b DESC', 'x`y', '`no column`'])
   assert.deepEqual(splitKeys(joinKeys(['x`y', 'a, b'], isCol), isCol), ['x`y', 'a, b'])
+})
+
+test('Discard counts structure changes, a moved column among them', () => {
+  const col = (Name) => ({ Name, Type: 'text', Nullable: true, Default: '', HasDef: false, PK: false, Extra: '' })
+  const base = draftOf('t', [col('a'), col('b'), col('c')], [], [])
+  const d = structuredClone(base)
+  assert.equal(changeCount(d, base), 0)
+  d.cols[0].type = 'int'
+  assert.equal(changeCount(d, base), 1)
+  assert.equal(changeCount({ ...base, cols: [base.cols[1], base.cols[0], base.cols[2]] }, base), 2)
+  assert.equal(changeCount({ ...base, name: 'u', cols: [...base.cols, { ...base.cols[0], orig: '', name: 'd' }] }, base), 2)
 })
