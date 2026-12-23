@@ -141,6 +141,11 @@ test('the connections page opens its settings and key bindings, and a file in th
   await (await chooser).setFiles({ name: 'later.sql', mimeType: 'text/plain', buffer: Buffer.from('select 42 as later') })
   await expect(page).toHaveURL('/sql')
   await expect(page.locator('.cm-content')).toContainText('select 42 as later')
+  const second = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Open file…' }).click()
+  await (await second).setFiles({ name: 'latin1.sql', mimeType: 'text/plain', buffer: Buffer.from("select 'café'", 'latin1') }) // its letters would be replaced
+  await expect(page.getByRole('alert')).toContainText('latin1.sql is not UTF-8 text')
+  await expect(page.getByRole('tab')).toHaveCount(1)
 })
 
 test('Vim keys load when they are switched on, and no key typed before they are there lands in the text', async ({ page }) => {

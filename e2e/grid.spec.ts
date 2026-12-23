@@ -360,3 +360,105 @@ test('a shift-click on a box starts at the row marked last, and only while rows 
   await shift(1)
   await expect(bar.getByRole('status')).toHaveText('1marked')
 })
+
+test('a page that is reloaded, and a result that is run again, are given back to the server', async ({ page }) => {
+  const shown: string[] = [], back: string[] = []
+  page.on('response', async (r) => { if (/\/(rows|exec)$/.test(r.url())) { const b = await r.json().catch(() => ({})); shown.push(...[b, ...(b.results ?? [])].flatMap((x) => x.resultId ?? [])) } })
+  page.on('request', (r) => { if (r.method() === 'DELETE' && r.url().includes('/results/')) back.push(r.url().split('/').pop()!) })
+  await connect(page)
+  await item(page, 'customers').click()
+  await expect(page.getByRole('grid', { name: 'Table data' }).getByRole('gridcell', { name: 'Ann', exact: true })).toBeVisible()
+  await expect.poll(() => shown.length).toBe(1)
+  for (const n of [2, 3]) {
+    await page.evaluate(() => { window.dispatchEvent(new CustomEvent('manydb:action', { cancelable: true, detail: { action: 'reload_tab' } })) })
+    await expect.poll(() => shown.length).toBe(n)
+    await expect.poll(() => back).toEqual(shown.slice(0, n - 1)) // the one on screen stays
+  }
+  await runSQL(page, 'select * from customers')
+  await expect.poll(() => shown.length).toBe(4)
+  await page.getByRole('toolbar', { name: 'Query toolbar' }).last().getByRole('button', { name: 'Run all' }).click()
+  await expect.poll(() => shown.length).toBe(5)
+  await expect.poll(() => back).toEqual([shown[0], shown[1], shown[3]])
+})
+
+test('changes on rows that the server has dropped stay, and are sent after the rows were read again', async ({ page }) => {
+  await connect(page)
+  await runSQL(page, 'create table if not exists dropped (id integer primary key, name text); insert or replace into dropped values (1, \'one\'), (2, \'two\')')
+  await expect(page.getByRole('tab', { name: /^ok 2 insert/ })).toBeVisible()
+  const change = async (grid: Locator, from: string, to: string) => {
+    await grid.getByRole('gridcell', { name: from, exact: true }).dblclick()
+    const edit = page.getByRole('dialog', { name: 'Edit name' })
+    await edit.getByRole('textbox', { name: 'Value of name' }).fill(to)
+    await edit.getByRole('button', { name: 'Save', exact: true }).click()
+  }
+  const once = () => page.route('**/plan', (r) => r.fulfill({ status: 400, json: { error: 'unknown or evicted result "x"; reload the table', evicted: true } }), { times: 1 })
+  const said = page.getByText('The server no longer had these rows', { exact: false })
+  await runSQL(page, 'select * from dropped')
+  const result = page.getByRole('grid', { name: 'Query result' }).last(), send = page.getByRole('button', { name: 'Send changes (1 pending)', exact: true }).last()
+  await change(result, 'one', 'uno')
+  await once()
+  let read = page.waitForResponse('**/exec')
+  await send.click()
+  await expect(said).toBeVisible()
+  await read
+  await expect(result.getByRole('gridcell', { name: 'uno', exact: true })).toBeVisible()
+  await send.click()
+  await expect(page.getByText('Changes sent', { exact: true })).toBeVisible()
+
+  await item(page, 'dropped').click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), staged = page.getByRole('region', { name: 'Staged changes' })
+  await expect(grid.getByRole('gridcell', { name: 'uno', exact: true })).toBeVisible()
+  await change(grid, 'two', 'due')
+  await once()
+  read = page.waitForResponse('**/rows')
+  await staged.getByRole('button', { name: 'Send changes' }).click()
+  await expect(said).toBeVisible()
+  await read
+  await expect(staged).toContainText('due')
+  await staged.getByRole('button', { name: 'Send changes' }).click()
+  await expect(staged).toHaveCount(0)
+  await expect(grid.getByRole('gridcell', { name: 'due', exact: true })).toBeVisible()
+})
+
+test('a duplicated row holds the values of the original, also where the column has no type', async ({ page }) => {
+  await connect(page)
+  await runSQL(page, "CREATE TABLE untyped (id INTEGER PRIMARY KEY, v, t TEXT); INSERT INTO untyped VALUES (1, x'01ff', x'02ff'), (5, 42, 1.5)")
+  await expect(page.getByRole('tablist', { name: 'Results' }).last().getByRole('tab').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Refresh the list' }).click()
+  await item(page, 'untyped').click()
+  const table = page.getByRole('grid', { name: 'Table data' })
+  const send = async () => {
+    await page.getByRole('button', { name: /^Send changes/ }).and(page.locator(':visible')).first().click()
+    await expect(page.getByText('Changes sent').first()).toBeVisible()
+  }
+  for (const v of ['\\x01ff', '42']) {
+    await table.getByRole('gridcell', { name: v, exact: true }).first().click()
+    await page.getByRole('button', { name: /^Duplicate/ }).and(page.locator(':visible')).first().click()
+  }
+  await send()
+  await runSQL(page, 'SELECT * FROM untyped') // the same from a query result
+  const res = page.getByRole('grid', { name: 'Query result' }).last()
+  await res.getByRole('gridcell', { name: '\\x01ff', exact: true }).first().click()
+  await page.getByRole('button', { name: /^Duplicate/ }).and(page.locator(':visible')).last().click()
+  await send()
+  await runSQL(page, "SELECT group_concat(quote(v) || quote(t), ' ') AS made FROM (SELECT * FROM untyped ORDER BY id)")
+  await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText("X'01FF'X'02FF' 42'1.5' X'01FF'X'02FF' 42'1.5' X'01FF'X'02FF'")
+})
+
+test('rows copied as CSV with Header are pasted without the line of names', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await connect(page)
+  await item(page, 'customers').click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), staged = page.getByRole('region', { name: 'Staged changes' })
+  await grid.getByRole('gridcell', { name: 'Ann', exact: true }).click()
+  await grid.getByRole('gridcell', { name: 'Bob', exact: true }).click({ modifiers: ['Shift'] })
+  await page.keyboard.press('Control+d'); await page.keyboard.press('Alt+c') // copy rows as…
+  await page.getByRole('dialog', { name: 'Copy as' }).getByRole('button', { name: 'CSV with Header', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^id,name,email,city\n1,Ann/)
+  await expect(grid).toBeFocused()
+  await page.keyboard.press('Control+d'); await page.keyboard.press('v') // paste rows
+  await expect(staged).toBeVisible()
+  await expect(grid.getByRole('gridcell', { name: 'Ann', exact: true })).toHaveCount(2)
+  await expect(grid.getByRole('gridcell', { name: 'Bob', exact: true })).toHaveCount(2)
+  await expect(grid.getByRole('gridcell', { name: 'name', exact: true })).toHaveCount(0)
+})

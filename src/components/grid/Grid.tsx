@@ -4,7 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { markOrder } from '../../utils/visible'
 import { clip, type ResultCol, type Sort, type Val } from '../../utils/api'
 import type { CellTarget } from './CellEditor'
-import { cellWkt } from '../../utils/wkb'
+import { rowWkt } from '../../utils/wkb'
 import { rowOrder } from '../../utils/results'
 import { columnsIn } from '../../utils/columns'
 import { useColumnView } from './useColumnView'
@@ -253,7 +253,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
 
   const heads = table.getHeaderGroups()[0]?.headers ?? []
   return (
-    <div className="flex-1 min-h-0 overflow-auto relative text-small bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-multiselectable={onMark ? true : undefined} aria-rowcount={rows.length} aria-colcount={columns.length}>
+    <div className="flex-1 min-h-30 overflow-auto relative text-small bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-multiselectable={onMark ? true : undefined} aria-rowcount={rows.length} aria-colcount={columns.length}>
       <div className="sticky top-0 z-[3] flex min-w-full bg-panel border-b border-rule" style={{ width }} data-fill="1" onFocus={(e) => setHeld(Number((e.target as HTMLElement).closest<HTMLElement>('[data-h]')?.dataset.h ?? -1))}>
         {onMark
           ? <div className={`${CELL} ${HEAD} ${LN} flex items-center justify-between text-ink-3 bg-panel cursor-default`} style={{ width: lnW }}>
@@ -293,7 +293,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
                 const ed = edited?.[row.key]?.[c.name]
                 const val = show(ed, row.cells[i])
                 const kind = specialOf(ed, val, isNew)
-                const wkt = spatial && val ? cellWkt(val) : null
+                const wkt = spatial && val ? rowWkt(row.cells, i, val) : null
                 const cur = sel && col === i, picked = ed === undefined && (sel || mk || inRange(v.index, i)) // picked: styles.css puts the theme's cell_selection on it
                 return (
                   <div key={idOf(c)} data-c={i} role="gridcell" aria-colindex={i + 1} aria-selected={sel && col === i} data-selected={picked ? '' : undefined} className={`${CELL} ${ROW} ${numeric[i] ? 'text-right' : ''} ${kind ? 'italic' : ''} ${
@@ -309,7 +309,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
                     onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }}
                     onContextMenu={(e) => { if (!onCellMenu) return; e.preventDefault(); if (!inRange(v.index, i)) { setAnchor(null); onSelect?.(row.key); setCol(i) } onCellMenu(e.clientX, e.clientY) }}
                     onDoubleClick={(e) => { e.stopPropagation(); open(row, i) }}>
-                    {kind === 'null' ? 'NULL' : kind === 'default' ? 'DEFAULT' : kind === 'empty' ? "''" : wkt ?? (val!.length > 2000 ? markOrder(clip(val!, 2000)) : cellText(pretty ? prettyCell(val!) : val!))}
+                    {kind === 'null' ? 'NULL' : kind === 'default' ? 'DEFAULT' : kind === 'empty' ? "''" : wkt !== null ? clip(wkt, 2000) : (val!.length > 2000 ? markOrder(clip(val!, 2000)) : cellText(pretty ? prettyCell(val!) : val!))}
                   </div>
                 )
               })}

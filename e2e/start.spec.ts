@@ -115,3 +115,16 @@ test('the two preloaded fonts are the ones the page uses, each fetched once', as
   expect([...fonts].sort()).toEqual([...hrefs].sort())
   expect(warnings).toEqual([])
 })
+
+test('the heading and the buttons beside it do not overlap at any width', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByText('4 connections')).toBeVisible()
+  const heading = page.getByRole('heading', { level: 1 }), first = page.getByRole('button', { name: 'Open file…' })
+  const text = () => heading.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return { right: r.getBoundingClientRect().right, bottom: r.getBoundingClientRect().bottom } })
+  for (const width of [375, 480, 540, 600, 680, 700, 760, 800, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    const h = await text(), b = (await first.boundingBox())!
+    expect(b.x >= h.right || b.y >= h.bottom, `${width} px: the heading ends at ${h.right}, ${h.bottom}, the button starts at ${b.x}, ${b.y}`).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width} px: sideways scroll`).toBeLessThanOrEqual(0)
+  }
+})

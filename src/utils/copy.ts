@@ -31,6 +31,11 @@ const norm = (s: string) => s.replace(/\r\n/g, '\n').replace(/\n$/, '') // a cli
 export function keepCopy(text: string, cells: Cells): string { last = { text: norm(text), cells }; return text }
 export const readClip = (text: string): Cells => (last && norm(text) === last.text ? last.cells : parseTabs(text))
 
+// withoutHeader leaves out a first row that is the names of the grid's first columns: the header line of "CSV with Header" is not a row to insert.
+// The rule of the terminal (PasteRows and isHeader in internal/ui/grid.go); one row alone is always data.
+export const withoutHeader = (rows: Cells, names: string[]): Cells =>
+  rows.length > 1 && rows[0].length <= names.length && rows[0].every((v, i) => v === names[i]) ? rows.slice(1) : rows
+
 // plainText is rows as tab separated text. A value with a tab or a line break in it, or one that starts with a quote, is quoted as spreadsheets do,
 // so that a paste gives the same cells back. One value alone is copied as it is.
 export function plainText(rows: Cells): string {

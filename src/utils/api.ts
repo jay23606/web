@@ -196,14 +196,17 @@ export type Caps = {
   Schemas: boolean; Indexes: boolean; Triggers: boolean; ForeignKeys: boolean; Views: boolean; MatViews: boolean
   Functions: boolean; Sequences: boolean; Transactions: boolean; Document: boolean; Editor: string; Dialect: string
   DatabaseNoun: string; Types: string[] | null; ReorderColumns?: boolean; ProcessList?: boolean; Users?: boolean
-  NoEdit?: boolean; NoDesign?: boolean; NoBulkUpdate?: boolean; NoDrop?: boolean; NoDatabases?: boolean; NoSchemaDDL?: boolean; NoDropKinds?: string[] | null; Explain?: string
+  NoEdit?: boolean; NoDesign?: boolean; NoBulkUpdate?: boolean; NoDrop?: boolean; NoDatabases?: boolean; NoNewDB?: boolean; NoSchemaDDL?: boolean; NoDropKinds?: string[] | null; Explain?: string
   Cascade?: boolean; CloneNote?: string
   ObjectLimit?: number // the object list stops at this many (0 = it holds all); see utils/cutlist
   QueryBuilder?: boolean // an engine whose SELECT the query builder writes
 }
 
 // documentJSON is db.DocumentJSON: the engines whose rows are whole documents in JSON exports and imports.
-export const documentJSON = (caps: Pick<Caps, 'Dialect'>) => caps.Dialect === 'mongo' || caps.Dialect === 'partiql'
+export const documentJSON = (caps: Pick<Caps, 'Dialect'>) => caps.Dialect === 'mongo' || caps.Dialect === 'partiql' || caps.Dialect === 'elasticsearch'
+// keepsFields is importer.KeepsFields: every field of the file goes in under its own name, also one the table does not show yet.
+// Elasticsearch needs a JSON file for that: the text of a CSV cell does not say what type a new field gets.
+export const keepsFields = (caps: Pick<Caps, 'Dialect'>, source: string) => documentJSON(caps) && (source === 'json' || caps.Dialect !== 'elasticsearch')
 export type SessionInfo = {
   id: string; name: string; driver: string; caps: Caps; serverInfo: string; database: string; schema: string
   level: string; levelLabel: string; rowLimit: number; color: string; tag: string; encoding?: string

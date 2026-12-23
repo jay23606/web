@@ -103,3 +103,25 @@ test('a diagram that is restored behind another tab is fitted when it is shown',
   await page.getByRole('tab', { name: /Diagram/ }).click()
   await expect(zoom).toHaveText(fitted!)
 })
+
+test('a restore is asked about: no number of Enters in the File field runs it', async ({ page }) => {
+  const sent: { Run: boolean }[] = [] // the server's answers are played: nothing is restored
+  await page.route(/\/sessions\/[^/]+\/restore$/, (r) => { const b = r.request().postDataJSON(); sent.push(b); return r.fulfill({ json: { display: 'psql -f nightly.sql shop', tool: { Name: 'psql', Path: '/bin/psql', Found: true }, gate: { confirm: false, password: false }, levelLabel: 'Silent Mode', ...(b.Run ? { job: 'j1' } : {}) } }) })
+  const runs = () => sent.filter((b) => b.Run).length
+  await connect(page)
+  await anything(page, 'restore database')
+  const dialog = page.getByRole('dialog', { name: 'Restore database' }), asked = page.getByRole('dialog', { name: /^Restore .* on shop\?$/ })
+  await dialog.getByLabel('File path').fill('nightly.sql')
+  await page.keyboard.press('Enter')
+  await expect(dialog.getByText('This will run:')).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(asked.getByText('psql -f nightly.sql shop')).toBeVisible()
+  await expect(asked.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter') // cancels
+  await expect(asked).toHaveCount(0)
+  await expect(dialog).toBeVisible()
+  expect(runs()).toBe(0)
+  await dialog.getByRole('button', { name: 'Restore', exact: true }).click()
+  await asked.getByRole('button', { name: 'Restore', exact: true }).click()
+  await expect.poll(runs).toBe(1)
+})
