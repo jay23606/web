@@ -10,7 +10,7 @@ import { SearchQuery, findNext, findPrevious, getSearchQuery, openSearchPanel, s
 import { autocompletion, closeCompletion } from '@codemirror/autocomplete'
 import { selectAll, toggleBlockComment, toggleComment } from '@codemirror/commands'
 import { Vim, vim } from '@replit/codemirror-vim'
-import { api, ApiError, beacon, download, encPath, postQuery, qs, saveBlob, stream, troubled, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type SavedRef, type SessionInfo, type Sort, type Val } from '../../utils/api'
+import { api, ApiError, beacon, download, encPath, findObjects, postQuery, qs, saveBlob, stream, troubled, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type SavedRef, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { contextOf } from '../../utils/keys'
 import { copyText, formatRows, plainText, type CopyFormat } from '../../utils/copy'
 import { ChartView } from './Chart'
@@ -31,9 +31,10 @@ import { downHint, saveFailed } from '../../utils/failure'
 import { foldedIndexes, loadHashes, saveHashes, stmtHash } from '../../utils/folds'
 import { ItemMenu } from '../grid/ItemMenu'
 import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfind'
-import { discardQuestion, dupVals, editedMap, emptyPend, leftOver, onNewRows, pendCount, pendOf, planBody, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
+import { discardQuestion, dupVals, editedMap, emptyPend, leftOver, onNewRows, pendCount, pendOf, planBody, rowNo, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
 import { CellEditor, type CellTarget } from '../grid/CellEditor'
 import { ExplainDialog } from './ExplainDialog'
+import { atLimit } from '../../utils/cutlist'
 import { OBJECTS, objectsChanged } from '../../utils/objects'
 import { showing, whereIs, type Place } from '../../utils/showing'
 import { completionKeys, completionSource, openCompletion, preselect, type Env } from './Completion'
@@ -607,6 +608,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     kind: info.caps.Editor === 'mongo' ? 'mongo' : info.caps.Editor === 'redis' ? 'redis' : 'sql',
     objects: objs.data ?? [], saved: saved.data ?? [], keywords: info.caps.Editor === 'sql' ? (d.spec.keywords ?? '').split(/\s+/).filter(Boolean) : [],
     opts: { tables: ed.CompleteTables !== false, functions: ed.CompleteFunctions !== false, keywords: ed.CompleteKeywords !== false, prefixSchema: !!ed.PrefixSchema, addSpace: !!ed.AddSpace, upper: !!ed.UppercaseKeywords },
+    findKeys: atLimit(info.caps, objs.data) ? (text, signal) => findObjects(sid, '^' + text, 50, signal).then((f) => f.Objects, () => []) : undefined,
     colsOf: (schema, table) => {
       // a table of another schema (shop.customers c) is not in objs: ask for it by name
       const o = (objs.data ?? []).find((x) => x.Name.toLowerCase() === table && (!schema || x.Schema.toLowerCase() === schema) && ['table', 'view', 'matview'].includes(x.Kind)) ?? (schema ? { Schema: schema, Name: table, Kind: 'table' } : null)
