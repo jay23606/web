@@ -36,6 +36,7 @@ import { Layer, MENU, at as place, menuKeys, useReturnFocus } from '../component
 import { copyText } from '../utils/copy'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
 import { Machine, canon, contextOf, display, focusTab, inTextField, keysLocked, moveFocus, noteFocus } from '../utils/keys'
+import { stopSends } from '../hooks/useSend'
 import { hold, otherServer, reconnectText, stopsText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
 import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessions, remember, saveTabs, tabsFor } from '../utils/workspaces'
@@ -669,7 +670,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       if ((await api<{ processes: unknown[] | null }>('GET', `/sessions/${sid}/processes`)).processes?.length && !typed) setTool((t) => t || 'procs')
     } catch { /* nobody asked for the list */ } finally { window.removeEventListener('keydown', key) }
   }
-  const cancelQueries = () => { const n = cancelInflight(); if (n) afterCancel(); return notify(n ? `Cancelled ${n} running quer${n === 1 ? 'y' : 'ies'}` : 'No queries are running') }
+  const cancelQueries = () => { const c = stopSends(sid), n = cancelInflight(); if (n) afterCancel(); return notify(n ? `Cancelled ${n} running quer${n === 1 ? 'y' : 'ies'}` : c ? 'Cancelling the change…' : 'No queries are running') }
   const bindings = meta.data.keymap.bindings
   // the top bar's buttons: [web] toolbar names them in order (action names, plus history and saved_queries); unset = the built-in set
   const toolbar = (meta.data.web?.toolbar?.length ? meta.data.web.toolbar : ['new_query_tab', 'history', 'saved_queries', 'open_anything', 'help', 'disconnect']).flatMap((name) => {
