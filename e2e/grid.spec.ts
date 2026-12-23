@@ -241,6 +241,8 @@ test('the table toolbar wraps in two halves: the row actions share their line wi
   const bar = page.getByRole('toolbar', { name: 'Table toolbar' }), box = async (name: string) => (await bar.getByRole('button', { name, exact: true }).boundingBox())!
   for (const [width, lines] of [[1280, 1], [900, 2], [600, 2], [390, 2]] as const) {
     await page.setViewportSize({ width, height: 800 })
+    // the frame has followed the width (the bar with Objects is there at phone width): until then the bar under it has not come to rest
+    await expect(page.getByRole('button', { name: 'Objects', exact: true })).toBeVisible({ visible: width <= 760 })
     await expect.poll(async () => (await box('Export')).y - (await box('Filters')).y > 10, { message: `${width}px wide` }).toBe(lines === 2)
     const [exp, add, del, all] = [await box('Export'), await box('Add row'), await box('Delete row'), (await bar.boundingBox())!]
     expect(add.y, `${width}px wide`).toBe(exp.y)
