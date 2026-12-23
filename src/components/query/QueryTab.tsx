@@ -484,7 +484,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       dropPend(x.resultId)
     }
     if (notes.length) notify(notes.join('. '))
-    return p.replace ? { ...add, label: x.label, pinned: x.pinned, pageSize } : { ...x, cells: [...x.cells, ...add.cells], truncated: !!p.more, cursor: add.cursor, pageSize, durationMs: x.durationMs + add.durationMs }
+    return p.replace ? { ...add, label: x.label, pinned: x.pinned, pageSize } : { ...x, cells: [...x.cells, ...add.cells], docs: x.docs && [...x.docs, ...(add.docs ?? [])], truncated: !!p.more, cursor: add.cursor, pageSize, durationMs: x.durationMs + add.durationMs }
   }
   const loadMore = async () => {
     if (!cur?.truncated) return notify('Nothing more to load')
@@ -700,7 +700,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const keepRows = picked.length > 0 && !live.length
   const duplicate = () => {
     if (!canEdit || !picked.length) return notify('Select a row first')
-    const add = picked.map((r) => ({ id: nextId.current++, vals: r.state === 'new' ? { ...edited[r.key] } : dupVals(curCols, r.cells, edited[r.key], show) }))
+    const add = picked.map((r) => ({ id: nextId.current++, vals: r.state === 'new' ? { ...edited[r.key] } : dupVals(curCols, r.cells, edited[r.key], show, cur?.docs?.[rowNo(r.key)]) }))
     change((p) => ({ ...p, inserts: [...p.inserts, ...add] })); setSel('n' + add[0].id)
   }
   const delRows = () => {

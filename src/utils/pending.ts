@@ -86,12 +86,16 @@ export function onNewRows(p: Pend, columns: Col[], old: (string | null)[][], nex
 }
 
 // dupVals: the values of a duplicated row. What the server fills by itself (an auto increment key) is left out;
-// any other key is copied, so sending fails until the user has changed it. A NULL stays NULL.
-export function dupVals(columns: Col[], cells: (string | null)[], edited: Record<string, Val> | undefined, shown: (v: Val | undefined, server: string | null) => string | null): Record<string, Val> {
+// any other key is copied, so sending fails until the user has changed it. A NULL stays NULL, but a field that doc (the
+// row's document, ResultData.docs) does not hold only reads as one: the copy must not get it.
+export function dupVals(columns: Col[], cells: (string | null)[], edited: Record<string, Val> | undefined, shown: (v: Val | undefined, server: string | null) => string | null, doc?: string): Record<string, Val> {
   const vals: Record<string, Val> = {}
+  let has: object | undefined
+  try { has = doc ? JSON.parse(doc) : undefined } catch { /* not a document */ }
   columns.forEach((c, i) => {
     if (c.auto) return
     const v = shown(edited?.[c.name], cells[i] ?? null)
+    if (v === null && has && !Object.hasOwn(has, c.name) && !(edited && c.name in edited)) return
     vals[c.name] = v === null ? { $: 'null' } : v
   })
   return vals
