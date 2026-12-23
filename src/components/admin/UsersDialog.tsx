@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api, type DbUser, type Plan, type SessionInfo } from '../../utils/api'
 import { Dialog, askMatch } from '../shell/Dialogs'
 import { onPlace } from '../../utils/showing'
+import { joinKeys, splitKeys } from '../../utils/tabledef'
 import { enterSubmits, limitHint } from '../../utils/forms'
 import { ACTIONS, ROW, TH, TD, msg } from '../shell/ui'
 
@@ -28,7 +29,7 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
   const [columns, setColumns] = useState('') // grant / revoke on just these columns (SELECT, INSERT, UPDATE, REFERENCES)
   const [limits, setLimits] = useState<Record<string, string>>({}) // MySQL resource limits; 0 = unlimited
   const [err, setErr] = useState('')
-  const pg = info.driver === 'postgres'
+  const pg = info.caps.Dialect === 'postgres'
   const lims = pg ? PG_LIMITS : MY_LIMITS
   const choices = pg ? PG_ATTRS : MY_PRIVS
   const open = (f: Form) => { setForm(f); setErr(f.kind === 'limits' && !pg && f.user && !f.user.Limits ? LIMITS_UNREADABLE : ''); setPw(''); setObject(''); setColumns(''); setPicked(f.kind === 'attrs' && pg ? f.user?.Attrs ?? [] : []); setName(f.user?.Name ?? ''); if (f.kind === 'limits') setLimits(Object.fromEntries(lims.map(([k]) => [k, String(f.user?.Limits?.[k] ?? (pg ? -1 : 0))]))) }
@@ -55,7 +56,7 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
       const attrs = pg ? [...picked.filter((a) => !had.includes(a)), ...had.filter((a) => !picked.includes(a)).map((a) => 'NO' + a)] : picked
       return plan({ Kind: 'attrs', User: { ...who(u), Attrs: attrs } })
     }
-    const cols = columns.split(',').map((c) => c.trim()).filter(Boolean)
+    const cols = splitKeys(columns)
     return plan({ Kind: form.kind, User: who(u), Grant: { Object: object, Privs: picked, Columns: cols.length ? cols : undefined } })
   }
   const drop = async (u: DbUser) => {
@@ -65,7 +66,10 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
     plan({ Kind: 'drop', User: who(u) })
   }
   const toggle = (a: string) => setPicked((p) => (p.includes(a) ? p.filter((x) => x !== a) : [...p, a]))
-  const privs = form?.kind === 'grant' || form?.kind === 'revoke' ? (pg ? PG_PRIVS : MY_PRIVS) : choices
+  const has = form?.kind === 'revoke' ? form.user?.Grants ?? [] : []
+  // a revoke offers what the account has, also the rights this form does not grant (EXECUTE, GRANT OPTION)
+  const privs = form?.kind === 'grant' || form?.kind === 'revoke' ? [...new Set([...(pg ? PG_PRIVS : MY_PRIVS), ...has.flatMap((g) => g.Privs)])] : choices
+  const pick = (i: number) => { const g = has[i]; if (g) { setObject(g.Object); setColumns(joinKeys(g.Columns ?? [])); setPicked(g.Privs) } }
   return (
     <Dialog title="Users" onClose={onClose} wide>
       {q.isLoading && <div className="text-ink-2">Loading…</div>}
@@ -98,7 +102,9 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
               <strong className="font-medium">{form.kind === 'create' ? 'New user' : `${form.kind[0].toUpperCase() + form.kind.slice(1)}: ${form.user!.Name}`}</strong>
               {form.kind === 'create' && <div className={ROW}><input autoFocus placeholder="name" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />{!pg && <input placeholder="host" aria-label="Host" value={host} onChange={(e) => setHost(e.target.value)} />}</div>}
               {(form.kind === 'create' || form.kind === 'password') && <div className={ROW}><input type="password" placeholder="password" aria-label="Password" value={pw} onChange={(e) => setPw(e.target.value)} /></div>}
-              {(form.kind === 'grant' || form.kind === 'revoke') && <div className={ROW}><input autoFocus className="flex-1" placeholder={pg ? 'schema.table' : 'db.table or db.*'} aria-label="Object" value={object} onChange={(e) => setObject(e.target.value)} /></div>}
+              {has.length > 0 && <div className={ROW}><select autoFocus className="flex-1" aria-label="Grant to revoke" defaultValue="" onChange={(e) => pick(Number(e.target.value))}>
+                <option value="" disabled>Pick one of the account's grants</option>{has.map((g, i) => <option key={i} value={i}>{g.Object}: {g.Privs.join(', ')}{g.Columns?.length ? ` (${joinKeys(g.Columns)})` : ''}</option>)}</select></div>}
+              {(form.kind === 'grant' || form.kind === 'revoke') && <div className={ROW}><input autoFocus={!has.length} className="flex-1" placeholder={pg ? 'schema.table' : 'db.table or db.*'} aria-label="Object" value={object} onChange={(e) => setObject(e.target.value)} /></div>}
               {(form.kind === 'grant' || form.kind === 'revoke') && <div className={ROW}><input className="flex-1" placeholder="columns, comma separated (optional: only for SELECT, INSERT, UPDATE, REFERENCES)" aria-label="Columns" value={columns} onChange={(e) => setColumns(e.target.value)} /></div>}
               {(form.kind === 'attrs' || form.kind === 'grant' || form.kind === 'revoke' || (form.kind === 'create' && pg)) && (
                 <>
