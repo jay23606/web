@@ -817,6 +817,14 @@ test.describe('editing', () => {
     await expect(grid.getByRole('gridcell', { name: 'Carried', exact: true })).toBeVisible()
   })
 
+  test('what the driver says about a page of a table is shown', async ({ page }) => {
+    await connect(page, 'shop')
+    const note = '2 of the documents have a longer text in city than its index keeps'
+    await page.route('**/rows', async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), message: note } }) })
+    await item(page, 'customers').click()
+    await expect(page.getByText(note)).toBeVisible()
+  })
+
   test('a reconnect goes back to the open database, or keeps the old session', async ({ page }) => {
     await connect(page, 'shop')
     await item(page, 'customers').click()
