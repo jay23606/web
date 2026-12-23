@@ -2,8 +2,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Dialog } from './Dialogs'
 
-// run gets true for alt+Enter: open the hit in a new tab
-export type PaletteItem = { group: string; label: string; detail?: string; run: (newTab?: boolean) => void }
+// found: a match whatever the label says (the server found it for the text). run gets true for alt+Enter: open the hit in a new tab
+export type PaletteItem = { group: string; label: string; detail?: string; found?: boolean; run: (newTab?: boolean) => void }
 
 // match scores a query against a label: -1 no match, lower is better. `^` anchors the start, `$` the end, otherwise fuzzy (substring first, then subsequence).
 export function match(q: string, s: string): number {
@@ -22,10 +22,12 @@ export function match(q: string, s: string): number {
   return j === t.length && last - first + 1 <= t.length * 2 ? 1000 + last - first : -1
 }
 
+// onText hears the search text and note is a line under the list (a search on the server).
 // title, placeholder and empty make it the search of another list (the query builder's tables); those open nothing in a tab
-export function Palette({ items, onClose, title, placeholder = 'Tables, queries, databases, actions…', empty = 'Nothing matches.' }: { items: PaletteItem[]; onClose: () => void; title?: string; placeholder?: string; empty?: string }) {
+export function Palette({ items, onClose, title, placeholder = 'Tables, queries, databases, actions…', empty = 'Nothing matches.', onText, note }: { items: PaletteItem[]; onClose: () => void; title?: string; placeholder?: string; empty?: string; onText?: (q: string) => void; note?: string }) {
   const [q, setQ] = useState(''), [at, setAt] = useState(0)
-  const shown = items.map((it) => ({ it, s: match(q, it.label) })).filter((x) => x.s >= 0).sort((a, b) => a.s - b.s).slice(0, 60).map((x) => x.it)
+  const shown = items.map((it) => ({ it, s: ((s) => (s < 0 && it.found ? 2000 : s))(match(q, it.label)) })).filter((x) => x.s >= 0).sort((a, b) => a.s - b.s).slice(0, 60).map((x) => x.it)
+  useEffect(() => onText?.(q), [q]) // eslint-disable-line
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => { list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }) }, [at])
   const pick = (it?: PaletteItem, newTab = false) => { if (it) { onClose(); it.run(newTab) } }
@@ -45,8 +47,9 @@ export function Palette({ items, onClose, title, placeholder = 'Tables, queries,
             <span className={`w-20 flex-none text-[11px] ${it.group === 'action' || it.group === 'feature' ? 'text-accent-ink' : 'text-ink-3'}`}>{it.group}</span><span className="flex-1 min-w-0 truncate">{it.label}</span>{it.detail && <span className="text-ink-3 text-[11.5px] truncate max-w-[40%]">{it.detail}</span>}
           </div>
         ))}
-        {!shown.length && <div role="status" className="p-2 text-ink-2">{empty}</div>}
+        {!shown.length && <div role="status" className="p-2 text-ink-2">{note || empty}</div>}
       </div>
+      {!!shown.length && note && <div role="status" className="px-2 pt-1.5 text-[12px] text-edit">{note}</div>}
       <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3 pt-2.5 border-t border-rule text-[11.5px] text-ink-3 font-mono"><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>↑</kbd> <kbd>↓</kbd> move</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Enter</kbd> {title ? 'choose' : 'open'}</span>{!title && <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Alt+Enter</kbd> new tab</span>}<span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Tab</kbd> complete</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>^</kbd> starts</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>$</kbd> ends</span></div>
     </Dialog>
   )
