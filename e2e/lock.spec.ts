@@ -64,7 +64,7 @@ test('nothing that is open can be read or used while the page is locked', async 
     if (path === '/api/passcode/check') { locked = false; return r.fulfill({ json: { ok: true } }) }
     if (path === '/api/meta') { const meta = await r.fetch(); return r.fulfill({ json: { ...await meta.json(), security: { passcode: true, lockAfterMins: 0 } } }) }
     if (!locked) return r.continue()
-    if (r.request().method() !== 'GET') sent.push(path) // the page's polls go on, and are refused
+    if (r.request().method() !== 'GET' && !path.startsWith('/api/state/')) sent.push(path) // the page's polls and its autosave go on by themselves, and are refused
     return r.fulfill({ status: 423, json: { error: 'manydb locked: enter the passcode' } })
   })
   const pass = page.getByLabel('Passcode')
@@ -80,7 +80,7 @@ test('nothing that is open can be read or used while the page is locked', async 
     'the menu of a cell': { open: () => cell.click({ button: 'right' }), seen: menu.first() },
     'the connection menu': { open: async () => { await grid.focus(); await page.keyboard.press('Control+d'); await page.keyboard.press('l') }, seen: page.getByRole('menu', { name: 'Connections' }) },
     'the key panel': { open: async () => { await grid.focus(); await page.keyboard.press('Control+d') }, seen: page.getByText('cancel running queries').first() },
-    'the palette': { open: async () => { await grid.focus(); await page.keyboard.press('Control+d'); await page.keyboard.press('o') }, seen: page.getByRole('dialog', { name: 'Open anything' }) },
+    'the palette': { open: async () => { await grid.focus(); await page.keyboard.press('Control+d'); await page.keyboard.press('p') }, seen: page.getByRole('dialog', { name: 'Open anything' }) },
     'the cell editor': { open: async () => { await cell.dblclick(); await editor.fill('typed before the lock') }, seen: editor },
   }
   for (const [what, it] of Object.entries(open)) await test.step(what, async () => {
