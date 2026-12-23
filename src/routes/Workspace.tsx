@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBlocker, useNavigate } from '@tanstack/react-router'
 import { saver } from '../utils/draft'
@@ -31,7 +31,7 @@ import { SearchDialog } from '../components/tools/SearchDialog'
 import { AssistantTab, AuditDialog, BackupDialog, BuilderTab, DataDiffDialog, DiagramTab, McpDialog, MetricsTab, PluginsDialog, ProcessDialog, PublishDialog, SchedulesDialog, SchemaDiffDialog, SettingsDialog, SharedDialog, UsersDialog } from '../components/parts'
 import { Logo, cannot } from '../components/shell/Logo'
 import { Select } from '../components/shell/Select'
-import { Layer, MENU, at as place, menuKeys } from '../components/shell/Layer'
+import { Layer, MENU, at as place, menuKeys, useReturnFocus } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
 import { Machine, canon, contextOf, display, inTextField, keysLocked, moveFocus } from '../utils/keys'
@@ -837,7 +837,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       )}
       {switcher && (
         <Layer onClose={() => { setSwitcher(false); setAskDb(null) }}>
-          <div className={SWITCHER} style={swBtn.current ? place(swBtn.current.getBoundingClientRect(), { width: 260, height: 420 }) : { left: 0, top: 40 }} role="menu" aria-label="Connections" onKeyDown={menuKeys}>
+          <SwitcherMenu loaded={!conns.isLoading} style={swBtn.current ? place(swBtn.current.getBoundingClientRect(), { width: 260, height: 420 }) : { left: 0, top: 40 }}>
             {conns.isLoading && <div className="p-2.5 text-body text-ink-2">Loading…</div>}
             {(conns.data ?? []).map((c) => {
               const open = openSessions()[c.Name]
@@ -845,7 +845,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
               const g = meta.data.config.general, showConn = !!g.ShowConnectionName || !g.ShowDatabaseName, showDb = !!g.ShowDatabaseName || !g.ShowConnectionName
               const dbName = c.Name === i.name ? i.database : opens.data?.[c.Name] || 'open'
               return (
-                <button key={c.Name} role="menuitem" className={`${SW_ITEM} ${c.Name === i.name ? 'btn-on' : ''}`} onClick={() => switchTo(c.Name)} style={{ '--c': c.Color || undefined } as CSSProperties}>
+                <button key={c.Name} role="menuitem" aria-current={c.Name === i.name || undefined} className={`${SW_ITEM} ${c.Name === i.name ? 'btn-on' : ''}`} onClick={() => switchTo(c.Name)} style={{ '--c': themed(c.Color) } as CSSProperties}>
                   <span className="w-1 h-[18px] rounded-[1px] bg-[var(--c,var(--rule-2))]" aria-hidden /><Logo driver={c.Driver} size={14} /><span className="flex-1 min-w-0 truncate">{open && !showConn ? dbName : c.Name}</span>
                   {open && showConn && showDb && <span className="text-ink-2">{dbName}</span>}
                 </button>
@@ -856,7 +856,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
             <button role="menuitem" className={SW_ITEM} onClick={() => { setSwitcher(false); setTool('mcp') }}>MCP activity</button>
             <button role="menuitem" className={SW_ITEM} onClick={() => nav({ to: '/' })}>All connections</button>
             {(meta.data?.login || meta.data?.secure) && <button role="menuitem" className={SW_ITEM} onClick={() => { setSwitcher(false); logOut() }}>Log out</button>}
-          </div>
+          </SwitcherMenu>
         </Layer>
       )}
       {mobileMenu && <TabMenu x={mobileMenu.x} y={mobileMenu.y} onClose={() => setMobileMenu(null)} items={[['New query', () => newQuery()], ['History', () => setDrawer(drawer === 'history' ? '' : 'history')], ['Saved queries', () => setDrawer(drawer === 'queries' ? '' : 'queries')], ['Open anything', () => setPalette(true)], ['Key bindings', () => setHelp(true)], ['-', () => {}], ['Disconnect', disconnect]]} />}
@@ -988,6 +988,20 @@ function ApprovalDialog({ approval, answer }: { approval: { token: string; conne
       <div className={ACTIONS}><button autoFocus onClick={() => go(false)}>Deny</button><button className="btn-primary" onClick={() => go(true)}>Approve</button></div>
     </Dialog>
   )
+}
+
+// The panel of the connection menu. It opens by a key too, so the focus moves in at once, also while the list is still loading: keys
+// typed then must not reach the grid or the SQL behind it. With the list there it goes to the current connection, unless it moved on
+// already; closing the menu gives it back.
+function SwitcherMenu({ loaded, style, children }: { loaded: boolean; style: CSSProperties; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  useReturnFocus()
+  useLayoutEffect(() => {
+    const el = box.current!, at = document.activeElement
+    if (at !== el && el.contains(at)) return
+    ((loaded && (el.querySelector<HTMLElement>('[aria-current]') ?? el.querySelector<HTMLElement>('[role=menuitem]'))) || el).focus()
+  }, [loaded])
+  return <div ref={box} tabIndex={-1} className={`${SWITCHER} outline-none`} style={style} role="menu" aria-label="Connections" onKeyDown={menuKeys}>{children}</div>
 }
 
 const PROGRESS = "relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-accent/20 after:absolute after:inset-0 after:w-2/5 after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60"
