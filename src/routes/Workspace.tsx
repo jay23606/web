@@ -256,6 +256,11 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const markDirty = (id: number, d: boolean, n = 0) => { lost.current[id] = n; if (!!dirty.current[id] === d) return; dirty.current[id] = d; setDirtyIds((x) => { const n = new Set(x); d ? n.add(id) : n.delete(id); return n }) }
   const [mobileMenu, setMobileMenu] = useState<{ x: number; y: number } | null>(null) // the top bar's ⋯ menu on phones
   const txOpen = useRef<Record<number, boolean>>({}) // query tabs holding an open transaction, reported by QueryTab
+  // what is kept by tab id goes when the tab does: a hold keeps the rows its table tab last drew, a text the SQL of a closed editor
+  useEffect(() => {
+    const here = new Set([...tabs, ...(ghost ? [ghost.tab] : [])].map((t) => t.id))
+    for (const kept of [holds.current, texts.current, built.current]) for (const id of Object.keys(kept)) if (!here.has(Number(id))) delete kept[Number(id)]
+  }, [tabs, ghost])
   const okToDrop = async (ts: Tab[], leaving = false) =>
     (!ts.some((t) => txOpen.current[t.id]) || await confirm(leaving ? 'A tab has an open transaction. Leave and roll back?' : 'This tab has an open transaction. Close it and roll back?', 'Everything since BEGIN is rolled back. COMMIT first to keep it.', leaving ? 'Roll back and leave' : 'Roll back and close')) &&
     (!ts.some((t) => dirty.current[t.id]) || await (leaving ? confirm('Leave without sending the changes?', 'The staged changes of this workspace are dropped. Its tabs and the SQL in them are kept.', 'Discard and leave', 'Stay') : confirm('Discard pending changes in the tab(s) being closed?', undefined, 'Discard')))
