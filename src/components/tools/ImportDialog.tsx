@@ -1,7 +1,7 @@
 // Import a CSV, JSON or SQL file into a table.
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError, api, qs, upload, watchJob, type Column, type Gate, type Job, type ObjRef } from '../../utils/api'
+import { ApiError, api, documentJSON, qs, upload, watchJob, type Column, type Gate, type Job, type ObjRef, type SessionInfo } from '../../utils/api'
 import { previewLength } from '../../utils/forms'
 import { Dialog, GateFields, On } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
@@ -20,6 +20,12 @@ export function autoMap(file: string[], table: string[], match: string, create: 
   if (match !== 'order') for (const c of file) { const t = table.find((n) => n.toLowerCase() === c.toLowerCase() && !used.has(n)); if (t) { out[c] = t; used.add(t) } }
   if (match !== 'name') { const free = table.filter((n) => !used.has(n)); file.forEach((c, i) => { if (out[c] === undefined) { const t = match === 'order' ? table[i] : free.shift(); if (t) out[c] = t } }) }
   return Object.fromEntries(file.map((c) => [c, out[c] ?? '']))
+}
+
+// docMap is autoMap for a document engine (MongoDB, DynamoDB): a field the table does not show yet is a new field, so every
+// one keeps its own name (which is case-sensitive there) until the user picks another or skips it.
+export function docMap(file: string[]): Record<string, string> {
+  return Object.fromEntries(file.map((c) => [c, c]))
 }
 
 const sourceOf = (file: string) => (/\.json(\.gz)?$/i.test(file) ? 'json' : /\.sql(\.gz)?$/i.test(file) ? 'sql' : /\.(parquet|pq)$/i.test(file) ? 'parquet' : 'csv')
@@ -49,6 +55,10 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
   const startingRef = useRef(false)
   const [starting, setStarting] = useState(false) // true from the click until the POST answers, so a double click cannot start two imports
   const cols = useQuery({ queryKey: ['cols', sid, ref], queryFn: () => api<Column[]>('GET', `${base}/object/columns` + qs({ schema: ref.Schema, name: ref.Name, kind: ref.Kind })), gcTime: 0 })
+  // the session asks for itself: a board imports into a connection that is not the one on screen
+  const info = useQuery({ queryKey: ['session', sid], queryFn: () => api<SessionInfo>('GET', base) })
+  const documents = !!info.data && documentJSON(info.data.caps)
+  const noKey = info.data?.caps.Dialect === 'partiql' // DynamoDB cannot create a table without its key
   const tcols = (cols.data ?? []).map((c) => c.Name)
 
   useEffect(() => {
@@ -67,7 +77,7 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file, source, header, delimiter, encoding, nullAs, emptyNull, keepQuote, create, cols.data])
-  useEffect(() => { if (prev) setMapping(autoMap(prev.columns, tcols, match, create)) }, [prev, match, create, cols.data]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (prev) setMapping(documents ? docMap(prev.columns) : autoMap(prev.columns, tcols, match, create)) }, [prev, match, create, cols.data, documents]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = async (f: File | undefined) => {
     if (!f) return
@@ -118,16 +128,17 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} />Header row</label>
             <label className="flex items-center gap-1.5">Delimiter <input className="w-12" aria-label="Delimiter" placeholder="," value={delimiter} maxLength={1} onChange={(e) => setDelimiter(e.target.value)} /></label>
           </>}
-          {source !== 'sql' && <label className="flex items-center gap-1.5"><input type="checkbox" checked={create} onChange={(e) => setCreate(e.target.checked)} />Create the table</label>}
+          {source !== 'sql' && !noKey && <label className="flex items-center gap-1.5"><input type="checkbox" checked={create} onChange={(e) => setCreate(e.target.checked)} />Create the table</label>}
         </div>
         {source !== 'sql' && <div className={ROW}>
           <label className="flex items-center gap-1.5">NULL as <input className="w-56" aria-label="NULL as" placeholder="(empty: the [csv] null_as setting)" value={nullAs} onChange={(e) => setNullAs(e.target.value)} /></label>
           <label className="flex items-center gap-1.5"><input type="checkbox" checked={emptyNull} onChange={(e) => setEmptyNull(e.target.checked)} />Empty is NULL</label>
           <label className="flex items-center gap-1.5" title="Keep the apostrophe before = + - @ instead of reading it as spreadsheet formula quoting"><input type="checkbox" checked={keepQuote} onChange={(e) => setKeepQuote(e.target.checked)} />Keep formula apostrophe</label>
         </div>}
-        {source !== 'sql' && !create && <div className={ROW}><label className="text-ink-2">Match columns by</label><Select aria-label="Match columns by" value={match} onChange={setMatch} options={[{ value: 'both', label: 'Name, then order' }, { value: 'name', label: 'Name (ignore case)' }, { value: 'order', label: 'Order' }]} /></div>}
+        {source !== 'sql' && !create && !documents && <div className={ROW}><label className="text-ink-2">Match columns by</label><Select aria-label="Match columns by" value={match} onChange={setMatch} options={[{ value: 'both', label: 'Name, then order' }, { value: 'name', label: 'Name (ignore case)' }, { value: 'order', label: 'Order' }]} /></div>}
         {source !== 'sql' && create && <div className={ROW}><label className="text-ink-2" htmlFor="import-new">New table</label><input id="import-new" value={newName} onChange={(e) => setNewName(e.target.value)} />{ref.Schema && <span className="text-ink-2">in {ref.Schema}</span>}</div>}
-        {source !== 'sql' && create && <div className="text-ink-2 text-[12px]">The new table gets one TEXT column per file column; choose skip to leave a column out.</div>}
+        {source !== 'sql' && create && !documents && <div className="text-ink-2 text-[12px]">The new table gets one TEXT column per file column; choose skip to leave a column out.</div>}
+        {source !== 'sql' && documents && <div className="text-ink-2 text-[12px]">{create ? 'Every field keeps its name' : `Every field keeps its name, also one that ${ref.Name} does not have yet`}; choose skip to leave a field out.</div>}
         {source === 'sql' && <div className="text-ink-2 text-[12px]">The file is run as it is. {fileName}</div>}
         {prev && <>
           <div className="text-ink-2 text-[12px] mb-1">Preview of {prev.rows.length} row{prev.rows.length === 1 ? '' : 's'} from {fileName}</div>
@@ -136,7 +147,7 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
               {source !== 'sql' && <thead><tr>{prev.columns.map((c) => (
                 <th key={c} className="text-left p-1 border-b border-rule-2 font-medium align-top">
                   <div>{c}</div>
-                  <Select aria-label={`Map ${c}`} className="mt-1 w-full" value={mapping[c] ?? ''} onChange={(v) => setMapping({ ...mapping, [c]: v })} options={[{ value: '', label: 'skip' }, ...(create ? [c] : tcols).map((n) => ({ value: n, label: n }))]} />
+                  <Select aria-label={`Map ${c}`} className="mt-1 w-full" value={mapping[c] ?? ''} onChange={(v) => setMapping({ ...mapping, [c]: v })} options={[{ value: '', label: 'skip' }, ...(create ? [c] : documents && !tcols.includes(c) ? [c, ...tcols] : tcols).map((n) => ({ value: n, label: n }))]} />
                 </th>))}</tr></thead>}
               <tbody>{prev.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j} className="p-1 border-b border-rule whitespace-nowrap max-w-[24ch] overflow-hidden text-ellipsis">{v}</td>)}</tr>)}</tbody>
             </table>
@@ -152,7 +163,7 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
       {err && <div role="alert" className="text-del mt-2 whitespace-pre-wrap">{err}</div>}
       <div className={ACTIONS}>
         {jobId && job && !job.done ? <button className="btn-danger" disabled={stopping} onClick={stop}>{stopping ? 'Stopping…' : 'Stop'}</button> : <button disabled={running} onClick={onClose}>{job?.done ? 'Close' : 'Cancel'}</button>}
-        {(!job?.done || !!job.error) && <button className="btn-primary" disabled={running || !file || !ready || (gate?.password && !password) || undefined} onClick={() => start(!!gate)}>{job?.error ? 'Import again' : 'Import'}</button>}
+        {(!job?.done || !!job.error) && <button className="btn-primary" disabled={running || !file || !ready || info.isPending || (gate?.password && !password) || undefined} onClick={() => start(!!gate)}>{job?.error ? 'Import again' : 'Import'}</button>}
       </div>
     </Dialog>
   )
