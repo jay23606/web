@@ -53,3 +53,12 @@ test('Discard counts structure changes, a moved column among them', () => {
   assert.equal(changeCount({ ...base, cols: [base.cols[1], base.cols[0], base.cols[2]] }, base), 2)
   assert.equal(changeCount({ ...base, name: 'u', cols: [...base.cols, { ...base.cols[0], orig: '', name: 'd' }] }, base), 2)
 })
+
+test('a loaded column without a type (SQLite) does not block a change of another one', () => {
+  const base = draftOf('t', [{ Name: 'a', Type: '', Nullable: true, Default: '', HasDef: false, PK: false, Extra: '' }, { Name: 'b', Type: 'TEXT', Nullable: true, Default: '', HasDef: false, PK: false, Extra: '' }], [], [])
+  const d = structuredClone(base)
+  d.cols[1].name = 'c'
+  assert.deepEqual(newDef('', d, base).Columns.map((c) => [c.Name, c.Type]), [['a', ''], ['c', 'TEXT']])
+  d.cols[1].type = ''
+  assert.throws(() => newDef('', d, base), /name and a data type/)
+})
