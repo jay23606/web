@@ -8,5 +8,5 @@ const OFF = { lineNumbers: false, foldGutter: false, highlightActiveLine: false,
 
 export default function LongText({ label, value, readOnly, onChange }: { label: string; value: string; readOnly: boolean; onChange: (t: string) => void }) {
   return <CodeMirror value={value} height="50vh" theme={cmTheme} autoFocus readOnly={readOnly} indentWithTab={false} basicSetup={OFF} onChange={onChange}
-    className="font-mono text-body border border-rule" extensions={[EditorView.lineWrapping, EditorView.contentAttributes.of({ 'aria-label': label })]} />
+    className="font-mono text-body border border-rule-2 rounded-lg overflow-hidden focus-within:border-ink focus-within:outline-[3px] focus-within:outline-[color-mix(in_srgb,var(--ink)_22%,transparent)]" extensions={[EditorView.lineWrapping, EditorView.contentAttributes.of({ 'aria-label': label })]} />
 }

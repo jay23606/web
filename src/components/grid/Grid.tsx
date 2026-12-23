@@ -8,6 +8,10 @@ import { cellWkt } from '../../utils/wkb'
 import { rowOrder } from '../../utils/results'
 import { columnsIn } from '../../utils/columns'
 import { useColumnView } from './useColumnView'
+import { numericColumn } from './numeric'
+import { Icon } from '../shell/Icon'
+
+export { isNumeric } from './numeric'
 
 export type GridRow = { key: string; cells: (string | null)[]; state: 'clean' | 'new' | 'deleted' }
 
@@ -45,16 +49,12 @@ type Props = {
 // A rectangle of cells, as indexes into rows and columns (inclusive).
 export type Range = { r0: number; r1: number; c0: number; c1: number }
 
-const ROW_H = 28
+const ROW_H = 26, HEAD_H = 30
 const COL_W = 160
 const MIN_W = 40, MAX_W = 960
 const AUTO_MIN = 64, AUTO_MAX = 360, SAMPLE = 200
 
-// numeric columns sit flush right, like a ledger; the type names are the drivers' own
-const NUMERIC = /^(small|big|tiny|medium|u)?int|^int\d|numeric|decimal|float|double|real|money|serial|^number|^dec\b|^fixed|^uint/i
 const idOf = (c: ResultCol) => c.id ?? c.name
-const ES_NUMERIC = /^((unsigned_)?long|short|byte|(half|scaled)_float)$/ // Elasticsearch's own; in lower case only, for Oracle's LONG is text
-export const isNumeric = (type: string) => NUMERIC.test(type) || ES_NUMERIC.test(type)
 
 // one character of the data face, measured once (Martian Mono at 80% width is narrower than a generic monospace guess)
 let charW = 0
@@ -68,21 +68,29 @@ const charWidth = () => {
 }
 // a column's starting width: wide enough for its name and the longest of the first rows, within limits
 const autoWidth = (c: ResultCol, i: number, rows: GridRow[]) => {
-  let n = c.name.length + (c.pk ? 2 : 0) + 1
+  let n = c.name.length + (c.pk ? 2 : 0) + 2 // room for the sort arrow
   for (const r of rows.slice(0, SAMPLE)) { const v = r.cells[i]; const l = v === null ? 4 : v.length; if (l > n) n = l; if (n * charWidth() + 20 >= AUTO_MAX) break }
   return Math.max(AUTO_MIN, Math.min(AUTO_MAX, Math.round(n * charWidth()) + 20))
 }
 
 // one ledger cell: hairline right and bottom rules, clipped to a single line
-const CELL = 'px-[9px] h-[28px] leading-[27px] overflow-hidden text-ellipsis whitespace-nowrap flex-none border-r border-b border-[color:var(--grid-line,var(--rule))]'
-// the sticky row-number column
-const LN = 'sticky left-0 z-[2] text-right cursor-pointer pr-[8px] text-caption'
-const SEL_BG = 'bg-[var(--selection,color-mix(in_srgb,var(--accent)_12%,var(--canvas)))]'
-const MOD_BG = 'bg-[var(--modified-row,color-mix(in_srgb,var(--edit)_22%,var(--canvas)))]'
+const LINE = 'border-[color:var(--grid-line,color-mix(in_srgb,var(--rule)_72%,transparent))]'
+const CELL = `px-[9px] overflow-hidden text-ellipsis whitespace-nowrap flex-none border-r ${LINE}`
+const ROW = 'h-[26px] leading-[25px] border-b'
+const HEAD = 'h-[29px] leading-[29px] font-medium select-none' // and the header's own rule under it
+// after the last column the row goes on to the edge of the pane, with its line and its ground
+const FILL = "after:content-[''] after:flex-1 after:border-b after:border-[color:var(--grid-line,color-mix(in_srgb,var(--rule)_72%,transparent))]"
+// the sticky row-number column: its grounds are opaque, for the cells scroll under it
+const LN = 'sticky left-0 z-[2] text-right cursor-pointer text-caption'
+const SEL_BG = 'bg-[var(--selection,color-mix(in_srgb,var(--accent)_13%,transparent))]' // bg-tint
+const SEL_LN = 'bg-[color-mix(in_srgb,var(--accent)_13%,var(--canvas))]'
+const SEL_FILL = 'after:bg-[var(--cell-selection,color-mix(in_srgb,var(--accent)_13%,transparent))]' // the theme's cell_selection, as styles.css gives the cells
+const CUR_BG = 'bg-[var(--selection,color-mix(in_srgb,var(--accent)_24%,transparent))]' // bg-tint-2
+const MOD_BG = 'bg-[var(--modified-row,color-mix(in_srgb,var(--edit)_12%,transparent))]'
 const NEW_BG = 'bg-[var(--new-row,transparent)]'
 const DEL_BG = 'bg-[var(--deleted-row,transparent)]'
-const ZEBRA = 'bg-[color-mix(in_srgb,var(--ink)_3%,var(--canvas))]'
-const CUR = 'shadow-[inset_0_0_0_2px_var(--sel-cell,var(--cell-selection,var(--accent)))]'
+const ZEBRA = 'bg-[color-mix(in_srgb,var(--ink)_3%,transparent)]', ZEBRA_FILL = 'after:bg-[color-mix(in_srgb,var(--ink)_3%,transparent)]'
+const CUR = 'rounded-[2px] shadow-[inset_0_0_0_1.5px_var(--sel-cell,var(--cell-selection,var(--accent)))]'
 
 // [table] auto_pretty_json: a JSON value shows with spaces after its separators; in a grid cell only when that still fits the column.
 export function prettyJson(v: string, indent = 2): string {
@@ -135,9 +143,9 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
   const colKey = columns.map((c) => `${c.name}\0${c.type}`).join('\n') // each page brings a new columns array: key on what it holds
   const auto = useMemo(() => columns.map((c, i) => autoWidth(c, i, rows)), [colKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const colW = columns.map((c, i) => (drag?.name === idOf(c) ? drag.px : widths?.[idOf(c)] ?? auto[i] ?? COL_W))
-  const numeric = useMemo(() => columns.map((c) => isNumeric(c.type)), [columns])
+  const numeric = useMemo(() => columns.map((c, i) => numericColumn(c.type, i, rows)), [columns, rows])
   const lefts = colW.reduce<number[]>((a, _w, i) => (a.push(i ? a[i - 1] + colW[i - 1] : 0), a), [])
-  const lnW = Math.max(48, Math.ceil(String(rows.length).length * charWidth()) + 18) // six digits and more need a wider number column
+  const lnW = Math.max(40, Math.ceil(String(rows.length).length * charWidth()) + 18) // six digits and more need a wider number column
   const width = lnW + colW.reduce((a, b) => a + b, 0)
   // only the columns near the view are drawn. The cursor's stay in the page (the menus open at them), and so does a header whose edge has the keyboard focus
   const view = useColumnView(scroller)
@@ -192,7 +200,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
   const emptyDbl = (e: React.MouseEvent) => { // the empty space under the rows adds a row, beside the headers a column
     if (e.target !== e.currentTarget && !(e.target as HTMLElement).dataset.fill) return
     const top = scroller.current?.getBoundingClientRect().top ?? 0
-    if (e.clientY - top <= ROW_H + 2) onAddColumn?.(); else onAddRow?.()
+    if (e.clientY - top <= HEAD_H) onAddColumn?.(); else onAddRow?.()
   }
   const open = (row: GridRow, c: number, ro = false) => columns[c] && onOpen?.({ row: row.key, col: idOf(columns[c]), readOnly: ro || !editable || row.state === 'deleted' })
   const onKey = (e: React.KeyboardEvent) => {
@@ -229,15 +237,15 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
   const heads = table.getHeaderGroups()[0]?.headers ?? []
   return (
     <div className="flex-1 min-h-0 overflow-auto relative text-small bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-rowcount={rows.length} aria-colcount={columns.length}>
-      <div className="sticky top-0 z-[3] flex bg-panel border-b border-rule-2" style={{ width }} onFocus={(e) => setHeld(Number((e.target as HTMLElement).closest<HTMLElement>('[data-h]')?.dataset.h ?? -1))}>
-        <div className={`${CELL} ${LN} border-b-0 font-sans font-medium text-ink-3 bg-panel cursor-pointer select-none hover:text-ink hover:bg-raised`} style={{ width: lnW }} aria-hidden>#</div>
+      <div className="sticky top-0 z-[3] flex min-w-full bg-panel border-b border-rule" style={{ width }} data-fill="1" onFocus={(e) => setHeld(Number((e.target as HTMLElement).closest<HTMLElement>('[data-h]')?.dataset.h ?? -1))}>
+        <div className={`${CELL} ${HEAD} ${LN} text-ink-3 bg-panel`} style={{ width: lnW }} aria-hidden>#</div>
         {drawn.map((c, n) => {
           const h = heads[c]
           const i = sortOf(h.column.id)
           return (
-            <div key={h.id} data-h={h.index} role="columnheader" aria-colindex={c + 1} aria-sort={i < 0 ? undefined : sort![i].Desc ? 'descending' : 'ascending'} aria-haspopup={onHeaderMenu ? 'menu' : undefined} className={`${CELL} relative flex border-b-0 font-sans font-medium text-small text-ink-2 cursor-pointer select-none hover:text-ink hover:bg-raised ${numeric[h.index] ? 'justify-end' : ''} ${i >= 0 ? 'text-ink' : ''}`} style={{ width: colW[h.index], marginLeft: gap(n) }} title={`${colTips?.[h.column.id] ?? `${h.column.id} (${columns[h.index]?.type})`}${onSort ? '\nClick to sort, shift-click to add a column' : ''}`}
+            <div key={h.id} data-h={h.index} role="columnheader" aria-colindex={c + 1} aria-sort={i < 0 ? undefined : sort![i].Desc ? 'descending' : 'ascending'} aria-haspopup={onHeaderMenu ? 'menu' : undefined} className={`${CELL} ${HEAD} relative flex text-small cursor-pointer hover:text-ink hover:bg-hover ${numeric[h.index] ? 'justify-end' : ''} ${i >= 0 ? 'text-ink' : 'text-ink-2'}`} style={{ width: colW[h.index], marginLeft: gap(n) }} title={`${colTips?.[h.column.id] ?? `${h.column.id} (${columns[h.index]?.type})`}${onSort ? '\nClick to sort, shift-click to add a column' : ''}`}
               onClick={(e) => onSort?.(h.column.id, e.shiftKey)} onContextMenu={(e) => { if (onHeaderMenu) { e.preventDefault(); onHeaderMenu(h.column.id, e.clientX, e.clientY) } }}>
-              {columns[h.index]?.pk ? <span className="flex-none text-accent-ink mr-1" title="primary key" aria-label="primary key">◆</span> : null}<span className="truncate">{flexRender(h.column.columnDef.header, h.getContext())}</span>
+              {columns[h.index]?.pk ? <span className="flex-none self-center text-accent-ink mr-[5px]" title="primary key" aria-label="primary key"><Icon n="key" size={8} /></span> : null}<span className="truncate">{flexRender(h.column.columnDef.header, h.getContext())}</span>
               {i >= 0 && <span className="flex-none text-accent-ink ml-1 text-caption" aria-label={sort![i].Desc ? 'descending' : 'ascending'}>{sort![i].Desc ? '▼' : '▲'}{sort!.length > 1 ? i + 1 : ''}</span>}
               {onResize && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${h.column.id}`} aria-valuenow={colW[h.index]} aria-valuemin={MIN_W} aria-valuemax={MAX_W} tabIndex={0}
                 onKeyDown={(e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); e.stopPropagation(); onResize(h.column.id, Math.max(MIN_W, Math.min(MAX_W, colW[h.index] + (e.key === 'ArrowRight' ? 16 : -16)))) }}
@@ -246,27 +254,29 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
           )
         })}
       </div>
-      <div style={{ height: virt.getTotalSize(), width, position: 'relative' }}>
+      <div className="relative min-w-full" style={{ height: virt.getTotalSize(), width }}>
         {virt.getVirtualItems().map((v) => {
           const row = rows[v.index]
           const sel = selected === row.key
           const del = row.state === 'deleted', isNew = row.state === 'new'
           const band = zebra && v.index % 2 === 1 ? ZEBRA : ''
           return (
-            <div key={row.key} data-rk={row.key} className="group flex absolute left-0"
-              style={{ top: v.start, height: ROW_H, width }} role="row" aria-selected={sel}>
-              <div className={`${CELL} ${LN} ${del ? 'line-through decoration-1' : ''} ${sel ? SEL_BG : 'bg-panel'} ${
-                isNew ? 'text-new font-bold shadow-[inset_3px_0_0_var(--new)]' : `${sel ? 'text-accent-ink' : del ? 'text-del' : 'text-ink-3 group-hover:text-ink-2'} ${sel ? 'font-semibold shadow-[inset_3px_0_0_var(--accent)]' : ''}`}`} style={{ width: lnW }} role="rowheader" aria-label={row.state === 'new' ? 'New row, select' : `Row ${v.index + 1}, select`} onClick={() => onSelect?.(row.key)}>{row.state === 'new' ? '+' : v.index + 1}</div>
+            <div key={row.key} data-rk={row.key} data-fill="1" className={`group flex absolute left-0 w-full ${FILL} ${sel ? SEL_FILL : band ? ZEBRA_FILL : 'hover:after:bg-hover'}`}
+              style={{ top: v.start, height: ROW_H }} role="row" aria-selected={sel}>
+              <div className={`${CELL} ${ROW} ${LN} ${del ? 'line-through decoration-1' : ''} ${sel ? SEL_LN : 'bg-canvas group-hover:bg-[color-mix(in_srgb,var(--ink)_6%,var(--canvas))]'} ${isNew ? 'text-new' : sel ? 'text-accent-ink' : del ? 'text-del' : 'text-ink-3'} ${
+                sel ? 'font-semibold shadow-[inset_2px_0_0_var(--accent)]' : isNew ? 'font-semibold shadow-[inset_2px_0_0_var(--new)]' : ''}`} style={{ width: lnW }} role="rowheader" aria-label={row.state === 'new' ? 'New row, select' : `Row ${v.index + 1}, select`} onClick={() => onSelect?.(row.key)}>{row.state === 'new' ? '+' : v.index + 1}</div>
               {drawn.map((i, n) => {
                 const c = columns[i]
                 const ed = edited?.[row.key]?.[c.name]
                 const val = show(ed, row.cells[i])
                 const kind = specialOf(ed, val, isNew)
                 const wkt = spatial && val ? cellWkt(val) : null
+                const cur = sel && col === i, picked = ed === undefined && (sel || inRange(v.index, i)) // picked: styles.css puts the theme's cell_selection on it
                 return (
-                  <div key={idOf(c)} data-c={i} role="gridcell" aria-colindex={i + 1} aria-selected={sel && col === i} className={`${CELL} ${numeric[i] ? 'text-right' : ''} ${del ? `text-del line-through decoration-1 ${DEL_BG}` : kind ? `italic ${ed !== undefined ? 'text-ink' : sel || inRange(v.index, i) ? 'text-ink-2' : 'text-ink-3'}` : ''} ${
-                      ed !== undefined ? MOD_BG : sel || inRange(v.index, i) ? SEL_BG : isNew ? NEW_BG : band || 'group-hover:bg-panel'} ${
-                      sel && col === i ? CUR : ed !== undefined ? 'shadow-[inset_0_-2px_0_var(--edit)]' : ''}`} style={{ width: colW[i], marginLeft: gap(n) }}
+                  <div key={idOf(c)} data-c={i} role="gridcell" aria-colindex={i + 1} aria-selected={sel && col === i} data-selected={picked ? '' : undefined} className={`${CELL} ${ROW} ${numeric[i] ? 'text-right' : ''} ${kind ? 'italic' : ''} ${
+                      del ? 'text-del line-through decoration-1' : ed !== undefined ? 'text-edit' : kind ? (picked ? 'text-ink-2' : 'text-ink-3') : ''} ${
+                      ed !== undefined ? MOD_BG : cur ? CUR_BG : picked ? SEL_BG : del ? DEL_BG : isNew ? NEW_BG : band || 'group-hover:bg-hover'} ${
+                      cur ? CUR : ed !== undefined ? 'shadow-[inset_0_-2px_0_var(--edit)]' : ''}`} style={{ width: colW[i], marginLeft: gap(n) }}
                     title={clip(ed !== undefined ? `was: ${row.cells[i] ?? 'NULL'}` : (wkt ?? val ?? 'NULL'), 2000)}
                     onClick={(e) => {
                       if (e.ctrlKey || e.metaKey) { onSelect?.(row.key); setCol(i); return open(row, i, true) } // ctrl+click: quick look (read only)
@@ -285,7 +295,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
         })}
       </div>
       {!rows.length && empty}
-      <div data-fill="1" style={{ height: 40, width }} aria-hidden />
+      <div data-fill="1" className="min-w-full" style={{ height: 40, width }} aria-hidden />
     </div>
   )
 }
