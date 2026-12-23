@@ -219,7 +219,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       else { const r = await api<{ results: ExecItem[]; pinned?: boolean; inTx?: boolean; autoPinned?: boolean; objects?: boolean; database?: string }>('POST', `/sessions/${sid}/exec`, req, mine.signal); txState(r); items = r.results.map(normItem); ranOn = r.database }
       if (!pinnedRef.current) items = items.map((x) => ({ ...x, db: ranOn }))
       const at = items.findIndex((x) => x.error)
-      setResults([...keep, ...items]); setJson(false); setChart(false); setFind(null); setFocusCell(null); setSel(null); setActive(items.length ? keep.length + Math.max(0, at) : Math.max(0, keep.length - 1))
+      setResults([...keep, ...items]); setJson(false); setChart(false); setFind(null); setFocusCell(null); setRsort([]); setSel(null); setActive(items.length ? keep.length + Math.max(0, at) : Math.max(0, keep.length - 1))
       if (!items.length) setError('Nothing ran. Type a statement first.')
     } catch (e) {
       txLost(e)
@@ -256,7 +256,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const show = (force = false) => { if (force || performance.now() - last > 120) { last = performance.now(); setResults([...keep, ...items.map((x) => ({ ...x }))]) } }
     try {
       await stream('POST', `/sessions/${sid}/exec/stream`, req, (ev, d) => {
-        if (ev === 'columns') { items[d.i] = { stmt: d.stmt, label: d.label || undefined, columns: d.columns ?? [], cells: [], affected: 0, hasRows: true, durationMs: 0, truncated: false, editable: false }; if (d.i === 0) { setActive(keep.length); setSel(null) } show(true) }
+        if (ev === 'columns') { items[d.i] = { stmt: d.stmt, label: d.label || undefined, columns: d.columns ?? [], cells: [], affected: 0, hasRows: true, durationMs: 0, truncated: false, editable: false }; if (d.i === 0) { setActive(keep.length); setRsort([]); setSel(null) } show(true) }
         else if (ev === 'rows') { items[d.i].cells.push(...d.cells); show() }
         else if (ev === 'done') {
           const it = items[d.i] ?? { stmt: d.stmt, columns: [], cells: [], affected: 0, hasRows: false, durationMs: 0, truncated: false, editable: false }
@@ -678,7 +678,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const ids = useMemo(() => columnIds((cur?.columns ?? []).map((c) => c.name)), [cur?.columns])
   const curCols = useMemo(() => (cur?.columns ?? []).map((c, i) => ({ ...c, id: ids[i], pk: cur!.table ? cur!.table.pk.includes(c.name) : c.pk })), [cur?.columns, cur?.table]) // eslint-disable-line react-hooks/exhaustive-deps
   const edited = useMemo(() => editedMap(P), [pends, rid]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setRsort([]); setSel(null) }, [active]) // a sort and a selected row belong to one result
+  useEffect(() => { setRsort([]); setSel(null) }, [active]) // a sort and a selected row belong to one result; a run that ends on the same tab drops them itself (send, runStream)
   // header menu sort: the loaded rows are sorted here (NULL first, numbers by value, whatever the column is declared as); keys stay 'r<original index>', so pending changes keep their rows
   const sortedRows = useMemo((): GridRow[] => {
     if (!cur) return []

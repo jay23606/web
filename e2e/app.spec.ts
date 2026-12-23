@@ -478,6 +478,33 @@ test('two result columns of one name: opening a cell and sorting use the column 
   await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Value of id' })).toHaveValue('1')
 })
 
+// a run answers in one piece, or in a stream when many rows may come
+for (const [way, rowLimit] of [['one answer', 300], ['a stream', 5000]] as const) {
+  test(`a sort made by hand stays over Load more and is gone with the next run (${way})`, async ({ page }) => {
+    await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); await r.fulfill({ response: a, json: { ...await a.json(), rowLimit } }) })
+    await connect(page, 'shop')
+    const nums = (dir: string) => `with recursive n(id) as (select 1 union all select id + 1 from n where id < 700) select id from n order by id ${dir}`
+    const ran = page.waitForRequest((r) => r.method() === 'POST' && /\/exec(\/stream)?$/.test(r.url()))
+    await runSQL(page, nums('asc'))
+    expect((await ran).url().endsWith('/stream')).toBe(rowLimit > 1000)
+    const grid = page.getByRole('grid', { name: 'Query result' }).last(), head = grid.getByRole('columnheader').nth(0), first = grid.locator('[data-rk]').first().locator('[data-c="0"]')
+    await expect(first).toHaveText('1')
+    await head.click(); await head.click()
+    await expect(first).toHaveText('300')
+    await page.getByRole('button', { name: 'Load more', exact: true }).last().click()
+    await expect(first).toHaveText('600')
+    await expect(head).toHaveAttribute('aria-sort', 'descending')
+    // another statement in the same tab, with a column of the same name
+    await page.locator('.cm-content').last().click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.insertText('select id, total from orders order by id')
+    await page.getByRole('toolbar', { name: 'Query toolbar' }).last().getByRole('button', { name: 'Run all' }).click()
+    await expect(grid.getByRole('columnheader')).toHaveCount(2)
+    await expect(head).not.toHaveAttribute('aria-sort')
+    await expect(first).toHaveText('1')
+  })
+}
+
 test.describe('query builder', () => {
   test('a table and the one its key points at become a grouped query that runs and opens in the editor, by keyboard', async ({ page }) => {
     await connect(page, 'shop')
