@@ -39,7 +39,7 @@ export function ChartView({ stmt, columns, cells, notify }: { stmt: string; colu
     } catch (e) { notify?.(msg(e)) }
   }
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-auto px-2.5 py-2" ref={box}>
+    <div className="flex-1 min-h-30 flex flex-col overflow-auto px-2.5 py-2" ref={box}>
       <div className="flex-none flex flex-wrap items-center gap-2 mb-5" role="group" aria-label="Chart type"><div className="seg">{kinds.map((k) => <button key={k} aria-pressed={(kind || s?.kind) === k} onClick={() => setKind(k)}>{k}</button>)}</div>
         {s && s.values.length > 0 && <><button className="ml-auto" onClick={savePng}>Save as PNG</button><button onClick={addToBoard}>Add to Metrics Board</button></>}</div>
       {q.error && <div className="text-del text-body">{q.error.message}</div>}
