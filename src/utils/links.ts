@@ -16,6 +16,9 @@ export function tableLink(sid: string, schema: string, table: string, database: 
   return `/s/${enc(sid)}/t/${enc(schema || '-')}/${enc(table)}` + [database && `db=${enc(database)}`, filter && `filter=${enc(JSON.stringify(filter))}`].filter(Boolean).map((p, i) => (i ? '&' : '?') + p).join('')
 }
 
+// keyOf names an object in pins, groups and marks, as the terminal's objKey does (both write the same state file). An Oracle trigger can have the name of a table, so the kind is in its key.
+export const keyOf = (r: { Schema: string; Name: string; Kind: string }) => (r.Schema ? r.Schema + '.' : '') + r.Name + (r.Kind === 'package' || r.Kind === 'trigger' ? ` (${r.Kind})` : '')
+
 // refOfKey reads a stored "schema.name" back. A schema may hold a dot itself, so the longest known schema wins; without one it is the first dot.
 export function refOfKey(key: string, schemas: string[]): { Schema: string; Name: string } {
   const known = schemas.filter((s) => key.startsWith(s + '.')).sort((a, b) => b.length - a.length)[0], at = known === undefined ? key.indexOf('.') : known.length

@@ -196,7 +196,7 @@ export type Caps = {
   Schemas: boolean; Indexes: boolean; Triggers: boolean; ForeignKeys: boolean; Views: boolean; MatViews: boolean
   Functions: boolean; Sequences: boolean; Transactions: boolean; Document: boolean; Editor: string; Dialect: string
   DatabaseNoun: string; Types: string[] | null; ReorderColumns?: boolean; ProcessList?: boolean; Users?: boolean
-  NoEdit?: boolean; NoDesign?: boolean; NoBulkUpdate?: boolean; NoDrop?: boolean; NoDatabases?: boolean; Explain?: string
+  NoEdit?: boolean; NoDesign?: boolean; NoBulkUpdate?: boolean; NoDrop?: boolean; NoDatabases?: boolean; NoSchemaDDL?: boolean; NoDropKinds?: string[] | null; Explain?: string
   Cascade?: boolean; CloneNote?: string
   ObjectLimit?: number // the object list stops at this many (0 = it holds all); see utils/cutlist
   QueryBuilder?: boolean // an engine whose SELECT the query builder writes
@@ -274,7 +274,7 @@ export type Val = string | null | Special
 
 // switchSchema makes name the session's current schema (both UIs' sidebar switch) and answers the new session info
 export const switchSchema = (sid: string, name: string) => api<SessionInfo>('POST', `/sessions/${sid}/schema`, { name }).then((i) => { show(sid, i); return i })
-export const keyOf = (r: ObjRef) => (r.Schema ? r.Schema + '.' + r.Name : r.Name) // sidebar pins, like the TUI
+export { keyOf } from './links'
 export const recentKey = (r: ObjRef) => r.Schema + '.' + r.Name // recents and table state, like the TUI
 export const sameRef = (a: ObjRef, b: ObjRef) => a.Schema === b.Schema && a.Name === b.Name && a.Kind === b.Kind && (a.Args ?? '') === (b.Args ?? '')
 

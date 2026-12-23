@@ -18,6 +18,10 @@ export function holds(it: MenuItem, env: MenuEnv): boolean {
   return true
 }
 
+// kindCaps is menus.KindCaps: what follows from the kind of the object a menu is for
+export const kindCaps = (caps: { NoDropKinds?: string[] | null }, kind: string): Record<string, unknown> =>
+  ({ ...caps, NoDropKind: !!caps.NoDropKinds?.includes(kind), NoRows: kind === 'package' || kind === 'trigger' || kind === 'type' })
+
 export const filterMenu = (list: MenuItem[] | undefined, env: MenuEnv): MenuItem[] => (list ?? []).filter((it) => holds(it, env))
 
 // A menu entry the web cannot do is shown disabled with the list's reason (ui "tui"); one only the web does (ui "web") is shown as it is.

@@ -12,7 +12,7 @@ import { buildKeyTree, flattenKeys, isFuzzy, matchName, type KeyRow } from '../.
 import { useCutList } from '../../hooks/useCutList'
 import { copyText } from '../../utils/copy'
 import { refOfKey } from '../../utils/links'
-import { filterMenu, whyNot, type MenuItem } from '../../utils/menus'
+import { filterMenu, kindCaps, whyNot, type MenuItem } from '../../utils/menus'
 import { cannot } from '../shell/Logo'
 import { onPlace, whereIs } from '../../utils/showing'
 import { createTemplate } from '../../utils/templates'
@@ -32,7 +32,7 @@ const SWATCHES = ['#7aa2f7', '#4fc4a0', '#e0af68', '#ff9a5c', '#f7768e', '#bb9af
 const SYSTEM_SCHEMA = /^(information_schema|pg_.*|mysql|performance_schema|sys|system|INFORMATION_SCHEMA)$/
 // a read-only connection refuses these, so its menus leave them out
 const WRITES = new Set(['new_table', 'new_schema', 'new_database', 'drop_schema', 'import', 'clone', 'rename', 'truncate', 'delete_item'])
-const KINDS: [string, string][] = [['table', 'Tables'], ['view', 'Views'], ['matview', 'Materialized views'], ['function', 'Functions'], ['procedure', 'Procedures'], ['sequence', 'Sequences'], ['type', 'Types']]
+const KINDS: [string, string][] = [['table', 'Tables'], ['view', 'Views'], ['matview', 'Materialized views'], ['function', 'Functions'], ['procedure', 'Procedures'], ['sequence', 'Sequences'], ['package', 'Packages'], ['trigger', 'Triggers'], ['type', 'Types']]
 
 // a row eases its background in on hover and slides its name a little right; the row of the table the focused tab
 // shows (current) keeps the accent bar and a tint, so the open table is found at a glance
@@ -108,7 +108,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   const byKey = (k: string) => all.find((o) => keyOf(o) === k || recentKey(o) === k)
   // pins and recents can name another schema's objects, which are not in `all`; keep them (assumed tables) so they can still be opened or unpinned.
   // An engine without schemas lists everything it has: a name that is missing there was dropped, renamed or belongs to another database.
-  const lookup = (k: string) => byKey(k) ?? (info.caps.Schemas && objects.data && k.includes('.') ? { ...refOfKey(k, schemas.data?.schemas ?? []), Kind: 'table', Detail: '' } : more.cut ? { Schema: '', Name: k.replace(/^\./, ''), Kind: 'table', Detail: '' } : undefined) // a cut list may leave it out
+  const lookup = (k: string) => byKey(k) ?? (info.caps.Schemas && objects.data && k.includes('.') ? { ...refOfKey(k.replace(/ \((package|trigger)\)$/, ''), schemas.data?.schemas ?? []), Kind: / \((package|trigger)\)$/.exec(k)?.[1] ?? 'table', Detail: '' } : more.cut ? { Schema: '', Name: k.replace(/^\./, ''), Kind: 'table', Detail: '' } : undefined) // a cut list may leave it out
   const pinned = (short.data?.pinned ?? []).map(lookup).filter(Boolean) as DbObject[]
   const recent = (short.data?.recent ?? []).map(lookup).filter(Boolean).slice(0, 8) as DbObject[]
   const isPinned = (o: ObjRef) => (short.data?.pinned ?? []).includes(keyOf(o))
@@ -119,6 +119,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   }
   // Delete / Truncate of one object asks what the terminal's form asks: its name typed, Cascade, and Restart identity on PostgreSQL
   const dropOrTruncate = async (op: 'drop' | 'truncate', o: DbObject) => {
+    if (info.caps.NoDropKinds?.includes(o.Kind)) return notify(cannot(info.driver, `${op} a ${o.Kind}`)) // the menu does not offer it, a key still comes here
     const verb = op === 'drop' ? 'Delete' : 'Truncate'
     const typed = await askMatch(`${verb} ${o.Name}? This cannot be undone. Type its name to confirm`, o.Name, onPlace(sid, o.Schema))
     if (typed === null) return
@@ -142,7 +143,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   }
   // a function may share its name with a table and with other functions
   const markKey = (o: ObjRef) => `${o.Kind} ${keyOf(o)}${o.Args ?? ''}`
-  const toggleMark = (o: DbObject) => setMarked((m) => { const n = new Map(m); const k = markKey(o); n.has(k) ? n.delete(k) : n.set(k, o); return n })
+  const toggleMark = (o: DbObject) => info.caps.NoDropKinds?.includes(o.Kind) ? notify(`A ${o.Kind} cannot be marked`) : setMarked((m) => { const n = new Map(m); const k = markKey(o); n.has(k) ? n.delete(k) : n.set(k, o); return n })
   const newSchema = async () => { setCreate(''); const n = await ask('New schema name'); if (n) admin('create_schema', { Schema: n, Name: '', Kind: '' }) }
   const dropSchema = async () => {
     setCreate('')
@@ -220,7 +221,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   }
   const objectItems = (o: DbObject): [string, () => void, string?][] => {
     const inGroups = groups.filter((g) => g.items.includes(keyOf(o)))
-    const list = filterMenu(meta.menus?.sidebar_object ?? [{ label: 'Open', action: 'open' }], { kind: o.Kind, caps: info.caps as unknown as Record<string, unknown>, marked: marked.has(markKey(o)), inGroup: inGroups.length > 0 }).filter((it) => !info.readOnly || !WRITES.has(it.action))
+    const list = filterMenu(meta.menus?.sidebar_object ?? [{ label: 'Open', action: 'open' }], { kind: o.Kind, caps: kindCaps(info.caps, o.Kind), marked: marked.has(markKey(o)), inGroup: inGroups.length > 0 }).filter((it) => !info.readOnly || !WRITES.has(it.action))
     // one "Remove from group" entry per group the item is in
     return list.flatMap((it: MenuItem): [string, () => void, string?][] => it.action === 'group_remove'
       ? inGroups.map((g) => [inGroups.length > 1 ? `${it.label} ${g.name}` : it.label, () => doObject('group_remove:' + g.name, o)])
