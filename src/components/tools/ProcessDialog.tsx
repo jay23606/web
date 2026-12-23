@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError, api, saveBlob, type Gate, type Meta, type SessionInfo } from '../../utils/api'
 import { copyText, formatRows, type CopyFormat } from '../../utils/copy'
 import { filterMenu, whyNot, type MenuItem } from '../../utils/menus'
+import { onPlace } from '../../utils/showing'
 import { sortProcs, type ProcRow } from '../../utils/processes'
 import { CellEditor } from '../grid/CellEditor'
 import { Dialog, GateFields, confirm } from '../shell/Dialogs'
@@ -46,7 +47,7 @@ export function ProcessDialog({ sid, info, onClose, notify }: { sid: string; inf
   const COLS = ['id', 'user', 'db', 'state', 'elapsed_ms', 'query'].map((name) => ({ name, type: 'text' }))
   const copyRows = (f: CopyFormat) => { setCopyAs(false); copyText(formatRows(f, COLS, rowsOf(chosen), meta?.config.csv ?? { Delimiter: ',', Quote: '"', LineBreak: '\n', Decimal: '.' }, info.caps.Dialect, 'processes')).then(() => notify(`Copied ${sel.size ? '' : 'all '}${chosen.length} processes as ${f}${sel.size ? '' : ' (none ticked)'}`), (e) => notify(msg(e))) }
   const exportPage = () => saveBlob(new Blob([formatRows('CSV with Header', COLS, rowsOf(chosen), meta?.config.csv ?? { Delimiter: ',', Quote: '"', LineBreak: '\n', Decimal: '.' }, info.caps.Dialect) + '\n'], { type: 'text/csv;charset=utf-8' }), 'processes.csv')
-  const askKill = async (ids: string[]) => { if (ids.length && await confirm(ids.length === 1 ? `Kill process ${ids[0]}?` : `Kill ${ids.length} processes?`, undefined, 'Kill')) send(ids, true) }
+  const askKill = async (ids: string[]) => { if (ids.length && await confirm(ids.length === 1 ? `Kill process ${ids[0]}?` : `Kill ${ids.length} processes?`, onPlace(sid, ''), 'Kill')) send(ids, true) }
   const killSelected = () => (sel.size ? askKill([...sel]) : notify('Tick the processes to kill first'))
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const run = (a: string, id?: string) => {

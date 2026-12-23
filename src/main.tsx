@@ -64,12 +64,12 @@ const session = createRoute({
   getParentRoute: () => root, path: '/s/$sessionId',
   component: function SessionPage() { return <Workspace sid={session.useParams().sessionId} key={session.useParams().sessionId} /> },
 })
-// deep links: /s/<sid>/t/<schema>/<table>?filter=<json FilterSet> opens a table, /s/<sid>/q/<saved query path> opens a saved query
+// deep links: /s/<sid>/t/<schema>/<table>?db=<database>&filter=<json FilterSet> opens a table, /s/<sid>/q/<saved query path> opens a saved query
 const tableLinkRoute = createRoute({
-  getParentRoute: () => root, path: '/s/$sessionId/t/$schema/$table', validateSearch: (s: Record<string, unknown>) => ({ filter: s.filter as unknown }),
+  getParentRoute: () => root, path: '/s/$sessionId/t/$schema/$table', validateSearch: (s: Record<string, unknown>) => ({ filter: s.filter as unknown, db: s.db === undefined ? undefined : String(s.db) }),
   component: function TablePage() {
-    const p = tableLinkRoute.useParams(), { filter } = tableLinkRoute.useSearch()
-    return <Workspace sid={p.sessionId} key={p.sessionId} target={{ kind: 't', schema: p.schema, table: p.table, filter: parseFilter(filter) }} />
+    const p = tableLinkRoute.useParams(), { filter, db } = tableLinkRoute.useSearch()
+    return <Workspace sid={p.sessionId} key={p.sessionId} target={{ kind: 't', schema: p.schema, table: p.table, database: db, filter: parseFilter(filter) }} />
   },
 })
 const queryLinkRoute = createRoute({

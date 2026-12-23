@@ -11,6 +11,15 @@ export function hold(c: Carried): string { const id = `c${++n}`; held.set(id, c)
 export const carriedOf = (id: string | undefined): Carried | undefined => (id ? held.get(id) : undefined)
 export const letGo = (id: string) => { held.delete(id) }
 
+type Server = { driver: string; host?: string; port?: number }
+// otherServer says when a connection was edited while it was open and now goes to another server: '' for the same one. Unsent changes
+// must not follow it there: the keys they hold are those of other rows.
+export function otherServer(was: Server, now: Server): string {
+  if (was.driver === now.driver && (was.host ?? '') === (now.host ?? '') && (was.port ?? 0) === (now.port ?? 0)) return ''
+  const name = (s: Server) => `${s.host || s.driver}${s.port ? `:${s.port}` : ''}`
+  return `It was edited since it was opened. It was on ${name(was)}${was.driver === now.driver ? '' : ` (${was.driver})`}, now it goes to ${name(now)}${was.driver === now.driver ? '' : ` (${now.driver})`}.`
+}
+
 // reconnectText is what the question before a reconnect says: lost counts the unsent changes that belong to a result or a draft of the old session.
 export function reconnectText(kept: number, lost: number, openTx: boolean): string {
   const some = (k: number) => `${k} unsent change${k === 1 ? '' : 's'}`

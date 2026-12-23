@@ -3,6 +3,7 @@ import { ApiError, api, type Gate, type Plan, type SessionInfo } from '../../uti
 import { openInWindow } from '../../utils/binary'
 import { enterSubmits } from '../../utils/forms'
 import { askSecret, enterAnswers, isDanger, setPromptHost, typedOk, type PromptReq } from '../../utils/prompts'
+import { onPlace } from '../../utils/showing'
 import { visible } from '../../utils/visible'
 import { layersOpen, useReturnFocus } from './Layer'
 import { Icon } from './Icon'
@@ -124,6 +125,12 @@ export function GateFields({ gate, label, password, setPassword, onEnter }: { ga
   )
 }
 
+// On names the connection, database and schema that a dialog's action goes to
+export function On({ sid, text }: { sid: string; text?: string }) {
+  const t = text ?? onPlace(sid)
+  return t ? <div className="mb-2 text-ink-2 wrap-anywhere">{visible(t)}</div> : null
+}
+
 // PlanDialog previews statements the server planned and applies them. The server re-checks the
 // safe-mode gate on apply, so a wrong password or missing confirmation comes back as a 409 here.
 export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: string; plan: Plan; onClose: () => void; onApplied: () => void; onFailed?: (e: unknown) => void }) {
@@ -142,6 +149,7 @@ export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: s
   }
   return (
     <Dialog title={`Send ${plan.statements.length} statement${plan.statements.length === 1 ? '' : 's'}?`} onClose={onClose}>
+      <On sid={sid} />
       {!!plan.warnings?.length && <ul className="m-0 mb-2.5 pl-4 text-ink-2" aria-label="Warnings">{plan.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
       <pre>{visible(plan.statements.map((s) => s.display).join('\n'))}</pre>
       {!plan.transactions && <div className="text-ink-2">This database applies statements one at a time. If one fails, the ones before it stay applied.</div>}

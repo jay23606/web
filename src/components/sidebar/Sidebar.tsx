@@ -13,6 +13,7 @@ import { copyText } from '../../utils/copy'
 import { refOfKey } from '../../utils/links'
 import { filterMenu, whyNot, type MenuItem } from '../../utils/menus'
 import { cannot } from '../shell/Logo'
+import { onPlace, whereIs } from '../../utils/showing'
 import { createTemplate } from '../../utils/templates'
 import { Icon } from '../shell/Icon'
 import { Splitter } from '../shell/Splitter'
@@ -114,7 +115,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   // Delete / Truncate of one object asks what the terminal's form asks: its name typed, Cascade, and Restart identity on PostgreSQL
   const dropOrTruncate = async (op: 'drop' | 'truncate', o: DbObject) => {
     const verb = op === 'drop' ? 'Delete' : 'Truncate'
-    const typed = await askMatch(`${verb} ${o.Name}? This cannot be undone. Type its name to confirm`, o.Name)
+    const typed = await askMatch(`${verb} ${o.Name}? This cannot be undone. Type its name to confirm`, o.Name, onPlace(sid, o.Schema))
     if (typed === null) return
     if (typed !== o.Name) return notify(`Type "${o.Name}" to confirm; nothing changed.`)
     const opts: Record<string, string> = {}
@@ -130,7 +131,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
     const list = op === 'truncate' ? marks.filter((o) => o.Kind === 'table') : marks
     if (!list.length) return notify('Mark some tables first (space)')
     const n = String(list.length)
-    const typed = await askMatch(`${op === 'drop' ? 'Delete' : 'Truncate'} ${list.length} table${list.length === 1 ? '' : 's'}? This cannot be undone. Type ${n} (the number of tables) to confirm`, n, list.map((o) => o.Name).join(', '))
+    const typed = await askMatch(`${op === 'drop' ? 'Delete' : 'Truncate'} ${list.length} table${list.length === 1 ? '' : 's'}? This cannot be undone. Type ${n} (the number of tables) to confirm`, n, [onPlace(sid), list.map(keyOf).join(', ')].filter(Boolean).join('\n'))
     if (typed === null) return
     admin(op, list[0], undefined, list)
   }
@@ -139,7 +140,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   const dropSchema = async () => {
     setCreate('')
     const t = await ask(`Type the name of the schema to drop (${schema} is the one shown)`, schema); if (!t) return
-    const again = await ask(`Type ${t} again to drop schema ${t} and everything in it`); if (again === null) return
+    const again = await ask(`Type ${t} again to drop schema ${t} and everything in it, on ${whereIs(sid, '')}`); if (again === null) return
     if (again !== t) return notify('The names did not match; nothing dropped.')
     const cascade = await confirm(`Also drop everything inside ${t} (CASCADE)?`, undefined, 'Drop with its contents', 'Drop only if empty')
     admin('drop_schema', { Schema: t, Name: '', Kind: '' }, cascade ? { cascade: 'true' } : {})

@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBlocker, useNavigate } from '@tanstack/react-router'
 import { saver } from '../utils/draft'
-import { show, showing, type Place } from '../utils/showing'
+import { named, onPlace, show, showing, type Place } from '../utils/showing'
 import { api, ApiError, cancelInflight, clip, download, encPath, inflightCount, openWindow, signOut, postQuery, qs, RAN, recentKey, sameRef, saveBlob, switchSchema, type Connection, type FilterSet, type Meta, type ObjRef, type Plan, type SavedRef, type SessionInfo } from '../utils/api'
 import { DataTab } from '../components/grid/DataTab'
 import { Dialog, PlanDialog, ask, askMatch, confirm, openAgain, openSession } from '../components/shell/Dialogs'
@@ -45,16 +45,18 @@ import { Layer, MENU, at as place, menuKeys } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
 import { Machine, canon, contextOf, display, inTextField, keysLocked, moveFocus } from '../utils/keys'
-import { hold, reconnectText, type Carried } from '../utils/carry'
+import { hold, otherServer, reconnectText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
-import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessions, remember, saveTabs } from '../utils/workspaces'
+import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessions, remember, saveTabs, tabsFor } from '../utils/workspaces'
+import { objectsChanged } from '../utils/objects'
+import { dropPrompt } from '../utils/prompts'
 import { Icon } from '../components/shell/Icon'
 import { Favicon } from '../components/shell/Mark'
 import { themed, themedHex, onAccent } from '../utils/theme'
 import { visible } from '../utils/visible'
 
-// a deep link: /s/<sid>/t/<schema>/<table>?filter=… opens that table, /s/<sid>/q/<saved query> opens that query
-export type Target = { kind: 't'; schema: string; table: string; filter?: FilterSet } | { kind: 'q'; path: string }
+// a deep link: /s/<sid>/t/<schema>/<table>?db=…&filter=… opens that table, /s/<sid>/q/<saved query> opens that query
+export type Target = { kind: 't'; schema: string; table: string; database?: string; filter?: FilterSet } | { kind: 'q'; path: string }
 
 // Actions the web UI answers (its own plus the ones tabs and the sidebar handle via the manydb:action event).
 // Everything else in the keymap is listed as "not in the web UI" so the help screen stays identical to the terminal's.
@@ -125,7 +127,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   // Table tabs belong to the database they were opened on, so they are closed, but only after a question: until then every request
   // still names the old database and the server refuses it.
   if (info.data && !showing(sid)) show(sid, info.data)
-  useEffect(() => { if (info.data && !showing(sid)) show(sid, info.data); return () => show(sid, null) }, [sid]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (info.data && !showing(sid)) show(sid, info.data); return () => { show(sid, null); dropPrompt() } }, [sid]) // eslint-disable-line react-hooks/exhaustive-deps
   const moving = useRef(false), moved = useRef<(p: Place) => void>(() => {})
   useEffect(() => { if (info.data) moved.current(info.data) }, [info.data?.database, info.data?.schema]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -172,8 +174,10 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   useEffect(() => {
     if (!info.data || !meta.data || restored.current) return
     restored.current = true
-    const sv = loadTabs(sid)
-    if (!sv?.tabs.length) return
+    const was = loadTabs(sid)
+    if (!was?.tabs.length) return
+    const { v: sv, gone } = tabsFor(was, info.data.database)
+    if (gone) notify(`${gone === 1 ? 'A tab' : `${gone} tabs`} of ${was.database} ${gone === 1 ? 'was' : 'were'} closed: this workspace is on ${info.data.database} now`)
     const ts = sv.tabs.map((t) => ({ ...t, id: seq.current++ }) as unknown as Tab)
     for (const t of ts) if (t.kind === 'query') { texts.current[t.id] = t.text; queries.current = Math.max(queries.current, t.n) }
     setTabs(ts); setSplit(sv.split && ts.some((t) => t.pane === 1)); setActives([ts[sv.active[0]]?.id ?? 0, ts[sv.active[1]]?.id ?? 0])
@@ -211,12 +215,14 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (!info.data || !meta.data || saveReady.current) return
     if (restored.current && loadTabs(sid)?.tabs.length) return
     if (autoSave === 'none') { saveReady.current = true; return }
-    api<{ kind: string; name?: string; text?: string }[]>('GET', '/state/tabs' + qs({ conn: info.data.name })).then(async (list) => {
+    api<{ kind: string; name?: string; text?: string; database?: string }[]>('GET', '/state/tabs' + qs({ conn: info.data.name })).then(async (list) => {
       // only a name with two dots needs the schemas, to tell where its schema ends
       const schemas = info.data!.caps.Schemas && list.some((t) => t.kind === 'table' && t.name!.split('.').length > 2) ? (await api<{ schemas: string[] | null }>('GET', `/sessions/${sid}/schemas`)).schemas ?? [] : []
+      const here = info.data!.database, away = list.filter((t) => t.kind === 'table' && t.database !== undefined && t.database !== here)
+      if (autoSave !== 'first' && away.length) notify(`Not opened again: ${away.map((t) => t.name).join(', ')} of ${away[0].database}. This workspace is on ${here}`)
       for (const t of autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list) {
         if (t.kind === 'sql') newQuery(t.text ?? '')
-        else if (t.kind === 'table' && t.name) openObj({ ...refOfKey(t.name, schemas), Kind: 'table' }, false)
+        else if (t.kind === 'table' && t.name && !away.includes(t)) openObj({ ...refOfKey(t.name, schemas), Kind: 'table' }, false)
       }
       saveReady.current = true // only after a good read: saving over tabs that failed to load would store []
     }).catch(() => {})
@@ -293,14 +299,15 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   if (!info.data || !meta.data) return <div className="flex flex-col h-full" role="status"><div className={PROGRESS} aria-label="Connecting" /><div className={EMPTY}>Connecting…</div></div>
   const i = info.data
   saveNow.current = () => {
-    const list: { kind: string; name?: string; text?: string }[] = tabs.flatMap((t): { kind: string; name?: string; text?: string }[] => (t.kind === 'query' ? [{ kind: 'sql', text: texts.current[t.id] ?? t.text }] : t.kind === 'table' ? [{ kind: 'table', name: recentKey(t.obj) }] : []))
+    const list = tabs.flatMap((t): { kind: string; name?: string; text?: string; database?: string }[] => (t.kind === 'query' ? [{ kind: 'sql', text: texts.current[t.id] ?? t.text }] : t.kind === 'table' ? [{ kind: 'table', name: recentKey(t.obj), database: showing(sid)?.database ?? i.database }] : []))
     api('PUT', '/state/tabs' + qs({ conn: i.name }), autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list).catch(() => {})
   }
   persistTabs.current = (carry = {}) => saveTabs(sid, {
     tabs: tabs.map((t) => ({ ...t, id: undefined, carry: carry[t.id], ...(t.kind === 'query' ? { text: texts.current[t.id] ?? t.text, autorun: false } : t.kind === 'builder' ? { query: built.current[t.id] ?? t.query } : {}) })),
     active: [Math.max(0, tabs.findIndex((t) => t.id === actives[0])), Math.max(0, tabs.findIndex((t) => t.id === actives[1]))], split,
+    database: showing(sid)?.database ?? i.database, // not the session's: another browser tab may have switched it since
   })
-  remember(i.name, sid); noteWorkspace(i.name, i.database); markReopened()
+  named(sid, i.name); remember(i.name, sid); noteWorkspace(i.name, i.database); markReopened()
   // the connection's colour is the accent; without one the tag's colour is, and a production / staging tag also gets a thin bar across the top
   const tagColor = meta.data.tags?.find((t) => t.name === i.tag)?.color
   // a preset colour is drawn as the theme's colour of that name, so it changes with the theme (themed)
@@ -351,7 +358,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   // a structure change renamed the table: its tabs move on to the new name and the sidebar lists it
   const renamedObj = (o: ObjRef, name: string) => {
     setTabs((l) => l.map((t) => (t.kind === 'table' && sameRef(t.obj, o) ? { ...t, obj: { ...t.obj, Name: name } } : t)))
-    qc.invalidateQueries({ queryKey: ['objects', sid] })
+    objectsChanged(qc, sid)
   }
   const openHit = (o: ObjRef, filters: FilterSet) => { addTab({ kind: 'table', obj: o, filters }) }
   const newQuery = (text = '', autorun = false, q?: SavedRef) => {
@@ -407,7 +414,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const reconnect = async () => { // a fresh session for the same connection; the old one is closed once the new one is up
     try {
       const r = await openAgain(i)
-      persistTabs.current(Object.fromEntries(tabs.flatMap((t) => { const c = holds.current[t.id]?.(); return c ? [[t.id, hold(c)]] : [] })))
+      const other = otherServer(i, r)
+      if (other && !(await confirm(`${i.name} goes to another server now`, `${other}${tabs.some((t) => dirty.current[t.id]) ? ' Changes that were not sent are lost.' : ''}`, 'Reconnect there', 'Stay on the old one'))) return void api('DELETE', `/sessions/${r.id}`).catch(() => {})
+      persistTabs.current(other ? {} : Object.fromEntries(tabs.flatMap((t) => { const c = holds.current[t.id]?.(); return c ? [[t.id, hold(c)]] : [] })))
       const sv = loadTabs(sid); if (sv) saveTabs(r.id, sv) // the new session starts with the tabs this one had
       await api('DELETE', `/sessions/${sid}`).catch(() => {})
       ended.current = true; forget(sid); qc.clear(); nav({ to: '/s/$sessionId', params: { sessionId: r.id } })
@@ -474,6 +483,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   deepRun.current = async () => {
     if (!target) return
     if (target.kind === 't') {
+      const db = target.database, on = showing(sid)?.database ?? i.database
+      if (db !== undefined && db !== on && !(await confirm(`Switch to ${db}?`, `The link is to ${target.table} on ${db}. This workspace is on ${on}.`, `Switch to ${db}`, `Stay on ${on}`) && await switchDb(db))) return
       const ref: ObjRef = { Schema: target.schema === '-' ? '' : target.schema, Name: target.table, Kind: 'table' }
       return target.filter ? openHit(ref, target.filter) : openObj(ref)
     }
@@ -495,7 +506,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       case 'copy_link': { // (a plain link: the token fragment would hand the API to whoever the link is pasted to) a table or saved-query tab copies its own link, any other tab the workspace link
         const t = tabs.find((x) => x.id === id), path = t?.kind === 'query' ? t.saved?.Path : undefined
         const fs = t ? liveFilters.current[t.id] ?? (t.kind === 'table' ? t.filters : undefined) : undefined // the filters applied now, not the ones the tab opened with
-        const rel = t?.kind === 'table' ? tableLink(sid, t.obj.Schema, t.obj.Name, fs?.Filters?.length ? fs : undefined) : path ? queryLink(sid, path) : `/s/${sid}`
+        const rel = t?.kind === 'table' ? tableLink(sid, t.obj.Schema, t.obj.Name, i.caps.NoDatabases ? '' : showing(sid)?.database ?? i.database, fs?.Filters?.length ? fs : undefined) : path ? queryLink(sid, path) : `/s/${sid}`
         return void copyText(location.origin + rel).then(() => notify('Copied the link'), (e) => notify(String(e)))
       }
       case 'open_window': return openWindow(`/s/${sid}`) // the token is handed over through storage, not the URL (WU-5)
@@ -514,7 +525,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       case 'copy_name': return void copyText(db).then(() => notify('Copied the name'), (e) => notify(String(e)))
       case 'new_database': return kick('new_database')
       case 'rename': { const n = await ask(`Rename ${db} to`, db); if (n && n !== db) dbAdmin('rename_database', db, { new_name: n }); return }
-      case 'drop': { const t = await askMatch(`Type ${db} to drop it`, db); if (t === null) return; if (t !== db) return notify('The names did not match; nothing dropped.'); return dbAdmin('drop_database', db) }
+      case 'drop': { const t = await askMatch(`Type ${db} to drop it`, db, `On ${i.name}`); if (t === null) return; if (t !== db) return notify('The names did not match; nothing dropped.'); return dbAdmin('drop_database', db) }
     }
   }
   const onPlugin = () => {
@@ -531,10 +542,11 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     const was = showing(sid)
     if (!was || moving.current || (p.database === was.database && p.schema === was.schema)) return
     const stale = p.database === was.database ? [] : tabs.filter((t) => t.kind === 'table' || t.kind === 'diagram')
-    if (stale.length) {
+    const results = p.database !== was.database && tabs.some((t) => t.kind === 'query' && dirty.current[t.id])
+    if (stale.length || results) {
       moving.current = true
-      const lost = stale.some((t) => dirty.current[t.id]) ? ' Changes that were not sent in them are lost.' : ''
-      const go = await confirm(`This workspace is now on ${p.database}`, `It was on ${was.database} when this page opened its tables. Continuing closes the tabs of those tables.${lost}`, `Continue on ${p.database}`, 'Not yet')
+      const lost = (stale.length ? ' Continuing closes the tabs of those tables.' : '') + (stale.some((t) => dirty.current[t.id]) ? ' Changes that were not sent in them are lost.' : '') + (results ? ` Changes in query results of ${was.database} can no longer be sent.` : '')
+      const go = await confirm(`This workspace is now on ${p.database}`, `It was on ${was.database} when this page read its rows.${lost}`, `Continue on ${p.database}`, 'Not yet')
       moving.current = false
       if (!go) return
       const gone = new Set(stale.map((t) => t.id)), rest = tabsNow.current.filter((t) => !gone.has(t.id))
@@ -547,8 +559,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     qc.invalidateQueries()
   }
   const switchDb = async (name: string) => {
-    if (tabs.length && !(await okToDrop(tabs) && await confirm('Switching closes all open tabs. Continue?', undefined, 'Switch'))) return
-    try { const at = await api<SessionInfo>('POST', `/sessions/${sid}/database`, { Name: name }); show(sid, at); setTabs([]); setActives([0, 0]); setSplit(false); setFocus(0); trail.current = { list: [], i: -1 }; qc.invalidateQueries() } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
+    if (tabs.length && !(await okToDrop(tabs) && await confirm('Switching closes all open tabs. Continue?', undefined, 'Switch'))) return false
+    try { const at = await api<SessionInfo>('POST', `/sessions/${sid}/database`, { Name: name }); show(sid, at); setTabs([]); setActives([0, 0]); setSplit(false); setFocus(0); trail.current = { list: [], i: -1 }; qc.invalidateQueries(); return true } catch (e) { notify(e instanceof Error ? e.message : String(e)); return false }
   }
   const disconnect = async () => {
     if (!(await okToDrop(tabs))) return // unsent changes are asked about first, as they are when a tab closes
@@ -817,7 +829,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {settingsDlg && <SettingsDialog notify={notify} onClose={() => setSettingsDlg(false)} />}
       {recentDlg && <RecentDialog onClose={() => setRecentDlg(false)} onPick={(e) => openRecentFile(e).then(withFile)} />}
       {palette && <PaletteHost sid={sid} info={i} dbs={dbs.data?.databases ?? []} bindings={bindings} onTable={(o, nt) => openObj(o, true, undefined, !!nt)} onSql={newQuery} onDb={switchDb} onAction={(a) => act.current(a)} onNotify={notify} onClose={() => setPalette(false)} />}
-      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => { setPlan(null); qc.invalidateQueries(); notify('Changes sent') }} />}
+      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => { setPlan(null); objectsChanged(qc, sid); qc.invalidateQueries(); notify('Changes sent') }} />}
       {pending && machine.current && (
         <div className="popover fixed right-3 bottom-3 z-[45] w-[min(900px,calc(100vw-24px))] grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-x-[18px] gap-y-[3px] px-3.5 py-2.5 max-h-[60vh] overflow-auto text-[12px] font-mono" role="status" aria-label="Keys after the prefix">
           <div className={`${WK_ROW} col-span-full mb-1 text-ink-2`}>{display(km!.prefix)} then</div>
@@ -958,9 +970,13 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
   type QRow = { Path: string; Name: string; Folder: string; SQL: string; Shared?: boolean }
   const [menu, setMenu] = useState<{ x: number; y: number; h?: { id: string; sql: string }; s?: QRow } | null>(null)
   const [dragQ, setDragQ] = useState<string | null>(null) // a saved query being dragged to another folder
-  const hist = useQuery({ queryKey: ['history', conn, q], queryFn: () => api<{ id: string; SQL?: string; sql: string; time: string; unknown?: boolean }[]>('GET', '/history' + qs({ conn, q, limit: 200 })), enabled: kind === 'history', gcTime: 0 })
+  const hist = useQuery({ queryKey: ['history', conn, q], queryFn: () => api<{ id: string; SQL?: string; sql: string; time: string; db?: string; unknown?: boolean }[]>('GET', '/history' + qs({ conn, q, limit: 200 })), enabled: kind === 'history', gcTime: 0 })
   const saved = useQuery({ queryKey: ['queries'], queryFn: () => api<{ Path: string; Name: string; Folder: string; SQL: string; Shared?: boolean; Modified?: string }[]>('GET', '/queries'), enabled: kind === 'queries', gcTime: 0 })
   const { refetch } = hist
+  const rerun = async (h: { sql: string; db?: string }) => { // the list is of the connection: an entry may be of another database, with tables of the same names
+    const on = showing(sid)?.database
+    if (!h.db || !on || h.db === on || await confirm(`Run it on ${on}?`, `It ran on ${h.db} before. ${onPlace(sid)} it may meet other tables of the same names.`, `Run it on ${on}`)) onRun(h.sql)
+  }
   useEffect(() => { if (kind !== 'history') return; const h = () => { refetch() }; window.addEventListener(RAN, h); return () => window.removeEventListener(RAN, h) }, [kind, refetch]) // the panel stays open next to the editor: show what just ran
   // by name (the server's order) or newest first inside each folder; Created is not tracked, so it uses the modified time too
   const list = [...(saved.data ?? [])].sort((a, b) => a.Folder.localeCompare(b.Folder) || (sort === 'name' ? a.Name.localeCompare(b.Name, undefined, { sensitivity: 'base' }) : (b.Modified ?? '').localeCompare(a.Modified ?? '')))
@@ -1048,9 +1064,9 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
         {kind === 'history' && hist.data?.length === 0 && <p className="m-0 px-3 py-3 font-sans text-[13px] text-ink-2">{q ? 'No statement in the history matches.' : 'Nothing has run on this connection yet. Statements you run and changes you send are kept here.'}</p>}
         {kind === 'queries' && saved.data && list.length === 0 && <p className="m-0 px-3 py-3 font-sans text-[13px] text-ink-2">No saved queries yet. Use Save query in the editor to keep one, or Import… to add a .sql file.</p>}
         {kind === 'history' && (hist.data ?? []).map((h) => (
-          <div key={h.id} className={HIST} tabIndex={0} onClick={() => onUse(h.sql)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(h.sql); else menuKey(e, { h: { id: h.id, sql: h.sql } }) } }} onContextMenu={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><pre className={HIST_PRE}>{h.sql}</pre><div className="text-ink-2 text-[11.5px]">{new Date(h.time).toLocaleString()}{h.unknown && <span title="The server did not confirm this commit: look at the rows to see whether it was saved"> · may or may not be saved</span>}</div>
+          <div key={h.id} className={HIST} tabIndex={0} onClick={() => onUse(h.sql)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(h.sql); else menuKey(e, { h: { id: h.id, sql: h.sql } }) } }} onContextMenu={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><pre className={HIST_PRE}>{h.sql}</pre><div className="text-ink-2 text-[11.5px]">{new Date(h.time).toLocaleString()}{h.db && ` · ${h.db}`}{h.unknown && <span title="The server did not confirm this commit: look at the rows to see whether it was saved"> · may or may not be saved</span>}</div>
             <div className="flex flex-wrap gap-0.5 mt-1" onClick={(e) => e.stopPropagation()}>
-              <button className={ITEM_BTN} onClick={() => onRun(h.sql)}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label="Actions for this statement" onClick={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><Icon n="more" /></button><button className={`${ITEM_BTN} btn-danger`} onClick={() => delHistory(h.id)}>Delete</button>
+              <button className={ITEM_BTN} onClick={() => rerun(h)}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label="Actions for this statement" onClick={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><Icon n="more" /></button><button className={`${ITEM_BTN} btn-danger`} onClick={() => delHistory(h.id)}>Delete</button>
             </div></div>
         ))}
         {kind === 'queries' && dragQ && <div className="px-3 py-2 text-[12px] text-ink-2 border-b border-dashed border-accent" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); moveQuery({ Path: dragQ }, ''); setDragQ(null) }}>Drop here to take it out of its folder</div>}

@@ -2,12 +2,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api, download, etags, qs, saveBlob, watchJob, type Connection, type Gate, type Job, type SessionInfo } from '../../utils/api'
-import { Dialog, GateFields, confirm } from '../shell/Dialogs'
+import { Dialog, GateFields, On, confirm } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { askNotify, desktopNotify } from '../../utils/theme'
 import { commonBackupOptions, extraArgs, type BackupOption } from '../../utils/backup'
 import { enterSubmits } from '../../utils/forms'
 import { ACTIONS, ROW, msg } from '../shell/ui'
+import { whereIs } from '../../utils/showing'
 import { visible } from '../../utils/visible'
 
 type Review = { display: string; tool: { Name: string; Path?: string; Found: boolean }; gate?: Gate; levelLabel: string; job?: string; exists?: boolean; create?: { Text: string }[] }
@@ -103,6 +104,7 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
           {!!common.data?.extra.length && <div className="text-ink-3 text-[11.5px] ml-28 pl-1 wrap-anywhere">Also accepted: {common.data.extra.join(' ')}</div>}</>}
           {rev && (
             <div className="mt-3">
+              {restore && <On sid={sid} text={newDb ? `Into the new database ${dbName} on ${info.name}` : `Into ${whereIs(sid, '')}`} />}
               {rev.create && rev.create.length > 0 && <><div className="text-ink-2 mb-1">First this is sent to the server:</div><pre>{visible(rev.create.map((c) => c.Text).join('\n'))}</pre></>}
               {!rev.tool.Found && <div className="text-del">{rev.tool.Name || 'The backup tool'} {rev.tool.Path ? `was not found at ${rev.tool.Path}` : 'is not on PATH'}. Install it, or set its path.</div>}
               {rev.tool.Found && rev.tool.Path && <div className="text-ink-3 text-[12px] mb-1">Tool: {rev.tool.Path}</div>}

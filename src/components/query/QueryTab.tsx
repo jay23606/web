@@ -1,6 +1,6 @@
 import { JsonView } from '../grid/JsonView'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import CodeMirror from '@uiw/react-codemirror'
 import { MySQL, PostgreSQL, StandardSQL } from '@codemirror/lang-sql'
 import { EditorSelection, EditorState, Prec } from '@codemirror/state'
@@ -17,7 +17,7 @@ import { ChartView } from './Chart'
 import { CopyAsDialog } from './CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
 import { VariablesDialog } from './VariablesDialog'
-import { Dialog, GateFields, PlanDialog, ask, confirm } from '../shell/Dialogs'
+import { Dialog, GateFields, On, PlanDialog, ask, confirm } from '../shell/Dialogs'
 import { Select, type SelectHandle } from '../shell/Select'
 import { Grid, show, type GridRow, type Range } from '../grid/Grid'
 import { FindBar, newFind, type FindState } from '../grid/GridFind'
@@ -34,6 +34,8 @@ import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfi
 import { dupVals, editedMap, emptyPend, leftOver, onNewRows, pendCount, planBody, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
 import { CellEditor, type CellTarget } from '../grid/CellEditor'
 import { ExplainDialog } from './ExplainDialog'
+import { OBJECTS, objectsChanged } from '../../utils/objects'
+import { showing, whereIs, type Place } from '../../utils/showing'
 import { completionKeys, completionSource, openCompletion, preselect, type Env } from './Completion'
 import { cmTheme } from './cmtheme'
 import { compareValues, normItem, stmtAt } from '../../utils/results'
@@ -42,7 +44,7 @@ import { visible } from '../../utils/visible'
 // parameter values are remembered per session, so running a statement again pre-fills the dialog
 const savedVars: Record<string, Record<string, string>> = {}
 
-type Pending = { body: Record<string, unknown>; gate: Gate; statements: string[]; label: string; error?: string }
+type Pending = { body: Record<string, unknown>; gate: Gate; statements: string[]; label: string; error?: string; on?: Place } // on: where the tab's own connection is
 
 // editor toggles are remembered for the browser, not per tab
 // vim ex commands: the engine ships :<n> (go to line), :noh and visual mode / counts; :w :wq :q :q! are ours and reach the visible query tab through this event.
@@ -150,7 +152,8 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   useEffect(() => { onTx?.(inTx) }, [inTx]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onTx?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   // the server pins a tab whose run starts with BEGIN and releases that pin at COMMIT / ROLLBACK (session.autoPin)
-  const txState = (d: { pinned?: boolean; inTx?: boolean; autoPinned?: boolean }) => {
+  const txState = (d: { pinned?: boolean; inTx?: boolean; autoPinned?: boolean; objects?: boolean }) => {
+    if (d.objects) objectsChanged(qc, sid)
     if (d.pinned === undefined) return
     if (d.autoPinned && !pinnedRef.current) notify('This tab now keeps one connection until COMMIT or ROLLBACK')
     setPinned(!!d.pinned); setInTx(!!d.inTx)
@@ -169,7 +172,15 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     window.addEventListener('pagehide', gone)
     return () => { window.removeEventListener('pagehide', gone); gone() }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  const colCache = useRef(new Map<string, Promise<string[]>>())
+  const qc = useQueryClient()
+  const colCache = useRef(new Map<string, Promise<string[]>>()), schemaCache = useRef(new Map<string, Promise<DbObject[]>>())
+  useEffect(() => { // what the completion knows is of one database, and until a statement changes it
+    const forget = () => { colCache.current.clear(); schemaCache.current.clear() }
+    const h = (e: Event) => { if ((e as CustomEvent).detail.sid === sid) forget() }
+    forget()
+    window.addEventListener(OBJECTS, h)
+    return () => window.removeEventListener(OBJECTS, h)
+  }, [sid, info.database])
   const objs = useQuery({ queryKey: ['acobjects', sid, info.database, info.schema], queryFn: () => api<DbObject[]>('GET', `/sessions/${sid}/objects` + (info.schema ? `?schema=${encodeURIComponent(info.schema)}` : '')), gcTime: 0 })
   const saved = useQuery({ queryKey: ['acqueries'], queryFn: () => api<{ Name: string; SQL: string; Keywords: string[] | null }[]>('GET', '/queries'), gcTime: 0 })
   const colRef = useRef(0)
@@ -197,9 +208,10 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       const keep = meta.config.editor.ResultMode === 'append' ? results : results.filter((r) => r.pinned) // append: earlier result tabs stay; a pinned one always does
       const req = { ...body, limit, pin: pinned ? pinId : undefined, tab: pinId, syntax: info.caps.Editor === 'mongo' ? syntax : undefined }
       // a big result streams in, so the first rows show while the rest arrives; small ones keep the one-shot path
-      let items: ExecItem[]
-      if (limit < 0 || (limit || info.rowLimit || -1) > 1000) items = await runStream(req, mine.signal, keep)
-      else { const r = await api<{ results: ExecItem[]; pinned?: boolean; inTx?: boolean; autoPinned?: boolean }>('POST', `/sessions/${sid}/exec`, req, mine.signal); txState(r); items = r.results.map(normItem) }
+      let items: ExecItem[], ranOn: string | undefined = showing(sid)?.database
+      if (limit < 0 || (limit || info.rowLimit || -1) > 1000) items = await runStream(req, mine.signal, keep, (db) => { ranOn = db })
+      else { const r = await api<{ results: ExecItem[]; pinned?: boolean; inTx?: boolean; autoPinned?: boolean; objects?: boolean; database?: string }>('POST', `/sessions/${sid}/exec`, req, mine.signal); txState(r); items = r.results.map(normItem); ranOn = r.database }
+      if (!pinnedRef.current) items = items.map((x) => ({ ...x, db: ranOn }))
       const at = items.findIndex((x) => x.error)
       setResults([...keep, ...items]); setJson(false); setChart(false); setFind(null); setFocusCell(null); setSel(null); setActive(items.length ? keep.length + Math.max(0, at) : Math.max(0, keep.length - 1)); setPassword('')
       if (!items.length) setError('Nothing ran. Type a statement first.')
@@ -209,7 +221,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       else if (e instanceof ApiError && e.status === 422 && e.body.params) {
         setVars({ names: e.body.params, body })
       } else if (e instanceof ApiError && e.status === 409 && e.body.gate) {
-        setGate({ body, gate: e.body.gate, statements: e.body.statements ?? [], label: e.body.level ?? '', error: password ? e.message : undefined })
+        setGate({ body, gate: e.body.gate, statements: e.body.statements ?? [], on: e.body.on, label: e.body.level ?? '', error: password ? e.message : undefined })
       } else setError(e instanceof Error ? e.message : String(e))
     } finally { setRunning(false) }
   }
@@ -223,7 +235,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     if ((!on || on === document.body || on.disabled) && v?.dom.checkVisibility()) v.focus()
   }, [running])
   // POST .../exec/stream: columns, then rows in batches, then done per statement. A cancel keeps the rows that arrived.
-  const runStream = async (req: Record<string, unknown>, signal: AbortSignal, keep: ExecItem[]) => {
+  const runStream = async (req: Record<string, unknown>, signal: AbortSignal, keep: ExecItem[], ranOn: (db: string) => void) => {
     const items: ExecItem[] = []
     let last = 0
     const show = (force = false) => { if (force || performance.now() - last > 120) { last = performance.now(); setResults([...keep, ...items.map((x) => ({ ...x }))]) } }
@@ -235,7 +247,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
           const it = items[d.i] ?? { stmt: d.stmt, columns: [], cells: [], affected: 0, hasRows: false, durationMs: 0, truncated: false, editable: false }
           items[d.i] = { ...it, label: d.label || it.label, error: d.error || undefined, affected: d.affected, message: d.message, noticeId: d.noticeId || undefined, durationMs: d.durationMs, truncated: d.truncated, hasRows: d.hasRows, docs: d.docs ?? undefined, editable: !!d.editable, table: d.table ?? undefined, resultId: d.resultId || undefined, cursor: d.cursor || undefined }
           show(true)
-        } else if (ev === 'end') txState(d)
+        } else if (ev === 'end') { txState(d); if (d.database) ranOn(d.database) }
       }, signal)
     } catch (e) { show(true); throw e }
     return items
@@ -585,7 +597,6 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   // complete_keywords / prefix_schema / add_space / uppercase_keywords shape the candidates, complete_key the accept keys, close_braces the brackets.
   const d = dialect === 'postgres' ? PostgreSQL : dialect === 'mysql' ? MySQL : StandardSQL
   const envRef = useRef<Env>(null as unknown as Env)
-  const schemaCache = useRef(new Map<string, Promise<DbObject[]>>())
   envRef.current = {
     kind: info.caps.Editor === 'mongo' ? 'mongo' : info.caps.Editor === 'redis' ? 'redis' : 'sql',
     objects: objs.data ?? [], saved: saved.data ?? [], keywords: info.caps.Editor === 'sql' ? (d.spec.keywords ?? '').split(/\s+/).filter(Boolean) : [],
@@ -635,7 +646,11 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     completion,
   ], [vimOn, invis, wrap, completion]) // eslint-disable-line react-hooks/exhaustive-deps
   const setup = useMemo(() => ({ lineNumbers: true, foldGutter: true, autocompletion: false, closeBrackets: cfg<boolean>(meta, 'editor', 'closeBraces', true) !== false, highlightActiveLine: cfg<boolean>(meta, 'editor', 'highlightCurrent', true) !== false, highlightActiveLineGutter: cfg<boolean>(meta, 'editor', 'highlightCurrent', true) !== false }), [meta])
-  const cur = results[active]
+  // a result of the database before a switch stays to read: an edit or the next rows would come from the table of the same name here
+  const cur = useMemo(() => {
+    const r = results[active]
+    return r?.db !== undefined && !pinned && r.db !== info.database ? { ...r, editable: false, truncated: false, cursor: undefined } : r
+  }, [results, active, pinned, info.database])
   // ---- editable results: a single-table SELECT with its whole primary key. Edits go through POST .../plan like a table tab's.
   const canEdit = !!(cur?.editable && cur.resultId && !cur.error && cur.hasRows && !running)
   const rid = cur?.resultId ?? ''
@@ -904,6 +919,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       )}
       {gate && (
         <Dialog title="Run these statements?" onClose={() => setGate(null)}>
+          <On sid={sid} text={gate.on && `On ${whereIs(sid, undefined, gate.on)}, the connection of this tab`} />
           <pre>{visible(gate.statements.join('\n'))}</pre>
           <GateFields gate={gate.gate} label={gate.label} password={password} setPassword={setPassword} onEnter={() => send({ ...gate.body, confirmed: true, password })} />
           {gate.error && <div className="text-del" style={{ marginTop: 8 }}>{gate.error}</div>}

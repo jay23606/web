@@ -3,6 +3,15 @@
 // since, the server answers 409 instead of running there. A session this page does not show has no entry and sends nothing.
 export type Place = { database: string; schema: string }
 const places: Record<string, Place> = {}
+const names: Record<string, string> = {} // the connection's name of each of them, for the line in a confirmation
+export const named = (sid: string, name: string) => { names[sid] = name }
+// whereIs names the connection, database and schema that a confirmation is about: other databases have tables of the same names.
+// schema: the schema of the object in question, when it is not the current one ('' for none).
+export function whereIs(sid: string, schema?: string, at: Place | undefined = places[sid]): string {
+  if (!at) return ''
+  return [names[sid], [at.database, schema ?? at.schema].filter(Boolean).join('.')].filter(Boolean).join(' · ')
+}
+export const onPlace = (sid: string, schema?: string): string => { const w = whereIs(sid, schema); return w && `On ${w}` }
 export const showing = (sid: string): Place | undefined => places[sid]
 export function show(sid: string, p: Place | null) { if (p) places[sid] = { database: p.database, schema: p.schema }; else delete places[sid] }
 
