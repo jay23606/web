@@ -895,10 +895,16 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
                     title={t.kind === 'table' ? (t.obj.Schema ? `${t.obj.Schema}.${t.obj.Name}` : t.obj.Name) : t.name}
                     className={`group flex flex-none min-w-[132px] max-w-[240px] items-center gap-1 pl-3 pr-1.5 cursor-pointer whitespace-nowrap border-r border-rule hover:text-ink max-[760px]:min-w-0 max-[760px]:max-w-none ${t.id === actives[pn] ? 'max-[760px]:w-[168px] text-ink bg-[var(--tab-active-bg,var(--canvas))] shadow-[inset_0_2px_0_var(--accent)]' : 'max-[760px]:w-[132px] text-ink-2 hover:bg-hover'} ${dragTab === t.id ? 'opacity-40' : ''}`}
                     onClick={() => setActive(pn, t.id)} onContextMenu={(e) => { e.preventDefault(); setTmenu({ x: e.clientX, y: e.clientY, id: t.id }) }}
-                    onKeyDown={(e) => { // keyboard: Enter shows the tab, shift+F10 / the menu key opens its menu, alt+arrows move it
+                    onKeyDown={(e) => { // keyboard: the arrows, Home and End show the next, first and last tab, shift+F10 / the menu key opens its menu, alt+shift+arrows move it
                       if (e.target !== e.currentTarget) return
                       const r = e.currentTarget.getBoundingClientRect()
                       if (e.key === 'Enter') setActive(pn, t.id)
+                      else if (/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+                        e.preventDefault()
+                        const mates = tabs.filter((x) => x.pane === pn), n = mates.findIndex((x) => x.id === t.id), last = mates.length - 1
+                        const to = e.key === 'Home' ? 0 : e.key === 'End' ? last : e.key === 'ArrowRight' ? (n === last ? 0 : n + 1) : n === 0 ? last : n - 1
+                        setActive(pn, mates[to].id); e.currentTarget.parentElement!.querySelectorAll<HTMLElement>(':scope > [role=tab]')[to].focus()
+                      }
                       else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); setTmenu({ x: r.left, y: r.bottom, id: t.id }) }
                       else if (e.altKey && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); moveTab(t.id, e.key === 'ArrowLeft' ? -1 : 1) }
                     }}
@@ -906,8 +912,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
                     onDragOver={(e) => { if (dragTab !== null && dragTab !== t.id) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }}
                     onDrop={(e) => { if (dragTab === null) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); reorder(dragTab, t.id, e.clientX > r.left + r.width / 2); setDragTab(null) }}>
                     <span className={`flex-1 min-w-0 truncate mr-1 ${t.kind === 'table' ? 'font-mono' : 'font-medium'}`}>{TAB_ICON[t.kind] && <Icon n={TAB_ICON[t.kind]!} className={`inline-block! align-[-2.5px] mr-1.5 ${t.id === actives[pn] ? 'text-accent-ink' : 'text-ink-3'}`} />}{t.kind === 'table' && t.obj.Schema && t.obj.Schema !== i.schema && <span className="text-ink-3 text-caption">{t.obj.Schema}.</span>}{tabLabel(t)}</span>
-                    <button className={`btn-ghost btn-icon flex-none ${t.id === actives[pn] ? TAB_MENU : TAB_BTN}`} aria-label={`Menu of ${tabText(t)}`} aria-haspopup="menu" aria-expanded={tmenu?.id === t.id} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setTmenu({ x: r.left, y: r.bottom, id: t.id }) }}><Icon n="caret" /></button>
-                    <button className={`btn-ghost btn-icon flex-none ${dirtyIds.has(t.id) ? 'text-edit hover:text-ink' : t.id === actives[pn] ? '' : TAB_BTN}`} aria-label={dirtyIds.has(t.id) ? `Close ${tabText(t)} (has unsent changes)` : `Close ${tabText(t)}`} title={dirtyIds.has(t.id) ? 'Unsent changes. Click to close.' : 'Close'} onClick={(e) => { e.stopPropagation(); close(t.id) }}>{dirtyIds.has(t.id) ? <><span className="size-[7px] my-[6.5px] rounded-full bg-current group-hover:hidden [button:hover_&]:hidden" aria-hidden /><span className="hidden group-hover:inline-flex"><Icon n="x" /></span></> : <Icon n="x" />}</button>
+                    <button className={`btn-ghost btn-icon flex-none ${t.id === actives[pn] ? TAB_MENU : TAB_BTN}`} tabIndex={t.id === actives[pn] ? 0 : -1} aria-label={`Menu of ${tabText(t)}`} aria-haspopup="menu" aria-expanded={tmenu?.id === t.id} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setTmenu({ x: r.left, y: r.bottom, id: t.id }) }}><Icon n="caret" /></button>
+                    <button className={`btn-ghost btn-icon flex-none ${dirtyIds.has(t.id) ? 'text-edit hover:text-ink' : t.id === actives[pn] ? '' : TAB_BTN}`} tabIndex={t.id === actives[pn] ? 0 : -1} aria-label={dirtyIds.has(t.id) ? `Close ${tabText(t)} (has unsent changes)` : `Close ${tabText(t)}`} title={dirtyIds.has(t.id) ? 'Unsent changes. Click to close.' : 'Close'} onClick={(e) => { e.stopPropagation(); close(t.id) }}>{dirtyIds.has(t.id) ? <><span className="size-[7px] my-[6.5px] rounded-full bg-current group-hover:hidden [button:hover_&]:hidden" aria-hidden /><span className="hidden group-hover:inline-flex"><Icon n="x" /></span></> : <Icon n="x" />}</button>
                   </div>
                 ))}
                 <button className="btn-ghost btn-icon self-center ml-1 flex-none sticky right-0 bg-[var(--tabs-bg,var(--panel))] text-ink-3 hover:text-ink" aria-label="New query tab" title={`New query (${shortcutOf('new_query_tab')})`} onClick={() => { setFocus(pn); newQuery() }}><Icon n="plus" /></button>
