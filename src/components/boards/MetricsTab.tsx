@@ -122,7 +122,8 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
     const n = await ask('Name for the copy', `${board?.shared ? name.slice(name.indexOf('/') + 1) : name} copy`); if (!n) return
     try { await api('POST', '/boards/duplicate', { Name: name, NewName: n }); await list.refetch(); setName(n.trim()); notify(`Copied to ${n.trim()}`) } catch (e) { notify(msg(e)) }
   }
-  const save = (from: string, b: BoardInfo, nameTo = b.name) => api('PUT', `/boards/${encodeURIComponent(from)}`, { Name: nameTo, RefreshSecs: b.refreshSecs, Connection: b.connection ?? '', Vars: b.vars, Panels: b.panels }).then(async () => { await list.refetch(); setName(nameTo) })
+  // on: the session the board runs on; the server asks its dialect whether the panels only read
+  const save = (from: string, b: BoardInfo, nameTo = b.name, on = runSid) => api('PUT', `/boards/${encodeURIComponent(from)}`, { Name: nameTo, RefreshSecs: b.refreshSecs, Connection: b.connection ?? '', Vars: b.vars, Panels: b.panels, Sid: on }).then(async () => { await list.refetch(); setName(nameTo) })
   // rename = save under the new name; the server removes the old file
   const rename = async () => {
     if (!board) return
@@ -226,7 +227,7 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
             </section>)
         })}
       </div>
-      {form && <BoardForm mode={form} board={form === 'panel' ? board : undefined} onClose={() => setForm('')} onSave={async (from, b, n) => { if (form === 'new' && list.data?.some((x) => x.name === n)) return notify(`A board named ${n} already exists`); try { await save(from, b, n); setForm(''); notify('Board saved') } catch (e) { notify(msg(e)) } }} />}
+      {form && <BoardForm mode={form} board={form === 'panel' ? board : undefined} onClose={() => setForm('')} onSave={async (from, b, n) => { if (form === 'new' && list.data?.some((x) => x.name === n)) return notify(`A board named ${n} already exists`); try { await save(from, b, n, form === 'new' ? picked?.sid ?? sid : runSid); setForm(''); notify('Board saved') } catch (e) { notify(msg(e)) } }} />}
       {publish && board && <PublishDialog what={{ title: `Publish board ${board.name}`, name: board.name, board: board.name }} notify={notify} onClose={() => setPublish(false)} />}
       {importInto && <ImportDialog sid={importInto.sid} table={importInto.obj} notify={notify} onClose={importDone} onDone={() => run()} />}
     </div>
