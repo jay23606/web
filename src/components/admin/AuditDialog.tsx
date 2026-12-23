@@ -20,6 +20,9 @@ export function AuditDialog({ connection, onClose }: { connection: string; onClo
   })
   const d = q.data?.pages[0]
   const entries = useMemo(() => q.data?.pages.flatMap((p) => [...p.entries].reverse()) ?? [], [q.data])
+  // the terminal's viewer says the same three things (auditLogAction)
+  const none = filter ? `Nothing matches ${JSON.stringify(filter)}.` : 'No statements logged yet.'
+  const noOlder = !q.hasNextPage && (q.data?.pages.length ?? 0) > 1 && q.data?.pages.at(-1)?.entries.length === 0
   return (
     <Dialog title={all ? 'Audit log: all connections' : `Audit log: ${connection}`} onClose={onClose} wide>
       {q.error && <div className="text-del" role="alert">{q.error.message}</div>}
@@ -30,7 +33,7 @@ export function AuditDialog({ connection, onClose }: { connection: string; onClo
             <input className="flex-1 min-w-0" aria-label="Filter" placeholder="Filter by statement, user or error" value={filter} onChange={(e) => setFilter(e.target.value)} />
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />All connections</label>
           </div>
-          {entries.length === 0 ? <div className="text-ink-2">No statements logged yet.</div> : (
+          {entries.length === 0 ? <div className="text-ink-2">{none}</div> : (
             <div className="overflow-auto max-h-[60vh] border border-rule" tabIndex={0} role="region" aria-label="Statements">
               <table className={`text-[12px] font-mono border-collapse w-full ${CARDS}`}>
                 <thead><tr>{['Time', 'From', 'User', 'Connection', 'Statement'].map((h) => <th key={h} className={TH}>{h}</th>)}</tr></thead>
@@ -44,6 +47,7 @@ export function AuditDialog({ connection, onClose }: { connection: string; onClo
             </div>
           )}
           {q.hasNextPage && <div className={ACTIONS}><button className="btn-ghost" disabled={q.isFetching} onClick={() => void q.fetchNextPage()}>{q.isFetchingNextPage ? 'Loading…' : 'Load older'}</button></div>}
+          {noOlder && <div className="mt-2 text-ink-2" role="status">No older entries.</div>}
         </>
       )}
     </Dialog>

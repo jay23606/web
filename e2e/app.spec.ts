@@ -1067,8 +1067,8 @@ test.describe('tools added with the new engines', () => {
       return route.continue({ url: url.href })
     })
     await connect(page, 'shop')
-    await runSQL(page, 'select 1 as p1; select 2 as p2; select 3 as p3; select 4 as p4')
-    await expect(page.getByRole('tablist', { name: 'Results' }).getByRole('tab')).toHaveCount(4)
+    await runSQL(page, 'select 1 as p1; select 2 as p2; select 3 as p3; select 4 as p4; select 5 as twin; select 6 as twin')
+    await expect(page.getByRole('tablist', { name: 'Results' }).getByRole('tab')).toHaveCount(6)
     await anything(page, 'Audit log')
     const dialog = page.getByRole('dialog'), statements = dialog.locator('tbody tr td:last-child')
     await dialog.getByLabel('Filter').fill('as p')
@@ -1078,7 +1078,22 @@ test.describe('tools added with the new engines', () => {
     await dialog.getByLabel('Filter').fill('2 as p2')
     await expect(statements).toHaveText([/2 as p2/])
     await expect(dialog.getByRole('button', { name: 'Load older' })).toHaveCount(0) // the start of the log was reached
+    await expect(dialog.getByText('No older entries.')).toHaveCount(0) // it was never asked for more
+    // a page that is full with the only matches there are: the log before it is unread, and has none
+    await dialog.getByLabel('Filter').fill('twin')
+    await expect(statements).toHaveText([/6 as twin/, /5 as twin/])
+    await dialog.getByRole('button', { name: 'Load older' }).click()
+    await expect(dialog.getByRole('status')).toHaveText('No older entries.')
+    await expect(statements).toHaveText([/6 as twin/, /5 as twin/])
+    await expect(dialog.getByRole('button', { name: 'Load older' })).toHaveCount(0)
+    // nothing found is not the same as nothing logged
+    await dialog.getByLabel('Filter').fill('nowhere "at all"')
+    await expect(dialog.getByText('Nothing matches "nowhere \\"at all\\"".')).toBeVisible()
+    await expect(dialog.getByText('No statements logged yet.')).toHaveCount(0)
     expect(new Set(limits)).toEqual(new Set(['2000']))
+    await page.route('**/api/audit?*', (route) => route.fulfill({ json: { enabled: true, entries: [], older: '' } })) // an empty log
+    await dialog.getByLabel('Filter').fill('')
+    await expect(dialog.getByText('No statements logged yet.')).toBeVisible()
   })
 
   test('a notebook report downloads as one HTML file with the results in it', async ({ page }) => {
