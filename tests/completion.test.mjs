@@ -1,7 +1,9 @@
 // Run: node --test tests/completion.test.mjs  (ranking and alias rules mirror internal/ui/util.go fuzzy and RankCandidates)
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { aliasesIn, fuzzy, rank, splitRef, statementAt, tablesRead } from '../src/components/query/Completion.ts'
+import { CompletionContext } from '@codemirror/autocomplete'
+import { EditorState } from '@codemirror/state'
+import { aliasesIn, completionSource, fuzzy, rank, splitRef, statementAt, tablesRead } from '../src/components/query/Completion.ts'
 
 test('fuzzy is a case-insensitive subsequence match', () => {
   assert.equal(fuzzy('', 'x'), 0)
@@ -38,4 +40,28 @@ test('#12: every table of a comma-separated FROM resolves', () => {
   assert.deepEqual(tablesRead('select * from a x /* , no n */, b y -- , no m'), ['a', 'b'])
   assert.deepEqual(tablesRead('insert into a select p, q from b y'), ['a', 'b'])
   assert.deepEqual(tablesRead('select * from a x, '), ['a'])
+})
+
+const redisEnv = (names, more) => ({ kind: 'redis', objects: names.map((Name) => ({ Schema: '', Name, Kind: 'table', Detail: '' })), saved: [], keywords: [], opts: { tables: true, functions: true, keywords: true, prefixSchema: false, addSpace: false, upper: true }, ...more })
+// accept completes doc at its end (after is behind the cursor) and takes the entry called label
+async function accept(env, doc, label, after = '') {
+  let state = EditorState.create({ doc: doc + after })
+  const r = await completionSource(() => env)(new CompletionContext(state, doc.length, false))
+  const o = r?.options.find((x) => x.label === label)
+  if (!o) return r?.options.map((x) => x.label) ?? null
+  o.apply({ state, dispatch: (t) => { state = state.update(t).state } }, o, r.from, doc.length)
+  return state.doc.toString()
+}
+test('a Redis key is completed as a whole argument', async () => {
+  const env = redisEnv(['user:1:name', 'a b"c'])
+  assert.equal(await accept(env, 'GET user:1', 'user:1:name'), 'GET user:1:name')
+  assert.equal(await accept(env, 'GET a', 'a b"c'), 'GET "a b\\"c"')
+  assert.equal(await accept(env, 'GET "a b', 'a b"c', '"'), 'GET "a b\\"c"') // the editor closed the quote
+  assert.equal(await accept(env, 'HGE', 'HGETALL'), 'HGETALL')
+})
+test('a Redis key that is not listed comes from the server', async () => {
+  const asked = [], env = redisEnv(['user:1'], { findKeys: async (t) => { asked.push(t); return [{ Schema: '', Name: 'user:99', Kind: 'table', Detail: '' }] } })
+  assert.equal(await accept(env, 'GET user:9', 'user:99'), 'GET user:99')
+  await accept(env, 'GET u', 'x'); await accept(env, 'KEYS us*', 'x')
+  assert.deepEqual(asked, ['user:9'])
 })

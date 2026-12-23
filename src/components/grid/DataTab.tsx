@@ -40,6 +40,7 @@ import { JsonView } from './JsonView'
 
 type Edits = Record<string, Record<string, Val>>
 type Insert = { id: number; vals: Record<string, Val> }
+const NO_COLUMNS: Column[] = [] // one array for all renders: the structure draft starts again with a new one
 type View = 'data' | 'structure' | 'json' | 'tree' | 'ddl'
 
 export function DataTab({ sid, info, meta, obj, notify, active, initFilters, initView, carry, onHold, onFollow, onDirty, onFilters, onSql, onRenamed }: { carry?: string; onHold?: (get: () => Carried | null) => void; onSql?: (sql: string) => void; onRenamed?: (name: string) => void; sid: string; info: SessionInfo; meta: Meta; obj: ObjRef; notify: (m: string) => void; active?: boolean; initFilters?: FilterSet; initView?: View; onFollow?: (ref: ObjRef, f: FilterSet) => void; onDirty?: (dirty: boolean, lost?: number) => void; onFilters?: (f: FilterSet) => void }) {
@@ -298,7 +299,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const duplicate = () => {
     if (!picked.length || !res) return
     record()
-    const add = picked.map((r) => ({ id: nextId.current++, vals: dupVals(res.columns, r.cells, editedAll[r.key], show) }))
+    const add = picked.map((r) => ({ id: nextId.current++, vals: r.state === 'new' ? { ...editedAll[r.key] } : dupVals(res.columns, r.cells, editedAll[r.key], show, res.docs?.[rowIdx(r.key)]) }))
     setInserts((l) => [...l, ...add]); setSelected('n' + add[0].id)
   }
   const del = () => {
@@ -618,7 +619,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {view === 'json' && <JsonView docs={res?.docs ?? []} />}
       {view === 'tree' && <Tree docs={res?.docs ?? []} />}
       {view === 'ddl' && <Ddl sid={sid} refQ={refQ} nonce={nonce} />}
-      {view === 'structure' && obj.Kind === 'table' && designer && <StructureEditor sid={sid} caps={info.caps} obj={obj} notify={notify} onPlan={toolPlan} columns={cols.data ?? []} total={total} section={section} selected={structCol} onSelect={setStructCol} nonce={nonce} ctl={structCtl} onDirty={setStructDirty} onSql={onSql} />}
+      {view === 'structure' && obj.Kind === 'table' && designer && <StructureEditor sid={sid} caps={info.caps} obj={obj} notify={notify} onPlan={toolPlan} columns={cols.data ?? (cols.isSuccess ? NO_COLUMNS : undefined)} total={total} section={section} selected={structCol} onSelect={setStructCol} nonce={nonce} ctl={structCtl} onDirty={setStructDirty} onSql={onSql} />}
       {view === 'structure' && !(obj.Kind === 'table' && designer) && <Structure sid={sid} refQ={refQ} caps={info.caps} columns={cols.data ?? []} section={section} obj={obj} total={total} notify={notify} onPlan={toolPlan} selected={structCol} onSelect={setStructCol} onEdit={(c) => setColForm(c)} onSql={onSql} />}
       {colForm && <ColumnDialog sid={sid} obj={obj} col={colForm} onPlan={toolPlan} onClose={() => setColForm(null)} />}
       {view === 'data' && marks.length > 0 && (

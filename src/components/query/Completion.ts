@@ -5,6 +5,8 @@ import { acceptCompletion, closeCompletion, completionStatus, moveCompletionSele
 import { Prec } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import type { DbObject } from '../../utils/api'
+// @ts-ignore: node --test (web/test) needs the .ts extension that tsc refuses
+import { redisArg, redisWord, withFound } from '../../utils/cutlist.ts'
 
 // same rule as fuzzy() in internal/ui/util.go
 export function fuzzy(pattern: string, s: string): number | null {
@@ -84,6 +86,10 @@ export const splitRef = (ref: string): [string, string] => { const i = ref.lastI
 // Mongo shell methods offered after `db.<collection>.` and after a closing `)` (a chained cursor method)
 export const MONGO_METHODS = ['find', 'findOne', 'aggregate', 'count', 'insertOne', 'insertMany', 'updateOne', 'updateMany', 'deleteOne', 'deleteMany', 'sort', 'limit', 'skip', 'project']
 
+// Redis commands, the terminal's list (internal/ui/lexer.go)
+export const REDIS_COMMANDS = ('GET SET DEL MGET MSET INCR DECR INCRBY EXPIRE TTL PTTL PERSIST KEYS SCAN TYPE EXISTS RENAME COPY HGET HSET HGETALL HDEL HKEYS HVALS HLEN HMGET HINCRBY LPUSH RPUSH LPOP RPOP LRANGE LLEN LINDEX LSET LREM ' +
+  'SADD SREM SMEMBERS SCARD SISMEMBER ZADD ZREM ZRANGE ZSCORE ZCARD ZRANK XADD XRANGE XLEN XREAD PUBLISH SUBSCRIBE INFO PING DBSIZE FLUSHDB FLUSHALL SELECT CONFIG CLIENT MULTI EXEC DISCARD WATCH EVAL SCRIPT OBJECT MEMORY SETEX SETNX APPEND STRLEN GETSET').split(' ')
+
 // the statement around the cursor, so an alias from another statement does not leak in (statements split at ';')
 export function statementAt(doc: string, pos: number): string {
   const a = doc.lastIndexOf(';', pos - 1) + 1, b = doc.indexOf(';', pos)
@@ -95,6 +101,7 @@ export type Env = {
   objects: DbObject[]
   colsOf: (schema: string, table: string) => Promise<string[]>
   schemaObjects: (schema: string) => Promise<DbObject[]>
+  findKeys?: (text: string, signal: AbortSignal) => Promise<DbObject[]> // Redis: keys that start with text, when objects does not hold them all
   saved: { SQL: string; Keywords: string[] | null }[]
   keywords: string[]
   opts: { tables: boolean; functions: boolean; keywords: boolean; prefixSchema: boolean; addSpace: boolean; upper: boolean }
@@ -108,6 +115,7 @@ export function completionSource(env: () => Env) {
     const e = env()
     const chain = e.kind === 'mongo' ? ctx.matchBefore(/\)\.\w*/) : null // db.c.find(...).sort
     if (chain) return { from: chain.from + chain.text.lastIndexOf('.') + 1, options: MONGO_METHODS.map((label) => ({ label, type: 'method', apply: label + '(' })), validFor: /^\w*$/ }
+    if (e.kind === 'redis') return redisCompletion(e, ctx)
     const w = ctx.matchBefore(/[\w$"]*(?:\.[\w$"]*)*/)
     if (!w || (w.from === w.to && !ctx.explicit)) return null
     const dot = w.text.lastIndexOf('.'), word = w.text.slice(dot + 1).replace(/"/g, '')
@@ -150,6 +158,30 @@ export function completionSource(env: () => Env) {
     // filter:false keeps the terminal's order; the list is rebuilt on each keystroke (columns are cached)
     return options.length ? { from: dot >= 0 ? w.from + dot + 1 : w.from, options, filter: false } : null
   }
+}
+
+// redisCompletion completes the whole argument before the cursor: a key is one word with its colons, dots and quotes.
+async function redisCompletion(e: Env, ctx: CompletionContext): Promise<CompletionResult | null> {
+  const line = ctx.state.doc.lineAt(ctx.pos), before = line.text.slice(0, ctx.pos - line.from), at = redisWord(before)
+  const word = before.slice(at).replace(/^["']/, ''), quote = before.slice(at, at + 1)
+  if (at === before.length && !ctx.explicit) return null
+  let keys = e.opts.tables ? e.objects : []
+  if (e.findKeys && e.opts.tables && word.length > 1 && !word.includes('*')) {
+    const ac = new AbortController()
+    ctx.addEventListener('abort', () => ac.abort(), { onDocChange: true })
+    keys = withFound(keys, await e.findKeys(word, ac.signal))
+    if (ctx.aborted) return null
+  }
+  const saved = e.saved.flatMap((q) => (q.Keywords ?? []).map((k): Cand => (k.startsWith('snippet:') ? { text: k.slice(8), kind: 'snippet', insert: q.SQL } : { text: k, kind: 'saved', insert: q.SQL })))
+  const words = e.opts.keywords ? REDIS_COMMANDS.map((k): Cand => ({ text: e.opts.upper ? k : k.toLowerCase(), kind: 'keyword' })) : []
+  const options: Completion[] = rank(word, [...keys.map((o) => ({ text: o.Name, kind: o.Kind, insert: redisArg(o.Name) })), ...saved, ...words]).map((c) => {
+    const text = c.insert ?? c.text, add = e.opts.addSpace && c.kind === 'table' ? ' ' : ''
+    return { label: c.text, type: typeOf(c.kind), detail: c.kind, apply: (v, _c, from, to) => { // the entry brings its own quotes: the closing one the editor added goes
+      const end = /["']/.test(quote) && v.state.sliceDoc(to, to + 1) === quote ? to + 1 : to
+      v.dispatch({ changes: { from, to: end, insert: text + add }, selection: { anchor: from + text.length + add.length }, userEvent: 'input.complete' })
+    } }
+  })
+  return options.length ? { from: line.from + at, options, filter: false } : null
 }
 
 // openCompletion opens the list on request (Ctrl-Space, the complete action): its first entry is highlighted, so Enter takes it.

@@ -46,7 +46,7 @@ export function DiagramTab({ sid, info, focus, onStructure, onPlan }: { sid: str
             <section key={t.ref.Schema + '.' + t.ref.Name} className="border bg-panel rounded-[2px] min-w-0" style={{ borderColor: tint ?? `hsl(${hue} 40% 50% / .55)` }}>
               <header className="flex items-center gap-2 px-2.5 py-1.5 font-medium" style={{ background: tint ? `color-mix(in srgb, ${tint} 25%, transparent)` : `hsl(${hue} 45% 50% / .22)` }}>
                 <span className="flex-1 min-w-0 truncate" title={t.ref.Name}>{t.ref.Name}</span>
-                <button className="btn-ghost" onClick={() => onStructure(t.ref)} title="Open the structure of this table">Structure</button>
+                <button className="btn-ghost" aria-label={`Structure of ${t.ref.Name}`} onClick={() => onStructure(t.ref)} title="Open the structure of this table">Structure</button>
               </header>
               <ul className="m-0 p-0 list-none">
                 {t.columns.map((c) => (

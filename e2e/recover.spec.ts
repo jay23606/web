@@ -181,3 +181,15 @@ test('disconnecting while a statement runs asks first', async ({ page }) => {
   await ask.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(item(page, 'customers')).toBeVisible()
 })
+
+test('the menu of a button half below the window stays open when the click scrolls it into view', async ({ page }) => {
+  await page.goto('/')
+  const more = page.getByRole('button', { name: 'More actions for shop' })
+  const box = (await more.boundingBox())!, size = page.viewportSize()!
+  await page.setViewportSize({ width: size.width, height: Math.round(box.y + box.height / 2) }) // cut through the button
+  await more.click()
+  await page.waitForTimeout(300) // the scroll event comes a frame later
+  await expect(page.getByRole('menuitem', { name: /^Delete/ })).toBeVisible()
+  await page.mouse.wheel(0, 40) // a scroll of the page still closes it
+  await expect(page.getByRole('menuitem', { name: /^Delete/ })).toHaveCount(0)
+})

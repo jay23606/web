@@ -1,9 +1,11 @@
 // User admin: accounts, attributes, grants and resource limits.
-import { Fragment, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api, type DbUser, type Plan, type SessionInfo } from '../../utils/api'
 import { Dialog, askMatch } from '../shell/Dialogs'
 import { onPlace } from '../../utils/showing'
+import { joinKeys, splitKeys } from '../../utils/tabledef'
 import { enterSubmits, limitHint } from '../../utils/forms'
 import { ACTIONS, ROW, TH, TD, msg } from '../shell/ui'
 
@@ -28,14 +30,18 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
   const [columns, setColumns] = useState('') // grant / revoke on just these columns (SELECT, INSERT, UPDATE, REFERENCES)
   const [limits, setLimits] = useState<Record<string, string>>({}) // MySQL resource limits; 0 = unlimited
   const [err, setErr] = useState('')
-  const pg = info.driver === 'postgres'
+  const pg = info.caps.Dialect === 'postgres'
   const lims = pg ? PG_LIMITS : MY_LIMITS
   const choices = pg ? PG_ATTRS : MY_PRIVS
-  const open = (f: Form) => { setForm(f); setErr(f.kind === 'limits' && !pg && f.user && !f.user.Limits ? LIMITS_UNREADABLE : ''); setPw(''); setObject(''); setColumns(''); setPicked(f.kind === 'attrs' && pg ? f.user?.Attrs ?? [] : []); setName(f.user?.Name ?? ''); if (f.kind === 'limits') setLimits(Object.fromEntries(lims.map(([k]) => [k, String(f.user?.Limits?.[k] ?? (pg ? -1 : 0))]))) }
+  const opener = useRef<Element | null>(null) // the button of the open form: it gets the focus back on Cancel
+  const cancel = () => { flushSync(() => setForm(null)); (opener.current?.isConnected ? (opener.current as HTMLElement) : newUser.current)?.focus() }
+  const newUser = useRef<HTMLButtonElement>(null)
+  const open = (f: Form) => { opener.current = document.activeElement; setForm(f); setErr(f.kind === 'limits' && !pg && f.user && !f.user.Limits ? LIMITS_UNREADABLE : ''); setPw(''); setObject(''); setColumns(''); setPicked(f.kind === 'attrs' && pg ? f.user?.Attrs ?? [] : []); setName(f.user?.Name ?? ''); if (f.kind === 'limits') setLimits(Object.fromEntries(lims.map(([k]) => [k, String(f.user?.Limits?.[k] ?? (pg ? -1 : 0))]))) }
   const plan = async (body: Record<string, unknown>) => {
     setErr('')
     try { const p = await api<Plan>('POST', `/sessions/${sid}/users/plan`, body); onClose(); onPlan(p) } catch (e) { setErr(msg(e)) }
   }
+  const nameOf = (u: DbUser) => u.Name + (u.Host && '@' + u.Host)
   const who = (u: DbUser) => ({ Name: u.Name, Host: u.Host })
   const submit = () => {
     if (!form) return
@@ -55,7 +61,7 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
       const attrs = pg ? [...picked.filter((a) => !had.includes(a)), ...had.filter((a) => !picked.includes(a)).map((a) => 'NO' + a)] : picked
       return plan({ Kind: 'attrs', User: { ...who(u), Attrs: attrs } })
     }
-    const cols = columns.split(',').map((c) => c.trim()).filter(Boolean)
+    const cols = splitKeys(columns)
     return plan({ Kind: form.kind, User: who(u), Grant: { Object: object, Privs: picked, Columns: cols.length ? cols : undefined } })
   }
   const drop = async (u: DbUser) => {
@@ -65,7 +71,10 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
     plan({ Kind: 'drop', User: who(u) })
   }
   const toggle = (a: string) => setPicked((p) => (p.includes(a) ? p.filter((x) => x !== a) : [...p, a]))
-  const privs = form?.kind === 'grant' || form?.kind === 'revoke' ? (pg ? PG_PRIVS : MY_PRIVS) : choices
+  const has = form?.kind === 'revoke' ? form.user?.Grants ?? [] : []
+  // a revoke offers what the account has, also the rights this form does not grant (EXECUTE, GRANT OPTION)
+  const privs = form?.kind === 'grant' || form?.kind === 'revoke' ? [...new Set([...(pg ? PG_PRIVS : MY_PRIVS), ...has.flatMap((g) => g.Privs)])] : choices
+  const pick = (i: number) => { const g = has[i]; if (g) { setObject(g.Object); setColumns(joinKeys(g.Columns ?? [])); setPicked(g.Privs) } }
   return (
     <Dialog title="Users" onClose={onClose} wide>
       {q.isLoading && <div className="text-ink-2">Loading…</div>}
@@ -82,27 +91,29 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
                   <td className={TD}>{(u.Attrs ?? []).join(', ')}</td>
                   <td className={TD}>{(u.Grants ?? []).map((g, k) => <div key={g.Object + k}>{g.Object}: <span className="text-ink-2">{g.Columns?.length ? g.Privs.map((x) => `${x} (${g.Columns!.join(', ')})`).join(', ') : g.Privs.join(', ')}</span></div>)}</td>
                   <td className={`${TD} whitespace-nowrap`}>
-                    <button className="btn-ghost" onClick={() => open({ kind: 'password', user: u })}>Password</button>
-                    <button className="btn-ghost" onClick={() => open({ kind: 'attrs', user: u })}>{pg ? 'Attributes' : 'Privileges'}</button>
-                    <button className="btn-ghost" onClick={() => open({ kind: 'limits', user: u })}>Limits</button>
-                    <button className="btn-ghost" onClick={() => open({ kind: 'grant', user: u })}>Grant</button>
-                    <button className="btn-ghost" onClick={() => open({ kind: 'revoke', user: u })}>Revoke</button>
-                    <button className="btn-ghost btn-danger" onClick={() => drop(u)}>Drop</button>
+                    <button className="btn-ghost" aria-label={`Password: ${nameOf(u)}`} onClick={() => open({ kind: 'password', user: u })}>Password</button>
+                    <button className="btn-ghost" aria-label={`${pg ? 'Attributes' : 'Privileges'}: ${nameOf(u)}`} onClick={() => open({ kind: 'attrs', user: u })}>{pg ? 'Attributes' : 'Privileges'}</button>
+                    <button className="btn-ghost" aria-label={`Limits: ${nameOf(u)}`} onClick={() => open({ kind: 'limits', user: u })}>Limits</button>
+                    <button className="btn-ghost" aria-label={`Grant: ${nameOf(u)}`} onClick={() => open({ kind: 'grant', user: u })}>Grant</button>
+                    <button className="btn-ghost" aria-label={`Revoke: ${nameOf(u)}`} onClick={() => open({ kind: 'revoke', user: u })}>Revoke</button>
+                    <button className="btn-ghost btn-danger" aria-label={`Drop: ${nameOf(u)}`} onClick={() => drop(u)}>Drop</button>
                   </td>
                 </tr>))}</tbody>
             </table>
           </div>
-          {!form && <div className={ACTIONS}><button onClick={() => open({ kind: 'create' })}>New user</button></div>}
+          {!form && <div className={ACTIONS}><button ref={newUser} onClick={() => open({ kind: 'create' })}>New user</button></div>}
           {form && (
-            <div className="mt-3 border-t border-rule pt-2" role="group" aria-label="User form" onKeyDown={(e) => enterSubmits(e, submit)}>
-              <strong className="font-medium">{form.kind === 'create' ? 'New user' : `${form.kind[0].toUpperCase() + form.kind.slice(1)}: ${form.user!.Name}`}</strong>
+            <div key={form.kind + (form.user ? nameOf(form.user) : '')} className="mt-3 border-t border-rule pt-2" role="group" aria-label="User form" onKeyDown={(e) => enterSubmits(e, submit)}>
+              <strong className="font-medium">{form.kind === 'create' ? 'New user' : `${form.kind[0].toUpperCase() + form.kind.slice(1)}: ${nameOf(form.user!)}`}</strong>
               {form.kind === 'create' && <div className={ROW}><input autoFocus placeholder="name" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />{!pg && <input placeholder="host" aria-label="Host" value={host} onChange={(e) => setHost(e.target.value)} />}</div>}
-              {(form.kind === 'create' || form.kind === 'password') && <div className={ROW}><input type="password" placeholder="password" aria-label="Password" value={pw} onChange={(e) => setPw(e.target.value)} /></div>}
-              {(form.kind === 'grant' || form.kind === 'revoke') && <div className={ROW}><input autoFocus className="flex-1" placeholder={pg ? 'schema.table' : 'db.table or db.*'} aria-label="Object" value={object} onChange={(e) => setObject(e.target.value)} /></div>}
+              {(form.kind === 'create' || form.kind === 'password') && <div className={ROW}><input type="password" autoFocus={form.kind === 'password'} placeholder="password" aria-label="Password" value={pw} onChange={(e) => setPw(e.target.value)} /></div>}
+              {has.length > 0 && <div className={ROW}><select autoFocus className="flex-1" aria-label="Grant to revoke" defaultValue="" onChange={(e) => pick(Number(e.target.value))}>
+                <option value="" disabled>Pick one of the account's grants</option>{has.map((g, i) => <option key={i} value={i}>{g.Object}: {g.Privs.join(', ')}{g.Columns?.length ? ` (${joinKeys(g.Columns)})` : ''}</option>)}</select></div>}
+              {(form.kind === 'grant' || form.kind === 'revoke') && <div className={ROW}><input autoFocus={!has.length} className="flex-1" placeholder={pg ? 'schema.table' : 'db.table or db.*'} aria-label="Object" value={object} onChange={(e) => setObject(e.target.value)} /></div>}
               {(form.kind === 'grant' || form.kind === 'revoke') && <div className={ROW}><input className="flex-1" placeholder="columns, comma separated (optional: only for SELECT, INSERT, UPDATE, REFERENCES)" aria-label="Columns" value={columns} onChange={(e) => setColumns(e.target.value)} /></div>}
               {(form.kind === 'attrs' || form.kind === 'grant' || form.kind === 'revoke' || (form.kind === 'create' && pg)) && (
                 <>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[12.5px]" role="group" aria-label={pg && form.kind !== 'grant' && form.kind !== 'revoke' ? 'Attributes' : 'Privileges'}>{privs.map((a) => <label key={a} className="flex items-center gap-1.5"><input type="checkbox" checked={picked.includes(a)} onChange={() => toggle(a)} />{a}</label>)}</div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-[12.5px]" role="group" aria-label={pg && form.kind !== 'grant' && form.kind !== 'revoke' ? 'Attributes' : 'Privileges'}>{privs.map((a, i) => <label key={a} className="flex items-center gap-1.5"><input type="checkbox" autoFocus={form.kind === 'attrs' && i === 0} checked={picked.includes(a)} onChange={() => toggle(a)} />{a}</label>)}</div>
                   <div className="flex gap-2 mb-2 mt-1"><button type="button" className="btn-ghost" onClick={() => setPicked([...privs])}>Check all</button><button type="button" className="btn-ghost" onClick={() => setPicked([])}>Uncheck all</button></div>
                 </>
               )}
@@ -111,7 +122,7 @@ export function UsersDialog({ sid, info, onPlan, onClose }: { sid: string; info:
                 <span /><span className="text-ink-3 text-[12px]">{lims.map(([k, label]) => `${label}: ${limitHint(k, pg)}`).join('. ')}.</span>
               </div>}
               {err && <div role="alert" className="text-del">{err}</div>}
-              <div className={ACTIONS}><button onClick={() => setForm(null)}>Cancel</button><button className="btn-primary" disabled={form.kind === 'create' && !name.trim()} title={form.kind === 'create' && !name.trim() ? 'Type a name first' : undefined} onClick={submit}>Preview</button></div>
+              <div className={ACTIONS}><button onClick={cancel}>Cancel</button><button className="btn-primary" disabled={form.kind === 'create' && !name.trim()} title={form.kind === 'create' && !name.trim() ? 'Type a name first' : undefined} onClick={submit}>Preview</button></div>
             </div>
           )}
         </>
