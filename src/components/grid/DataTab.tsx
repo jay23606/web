@@ -27,7 +27,7 @@ import { match } from '../shell/Palette'
 import { Layer, MENU, at as place } from '../shell/Layer'
 import { BulkUpdateDialog } from '../tools/BulkUpdateDialog'
 import { ColumnDialog, planMoveColumn } from '../tools/ColumnDialogs'
-import { copyText, formatRows, plainText, readClip, type CopyFormat } from '../../utils/copy'
+import { copyText, formatRows, plainText, readClip, withoutHeader, type CopyFormat } from '../../utils/copy'
 import { cellsAs, columnText, rectOf, rectSize } from '../../utils/selection'
 import { cannot } from '../shell/Logo'
 import { columnDef, columnTip, listOf, menuItems } from '../../utils/contextmenu'
@@ -462,7 +462,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const asVal = (v: string | null): Val => (v === null ? { $: 'null' } : v)
   async function pasteRows() {
     if (!res?.editable) return notify(readOnlyWhy)
-    const lines = await clipRows(); if (!lines.length) return
+    const lines = withoutHeader(await clipRows(), res.columns.map((c) => c.name)); if (!lines.length) return
     record()
     const made = lines.map((cells) => { const id = nextId.current++; return { id, vals: Object.fromEntries(cells.slice(0, res.columns.length).map((v, i) => [res.columns[i].name, asVal(v)])) } })
     setInserts((l) => [...l, ...made]); setSelected('n' + made[made.length - 1].id)
