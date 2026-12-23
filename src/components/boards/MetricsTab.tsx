@@ -240,16 +240,16 @@ function BoardForm({ mode, board, onSave, onClose }: { mode: 'new' | 'panel'; bo
   }
   return (
     <Dialog title={mode === 'new' ? 'New board' : `Add a panel to ${board!.name}`} onClose={onClose}>
-      <div className="grid grid-cols-[128px_minmax(0,1fr)] gap-x-2.5 gap-y-2 items-center [&_label]:text-ink-2" onKeyDown={(e) => enterSubmits(e, () => ok && go())}>
+      <div className="grid grid-cols-[128px_minmax(0,1fr)] gap-x-2.5 gap-y-2 items-center [&_label]:text-ink-2 max-[760px]:grid-cols-1 max-[760px]:gap-y-[3px] max-[760px]:[&_label]:mt-1.5" onKeyDown={(e) => enterSubmits(e, () => ok && go())}>
         {mode === 'new' && <><label>Board name</label><input className="font-sans text-body" aria-label="Board name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
           <label>Refresh (seconds)</label><input aria-label="Refresh (seconds)" type="number" min={0} value={secs} onChange={(e) => setSecs(e.target.value)} /></>}
         <label>Panel title</label><input className="font-sans text-body" aria-label="Panel title" autoFocus={mode === 'panel'} value={p.Title} onChange={(e) => set('Title', e.target.value)} />
         <label>Kind</label><Select look="choice" aria-label="Kind" value={p.Kind} onChange={(v) => set('Kind', v)} options={KINDS} />
-        {hasQuery && <><label>{p.Kind === 'dropdown' ? 'Options query' : 'Query'}</label><textarea className="min-h-[5em]" aria-label="Query" placeholder={p.Kind === 'dropdown' ? 'select name from regions (first column)' : 'select count(*) from orders'} value={p.Query} onChange={(e) => set('Query', e.target.value)} /></>}
+        {hasQuery && <><label className="self-start pt-1">{p.Kind === 'dropdown' ? 'Options query' : 'Query'}</label><textarea className="min-h-[5em]" aria-label="Query" placeholder={p.Kind === 'dropdown' ? 'select name from regions (first column)' : 'select count(*) from orders'} value={p.Query} onChange={(e) => set('Query', e.target.value)} /></>}
         {plot && <><label>Chart columns</label><input aria-label="Chart columns" placeholder="x: day, y: orders, refunds" value={p.Chart} onChange={(e) => set('Chart', e.target.value)} /></>}
         {p.Kind === 'button' && (titles.length
           ? <><label>Runs panel</label><Select look="choice" aria-label="Target" value={p.Target ?? ''} onChange={(v) => set('Target', v)} options={[{ value: '', label: 'pick a panel' }, ...titles]} /></>
-          : <><span /><p role="status" className="m-0 text-ink-2">A button runs another panel: add a panel that shows data first, then the button.</p></>)}
+          : <><span className="max-[760px]:hidden" /><p role="status" className="m-0 text-ink-2">A button runs another panel: add a panel that shows data first, then the button.</p></>)}
         {isVarPanel(p) && <><label>Variable</label><input aria-label="Variable" placeholder="region (used as $region in queries)" value={p.var ?? ''} onChange={(e) => set('var', e.target.value)} />
           <label>Default</label><input aria-label="Default" value={p.default ?? ''} onChange={(e) => set('default', e.target.value)} /></>}
         {p.Kind === 'dropdown' && <><label>Fixed options</label><input aria-label="Fixed options" placeholder="a, b, c (empty: use the query)" value={optText} onChange={(e) => setOptText(e.target.value)} /></>}

@@ -16,8 +16,8 @@ type Msg = { role: 'user' | 'assistant'; content: string; blocks?: Block[] }
 function parts(content: string): { code: boolean; text: string }[] {
   return content.split(/(```[^\n]*\n[\s\S]*?```)/g).filter(Boolean).map((t) => {
     const m = /^```([^\n]*)\n([\s\S]*?)```$/.exec(t)
-    return m ? { code: true, text: m[2].trim() } : { code: false, text: t }
-  })
+    return m ? { code: true, text: m[2].trim() } : { code: false, text: t.replace(/^\s*\n|\s+$/g, '') } // the blank lines around a fence: the block has its own margin
+  }).filter((p) => p.code || p.text)
 }
 
 export function AssistantTab({ sid, onRun, notify }: { sid: string; onRun: (sql: string) => void; notify: (m: string) => void }) {
@@ -114,17 +114,19 @@ export function AssistantTab({ sid, onRun, notify }: { sid: string; onRun: (sql:
       <div className="flex-1 min-h-0 overflow-auto overscroll-contain p-3 flex flex-col gap-3" onScroll={(e) => { const s = e.currentTarget; stick.current = s.scrollHeight - s.scrollTop - s.clientHeight < 40 }}>
         {msgs.length === 0 && <div className="max-w-[56ch] text-ink-2 text-title leading-normal">Ask about this database. Write @table to send that table&apos;s definition along, for example: how many orders per day in @orders.</div>}
         {msgs.map((m, i) => (
-          <div key={i} className={`group max-w-[90ch] ${m.role === 'user' ? 'self-end bg-soft px-3 py-2 rounded-lg' : ''}`}>
+          <div key={i} className={`group max-w-[90ch] ${m.role === 'user' ? 'self-end flex flex-col items-end' : ''}`}>
+            <div className={m.role === 'user' ? 'max-w-full bg-soft px-3 py-2 rounded-lg' : ''}>
             {parts(m.content).map((p, j) => p.code ? (
               <div key={j} className="my-2 border border-rule bg-panel rounded-lg">
                 <pre className="m-0 p-2.5 overflow-auto text-small whitespace-pre-wrap">{p.text}</pre>
-                {m.role === 'assistant' && <div className="flex gap-1 px-1.5 py-1 border-t border-hair">
+                {m.role === 'assistant' && <div className="flex items-center gap-1 px-1.5 py-1 border-t border-hair">
                   <button className="btn-ghost" onClick={() => copyText(p.text).then(() => notify('Copied'), (e) => notify(String(e)))}>Copy</button>
                   <button className="btn-ghost" onClick={() => run(m, p.text)}>Run</button>
                   {m.blocks?.find((x) => x.sql === p.text)?.readOnly === false && <span className="chip self-center ml-1">changes data</span>}
                 </div>}
               </div>) : <p key={j} className="m-0 whitespace-pre-wrap">{p.text}</p>)}
-            <div className="flex gap-1 mt-1 -ml-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 max-[760px]:opacity-100">
+            </div>
+            <div className="flex gap-1 mt-1 -mx-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 max-[760px]:opacity-100">
               <button className="btn-ghost" onClick={() => copyText(m.content).then(() => notify('Copied the message'), (e) => notify(String(e)))}>Copy</button>
               {m.role === 'user' && <button className="btn-ghost" disabled={busy} onClick={() => resend(i)}>Resend</button>}
               <button className="btn-ghost" disabled={busy} onClick={() => setMsgs(msgs.filter((_, j) => j !== i))}>Delete</button>
@@ -166,7 +168,7 @@ function ChatHistory({ base, current, onOpen, onClose, onDeleted }: { base: stri
     try { await api('DELETE', `${base}/${encodeURIComponent(c.ID)}`); setList((l) => l && l.filter((x) => x.ID !== c.ID)); onDeleted(c.ID) } catch (e) { setErr(msg(e)) }
   }
   return (
-    <aside className="absolute right-0 top-0 bottom-0 w-[min(360px,100%)] z-20 bg-panel border-l border-rule flex flex-col motion-safe:animate-fade" role="dialog" aria-modal="true" aria-label="Chat history" onKeyDown={(e) => {
+    <aside className="absolute right-0 top-0 bottom-0 w-[min(360px,100%)] max-[760px]:w-full z-20 bg-panel border-l border-rule flex flex-col motion-safe:animate-fade" role="dialog" aria-modal="true" aria-label="Chat history" onKeyDown={(e) => {
       if (e.key === 'Escape') { e.stopPropagation(); onClose() }
       else if (e.key === 'Tab') { // keep Tab inside the drawer: the chat behind it is covered
         const l = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input, [tabindex="0"]')], at = document.activeElement

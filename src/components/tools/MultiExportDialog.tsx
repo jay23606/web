@@ -18,7 +18,7 @@ function SchemaTables({ sid, schema, picked, toggle, all }: { sid: string; schem
   const keys = tables.map((n) => at(schema, n))
   const every = keys.length > 0 && keys.every((k) => picked.has(k))
   return (
-    <div className="pl-[18px]">
+    <div className={schema ? 'pl-[18px]' : ''}>
       {q.isLoading && <div className="text-ink-2">Loading…</div>}{q.error && <div role="alert" className="text-del">{q.error.message}</div>}
       {all && keys.length > 1 && <label className="flex items-center gap-2 px-1.5 py-0.5 font-sans text-ink-2"><input type="checkbox" checked={every} onChange={(e) => toggle(keys, e.target.checked)} />All tables of {schema || 'this database'}</label>}
       {tables.map((n) => <label key={n} className="flex items-center gap-2 px-1.5 py-0.5 rounded-sm hover:bg-hover"><input type="checkbox" checked={picked.has(at(schema, n))} onChange={(e) => toggle([at(schema, n)], e.target.checked)} />{n}</label>)}
