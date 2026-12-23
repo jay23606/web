@@ -64,7 +64,12 @@ Sentence case throughout, no all-caps labels, no middle-dot joins.
   action behind a sideways scroll. Less frequent actions go behind a `more` button rather than widening a toolbar.
 - **Fields** are wells with a hairline; the focus ring of a field is ink, not the accent, so a red connection never
   reads as a validation error. Labels sit left of their fields in a fixed column; a long form is cut into groups
-  under `text-body font-semibold` headings, and nothing is hidden behind a disclosure.
+  under `text-body font-semibold` headings, and nothing is hidden behind a disclosure. The classes of that one form
+  pattern (label column, field, check box and hint in line with the fields, a framed list) are in
+  `components/tools/form.ts`.
+- **A picker says what it picks** (`Select`'s `look`): `data`, the default, is a mono well for a value of the
+  database (a column, a table, a driver); `choice` is the same well in the sans face for a choice of the interface (a
+  format, an order, a safe mode); `bar` is a soft button for a toolbar.
 - **Icons** come from `components/shell/Icon.tsx`: one set on a 16 unit grid with a 1.5 stroke, in the colour of the
   text beside them. No icon library. A button keeps its word; an icon-only button is for the universal few (close,
   more, add, refresh) and always has an `aria-label`.
@@ -87,7 +92,12 @@ Connections without a colour fall back to the terminal UI's blue (`#7aa2f7`), so
 - With the sidebar hidden, or at phone width where it is a drawer, the connection moves into a row of its own above
   the tabs, and the sidebar's actions go behind a `more` button there.
 - **Rows of tabs with actions:** the tabs scroll in their own box and the actions sit beside it, never inside the
-  scroller. An action that can scroll out of sight looks like a missing feature.
+  scroller. An action that can scroll out of sight looks like a missing feature. What sits beside the tabs gives way
+  by the room the row has (a container query on the row), not by the window's width: in a split or beside an open
+  side panel Open anything is its icon only, and the open tab is brought back into view.
+- **A tab** is as wide as its title (132 to 240px), with an icon for its kind; a table's name is mono. The open tab
+  takes the canvas colour under a 2px line in the connection's colour. Unsent changes show as a dot where the close
+  button is; the tab's menu button waits for the pointer or the keyboard (a right click opens the same menu).
 
 ## The grid is a ledger
 
@@ -115,8 +125,12 @@ the paste-a-URL prompt and every engine. The heading carries a blinking block cu
   accident), and the same close rules everywhere: outside click, right-click outside, Escape, window blur or resize.
   Never hand-roll a `fixed inset-0` backdrop in a component.
 - **Dialogs:** the title bar never scrolls; the body does. A dialog's button row uses `ACTIONS` (`shell/ui.ts`), which
-  sticks to the bottom of the body, so a form taller than the window keeps Save and Cancel in reach. A dialog with
-  many settings has its sections listed on the left and one scrolling page on the right.
+  sticks to the bottom of the body under a hairline that runs across the dialog, so a form taller than the window
+  keeps Save and Cancel in reach and what scrolls goes under a clear edge. Don't draw a second line or margin above
+  it. A dialog with many settings has its sections listed on the left and one scrolling page on the right.
+  Three widths: 680px, 800px (`wide="mid"`, a form with its sections beside it) and 960px (`wide`, tables and
+  side-by-side panes). The frame sets the interface's face itself: a dialog stays inside the component that opens
+  it, and must not come out in mono because its opener is.
 
 ## Motion
 
@@ -128,6 +142,16 @@ Felt, not watched. One curve, `cubic-bezier(.22, 1, .36, 1)`; only `scale` and `
 - What is opened all day does not animate in: context menus (`atPoint()`), Open anything, anything a key opens.
   Tabs, selection and typing are instant.
 - A change of theme repaints at once. `motion-safe:` keeps motion off when the user asked for less.
+
+## Nothing waits
+
+- **Act on the first click.** A table opens the moment its row is clicked; nothing waits to learn whether a second
+  click follows. A double click still gives the table a tab of its own: the tab the first click replaced is kept
+  alive out of sight for 600ms and comes back as it was. The second click belongs to the row the first one opened,
+  wherever the list has moved to under the pointer.
+- **Fetch before it is asked for.** Code that the next step needs (the workspace, after the start page) is fetched
+  while the browser is idle, never in the way of the first paint.
+- **No spinner where a frame will do:** a view that is loading keeps its frame and shows the 2px progress line.
 
 ## Words and floor
 
