@@ -1,7 +1,7 @@
 // Run: node --test tests/pending.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyPend, pendCount, setEdit, editedMap, leftOver, onNewRows, toggleDelete, dupVals, planBody, selectedRows, takeStep, discardQuestion } from '../src/utils/pending.ts'
+import { emptyPend, pendCount, pendOf, setEdit, editedMap, leftOver, onNewRows, toggleDelete, dupVals, planBody, selectedRows, takeStep, discardQuestion } from '../src/utils/pending.ts'
 
 const cols = [{ name: 'id', pk: true }, { name: 'name' }]
 const cells = [['1', 'a'], ['2', null]]
@@ -86,4 +86,17 @@ test('#28: pending changes follow their rows into the reloaded result', () => {
 test('discarding asks only when several rows would lose their edits', () => {
   assert.equal(discardQuestion(1), '')
   assert.equal(discardQuestion(3), 'Discard the changes in 3 rows?')
+})
+
+test('a result nobody changed has the same pending state on every render, and a change never touches it', () => {
+  const none = pendOf({}, 'a')
+  assert.equal(pendOf({}, 'a'), none) // the rows of a result are kept while this object is the same
+  assert.equal(pendOf({ b: emptyPend() }, ''), none)
+  const own = emptyPend()
+  assert.equal(pendOf({ a: own }, 'a'), own)
+  const p = toggleDelete(setEdit(none, 'r1', 'name', 'x'), 'r0')
+  setEdit(none, 'n1', 'name', 'y'); toggleDelete(none, 'r3')
+  assert.equal(pendCount(p), 2)
+  assert.deepEqual(pendOf({}, 'a'), emptyPend())
+  assert.throws(() => { none.inserts = [{ id: 1, vals: {} }] }, TypeError)
 })
