@@ -25,7 +25,7 @@ export function isJsonDoc(v: string | null | undefined): v is string {
 export function JsonView({ docs }: { docs: string[] }) {
   const html = useMemo(() => docs.map((d) => colour(d)), [docs])
   return (
-    <div className="flex-1 min-h-0 overflow-auto px-4 py-3 text-[12px] font-mono" data-ctx="json">
+    <div className="flex-1 min-h-0 overflow-auto px-4 py-3 text-small font-mono" data-ctx="json">
       {html.map((h, i) => <pre key={i} className="m-0 max-w-[110ch] whitespace-pre-wrap [overflow-wrap:anywhere] pb-3 mb-3 border-b border-rule last:border-0 last:mb-0 last:pb-0" dangerouslySetInnerHTML={{ __html: h }} />)}
     </div>
   )

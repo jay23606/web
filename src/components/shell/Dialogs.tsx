@@ -77,13 +77,13 @@ export function Dialog({ title, children, onClose, wide }: { title: string; chil
   }
   return (
     <div className="fixed inset-0 bg-backdrop flex items-center justify-center z-50 motion-safe:animate-fade max-[760px]:items-stretch" onMouseDown={(e) => { downOut.current = e.target === e.currentTarget }} onClick={(e) => { if (downOut.current && e.target === e.currentTarget) onClose(); downOut.current = false }}>
-      <div className={`popover motion-safe:animate-pop flex flex-col focus:outline-none ${wide ? 'w-[min(960px,94vw)]' : 'w-[min(680px,94vw)]'} max-h-[88vh] overflow-hidden max-[760px]:w-full max-[760px]:max-h-none max-[760px]:h-full max-[760px]:rounded-none [&_input]:bg-canvas [&_select]:bg-canvas [&_pre]:m-0 [&_pre]:bg-canvas [&_pre]:border [&_pre]:border-rule [&_pre]:rounded-[2px] [&_pre]:px-3 [&_pre]:py-[10px] [&_pre]:max-h-[40vh] [&_pre]:overflow-auto [&_pre]:text-[12px] [&_pre]:whitespace-pre-wrap`} role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1} onKeyDown={trap}>
+      <div className={`popover rounded-xl motion-safe:animate-rise flex flex-col focus:outline-none ${wide ? 'w-[min(960px,94vw)]' : 'w-[min(680px,94vw)]'} max-h-[88vh] overflow-hidden overscroll-contain max-[760px]:w-full max-[760px]:max-h-none max-[760px]:h-full max-[760px]:rounded-none max-[760px]:border-0 [&_input]:bg-canvas [&_select]:bg-canvas [&_pre]:m-0 [&_pre]:bg-canvas [&_pre]:border [&_pre]:border-rule [&_pre]:rounded-md [&_pre]:px-3 [&_pre]:py-[10px] [&_pre]:max-h-[40vh] [&_pre]:overflow-auto [&_pre]:text-small [&_pre]:whitespace-pre-wrap`} role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1} onKeyDown={trap}>
         {/* the title and the close button stay put; only the body scrolls, so a long form never loses its way out */}
-        <div className="flex-none flex items-start gap-3 px-5 pt-[18px] pb-[12px] max-[760px]:px-4">
-          <h2 className="flex-1 min-w-0 m-0 text-[18px] leading-tight [overflow-wrap:anywhere]">{title}</h2>
-          <button className="btn-ghost btn-icon -mr-1.5 -mt-0.5 text-ink-3 hover:text-ink" onClick={onClose} aria-label="Close" title="Close (Esc)"><Icon n="x" /></button>
+        <div className="flex-none flex items-start gap-3 pl-[18px] pr-3 pt-[14px] pb-[10px] max-[760px]:pl-4">
+          <h2 className="flex-1 min-w-0 m-0 pt-0.5 text-title leading-snug [overflow-wrap:anywhere]">{title}</h2>
+          <button className="btn-ghost btn-icon" onClick={onClose} aria-label="Close" title="Close (Esc)"><Icon n="x" /></button>
         </div>
-        <div className="flex-auto min-h-0 overflow-auto px-5 pb-[18px] pt-[2px] max-[760px]:px-4">
+        <div className="flex-auto min-h-0 overflow-auto overscroll-contain px-[18px] pb-[18px] pt-[2px] max-[760px]:px-4">
           {children}
         </div>
       </div>
@@ -103,7 +103,7 @@ export function Prompts() {
   const danger = req.kind === 'confirm' && isDanger(req.ok) // red dialog: Cancel has the focus, so a reflexive Enter cancels
   return (
     <Dialog title={visible(req.title)} onClose={cancel}>
-      {req.text && <pre className="m-0 mb-2 max-h-[40vh] overflow-auto whitespace-pre-wrap wrap-anywhere text-[12px]">{visible(req.text)}</pre>}
+      {req.text && <pre className="m-0 mb-2 max-h-[40vh] overflow-auto whitespace-pre-wrap wrap-anywhere text-small">{visible(req.text)}</pre>}
       {req.kind === 'prompt' && <input autoFocus aria-label={req.title} className="w-full" type={req.secret ? 'password' : 'text'} autoComplete="off" value={val} onChange={(e) => setVal(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (enterAnswers('prompt', val, req.match)) ok() } }} />}
       <div className="flex justify-end gap-2 mt-[18px]">
         <button autoFocus={danger} onClick={cancel}>{req.no ?? 'Cancel'}</button>

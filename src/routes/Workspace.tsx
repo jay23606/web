@@ -71,7 +71,7 @@ type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure
 type Tab = Body & { id: number; pane: number; name?: string } // pane 0 = left group, 1 = right group; name is a rename
 const PAGES = { builder: 'Query builder', diagram: 'Diagram', metrics: 'Metrics', assistant: 'Assistant' }
 const tabText = (t: Tab): string => (t.name ? t.name : t.kind === 'table' ? t.obj.Name : t.kind === 'query' ? `Query ${t.n}` : String(PAGES[t.kind])) // tabLabel as plain text, for accessible names
-const tabLabel = (t: Tab) => (t.name ? t.name : t.kind === 'table' ? t.obj.Name : t.kind === 'query' ? <>Query <span className="font-mono text-[11px] text-ink-3">{t.n}</span></> : PAGES[t.kind])
+const tabLabel = (t: Tab) => (t.name ? t.name : t.kind === 'table' ? t.obj.Name : t.kind === 'query' ? <>Query <span className="font-mono text-caption text-ink-3">{t.n}</span></> : PAGES[t.kind])
 
 export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const qc = useQueryClient()
@@ -705,18 +705,18 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     <div className="flex flex-col h-full overflow-x-clip" style={accent} data-zen={zen || undefined}>
       <Favicon color={accentColor} />
       {risky && <div className="h-[3px] flex-none bg-accent" role="note" aria-label={`${i.tag} database`} title={`${i.tag}: this is not a scratch database`} />}
-      <div className="relative flex items-center gap-3 h-10 text-[12px] pr-2.5 bg-panel border-b border-rule font-mono max-[760px]:gap-2 max-[760px]:pr-2">
+      <div className="relative flex items-center gap-3 h-10 text-small pr-2.5 bg-panel border-b border-rule font-mono max-[760px]:gap-2 max-[760px]:pr-2">
         <h1 className="sr-only">manydb</h1>
-        <div className="self-stretch flex items-center gap-2.5 px-3.5 bg-accent text-on-accent font-semibold text-[13px] whitespace-nowrap max-[760px]:min-w-0">
+        <div className="self-stretch flex items-center gap-2.5 px-3.5 bg-accent text-on-accent font-semibold text-body whitespace-nowrap max-[760px]:min-w-0">
           <button className={`${BADGE_GHOST} hover:bg-transparent! hidden flex-none max-[760px]:inline-block`} onClick={() => setSide(!side)} aria-expanded={side}>Objects</button>
-          <button ref={swBtn} className={`${BADGE_GHOST} flex items-center gap-2 min-w-0 -mx-1.5 font-semibold text-[14px] hover:bg-[rgb(255_255_255/0.16)]! aria-expanded:bg-[rgb(255_255_255/0.16)]!`} onClick={() => setSwitcher(!switcher)} aria-expanded={switcher} aria-haspopup="menu" title={`${i.name}: switch connection`}>
+          <button ref={swBtn} className={`${BADGE_GHOST} flex items-center gap-2 min-w-0 -mx-1.5 font-semibold text-body hover:bg-[rgb(255_255_255/0.16)]! aria-expanded:bg-[rgb(255_255_255/0.16)]!`} onClick={() => setSwitcher(!switcher)} aria-expanded={switcher} aria-haspopup="menu" title={`${i.name}: switch connection`}>
             <Logo driver={i.driver} size={16} className="text-inherit opacity-85 flex-none" /><span className="truncate">{i.name}</span><Icon n="caret" size={12} className="opacity-80 flex-none" />
           </button>
         </div>
         {switcher && (
           <Layer onClose={() => { setSwitcher(false); setAskDb(null) }}>
             <div className={SWITCHER} style={swBtn.current ? place(swBtn.current.getBoundingClientRect(), { width: 260, height: 420 }) : { left: 0, top: 40 }} role="menu" aria-label="Connections" onKeyDown={menuKeys}>
-              {conns.isLoading && <div className="p-2.5 text-[12.5px] text-ink-2">Loading…</div>}
+              {conns.isLoading && <div className="p-2.5 text-body text-ink-2">Loading…</div>}
               {(conns.data ?? []).map((c) => {
                 const open = openSessions()[c.Name]
                 // [general] show_connection_name / show_database_name pick the parts of an open workspace's label; with neither set both show
@@ -737,17 +737,17 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
             </div>
           </Layer>
         )}
-        <span className="font-mono text-[11.5px] text-ink-2 truncate min-w-0 shrink max-[760px]:hidden">{i.serverInfo}{i.encoding ? `, ${i.encoding}` : ''}</span>
+        <span className="font-mono text-caption text-ink-2 truncate min-w-0 shrink max-[760px]:hidden">{i.serverInfo}{i.encoding ? `, ${i.encoding}` : ''}</span>
         <button className="chip flex-none hover:text-ink hover:border-ink-3 cursor-pointer" title="Safe mode decides what needs confirmation before it is sent. Click to change it." onClick={() => setSafeDlg(true)}>{i.levelLabel}</button>
         {i.readOnly && <span className="chip flex-none border-del text-del" title="This connection refuses every statement that changes data">read only</span>}
         {(dbs.data?.databases.length ?? 0) > 1 && (
           <div className="relative max-[760px]:min-w-0">
-            <button ref={dbBtn} className="max-w-full flex items-center gap-1.5 px-2 py-0.5 font-medium text-[14px] border-transparent hover:border-rule-2 aria-expanded:border-rule-2" onClick={() => setDbMenu(!dbMenu)} aria-expanded={dbMenu} aria-haspopup="menu" title={`Switch ${i.caps.DatabaseNoun || 'database'}`}><span className="truncate">{i.database}</span><Icon n="caret" size={12} className="opacity-80" /></button>
+            <button ref={dbBtn} className="max-w-full flex items-center gap-1.5 px-2 py-0.5 font-medium text-body border-transparent hover:border-rule-2 aria-expanded:border-rule-2" onClick={() => setDbMenu(!dbMenu)} aria-expanded={dbMenu} aria-haspopup="menu" title={`Switch ${i.caps.DatabaseNoun || 'database'}`}><span className="truncate">{i.database}</span><Icon n="caret" size={12} className="opacity-80" /></button>
             {dbMenu && (
               <Layer onClose={() => setDbMenu(false)}>
                 <div className={SWITCHER} style={dbBtn.current ? place(dbBtn.current.getBoundingClientRect(), { width: 260, height: 420 }) : { left: 0, top: 40 }} role="menu" aria-label={i.caps.DatabaseNoun || 'Databases'} onKeyDown={menuKeys}>
                   {dbs.data!.databases.map((d) => (
-                    <div key={d} className={`group flex items-center rounded-[2px] hover:bg-raised ${d === i.database ? 'bg-raised' : ''}`} onContextMenu={(e) => { e.preventDefault(); setDbMenuAt({ x: e.clientX, y: e.clientY, db: d }) }}>
+                    <div key={d} className={`group flex items-center rounded-sm hover:bg-raised ${d === i.database ? 'bg-raised' : ''}`} onContextMenu={(e) => { e.preventDefault(); setDbMenuAt({ x: e.clientX, y: e.clientY, db: d }) }}>
                       <button role="menuitem" className={`${SW_ITEM} flex-1 min-w-0 ${d === i.database ? 'btn-on' : ''}`} autoFocus={d === i.database} onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setDbMenuAt({ x: r.left + 24, y: r.bottom, db: d }) } }} onClick={() => { setDbMenu(false); if (d !== i.database) switchDb(d) }}>
                         <span className="flex-1 min-w-0 truncate">{d}</span>{d === i.database && <span className="text-ink-2">current</span>}
                       </button>
@@ -769,7 +769,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
         <Sidebar key={i.database} open={side} collapsed={collapsed || zen} sid={sid} info={i} meta={meta.data} onOpen={openObj} onQueryText={newQuery} onPlan={setPlan} notify={notify} onDiagram={(o) => openPage('diagram', o)} onBuild={openBuilder} current={(() => { const t = tabs.find((x) => x.id === active); return t?.kind === 'table' ? t.obj : undefined })()} />
         <div className={`flex-1 min-w-0 grid bg-canvas grid-rows-[auto_minmax(0,1fr)] ${split ? 'grid-cols-2 max-[760px]:grid-cols-1 max-[760px]:grid-rows-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]' : 'grid-cols-1'}`}>
           {(split ? [0, 1] : [0]).map((pn) => (
-            <div key={pn} className={`flex h-8 min-w-0 text-[12px] border-b border-rule overflow-x-auto scroll-pr-9 [scrollbar-width:none] bg-[var(--tabs-bg,var(--canvas))] font-mono border-t-2 ${split && pn === focus ? 'border-t-accent' : 'border-t-transparent'} ${pn ? 'col-start-2 row-start-1 border-l border-l-rule max-[760px]:col-start-1 max-[760px]:row-start-3' : 'col-start-1 row-start-1'}`} onMouseDownCapture={() => setFocus(pn)} onDoubleClick={(e) => { if (e.target === e.currentTarget) { setFocus(pn); act.current('new_tab') } }} role="tablist" data-tabbar aria-label={split ? `Tabs, pane ${pn + 1}` : 'Tabs'}>
+            <div key={pn} className={`flex h-8 min-w-0 text-small border-b border-rule overflow-x-auto scroll-pr-9 [scrollbar-width:none] bg-[var(--tabs-bg,var(--canvas))] font-mono border-t-2 ${split && pn === focus ? 'border-t-accent' : 'border-t-transparent'} ${pn ? 'col-start-2 row-start-1 border-l border-l-rule max-[760px]:col-start-1 max-[760px]:row-start-3' : 'col-start-1 row-start-1'}`} onMouseDownCapture={() => setFocus(pn)} onDoubleClick={(e) => { if (e.target === e.currentTarget) { setFocus(pn); act.current('new_tab') } }} role="tablist" data-tabbar aria-label={split ? `Tabs, pane ${pn + 1}` : 'Tabs'}>
               {tabs.filter((t) => t.pane === pn).map((t) => (
                 <div key={t.id} role="tab" aria-selected={t.id === actives[pn]} tabIndex={t.id === actives[pn] ? 0 : -1} draggable
                   title={t.kind === 'table' ? (t.obj.Schema ? `${t.obj.Schema}.${t.obj.Name}` : t.obj.Name) : t.name}
@@ -785,7 +785,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
                   onDragStart={(e) => { setDragTab(t.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-manydb-tab', String(t.id)) }} onDragEnd={() => setDragTab(null)}
                   onDragOver={(e) => { if (dragTab !== null && dragTab !== t.id) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' } }}
                   onDrop={(e) => { if (dragTab === null) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); reorder(dragTab, t.id, e.clientX > r.left + r.width / 2); setDragTab(null) }}>
-                  <span className="flex-1 min-w-0 truncate mr-1">{t.kind === 'table' && t.obj.Schema && t.obj.Schema !== i.schema && <span className="text-ink-3 text-[11px]">{t.obj.Schema}.</span>}{tabLabel(t)}</span>
+                  <span className="flex-1 min-w-0 truncate mr-1">{t.kind === 'table' && t.obj.Schema && t.obj.Schema !== i.schema && <span className="text-ink-3 text-caption">{t.obj.Schema}.</span>}{tabLabel(t)}</span>
                   <button className={`btn-ghost btn-icon flex-none ${t.id === actives[pn] ? '' : TAB_BTN}`} aria-label={`Menu of ${tabText(t)}`} aria-haspopup="menu" onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setTmenu({ x: r.left, y: r.bottom, id: t.id }) }}><Icon n="caret" /></button>
                   <button className={`btn-ghost btn-icon flex-none ${dirtyIds.has(t.id) ? 'text-edit hover:text-ink' : t.id === actives[pn] ? '' : TAB_BTN}`} aria-label={dirtyIds.has(t.id) ? `Close ${tabText(t)} (has unsent changes)` : `Close ${tabText(t)}`} title={dirtyIds.has(t.id) ? 'Unsent changes. Click to close.' : 'Close'} onClick={(e) => { e.stopPropagation(); close(t.id) }}>{dirtyIds.has(t.id) ? <><span className="group-hover:hidden [button:hover_&]:hidden">●</span><span className="hidden group-hover:inline-flex"><Icon n="x" /></span></> : <Icon n="x" />}</button>
                 </div>
@@ -796,7 +796,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
           {!tabs.some((t) => t.pane === 0) && <div className={`${EMPTY} col-start-1 row-start-2 font-sans`}>
             <p className="m-0">Pick a table from the list, or start a new query.</p>
             <p className="mt-4 mb-0 flex flex-wrap gap-2"><button className="btn-primary" onClick={() => newQuery()}>New query</button><button onClick={() => setPalette(true)}>Open anything</button><button onClick={() => setHelp(true)}>Key bindings</button></p>
-            <p className="mt-5 mb-0 text-[12.5px] text-ink-3 font-mono"><kbd>{shortcutOf('new_query_tab')}</kbd> for a query, <kbd>{shortcutOf('open_anything')}</kbd> to open anything, <kbd>{shortcutOf('help')}</kbd> for the list.</p>
+            <p className="mt-5 mb-0 text-body text-ink-3 font-mono"><kbd>{shortcutOf('new_query_tab')}</kbd> for a query, <kbd>{shortcutOf('open_anything')}</kbd> to open anything, <kbd>{shortcutOf('help')}</kbd> for the list.</p>
           </div>}
           {split && !tabs.some((t) => t.pane === 1) && <div className={`${EMPTY} col-start-2 row-start-2 max-[760px]:col-start-1 max-[760px]:row-start-4`} onMouseDownCapture={() => setFocus(1)}>This pane is empty. Open a tab here, or <button className="btn-ghost" onClick={splitRight}>close the split</button>.</div>}
           {tabs.map((t) => {
@@ -820,7 +820,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       </div>
       {consoleOn && !zen && <ConsolePane conn={i.name} items={meta.data.menus?.console} notify={notify} onClose={() => setConsoleOn(false)} />}
       {!zen && (
-        <div className="flex items-center gap-3 h-6 flex-none px-3 border-t border-rule bg-panel font-mono text-[11.5px] text-ink-2" role="contentinfo" aria-label="Status">
+        <div className="flex items-center gap-3 h-6 flex-none px-3 border-t border-rule bg-panel font-mono text-caption text-ink-2" role="contentinfo" aria-label="Status">
           <button className="btn-ghost px-1.5 py-0 leading-5 text-inherit min-w-0 truncate" title="Reconnect: closes this connection and opens it again, keeping the tabs" onClick={() => act.current('reconnect')}><span className={jobs.lost || jobs.away ? 'text-del' : 'text-new'} aria-hidden>●</span> {i.name}{(jobs.lost || jobs.away) && <span className="text-del"> · {jobs.away === 'session' ? 'closed' : jobs.away ? 'server stopped' : 'no answer'}</span>}</button>
           <button className="btn-ghost flex-none px-1.5 py-0 leading-5 text-inherit" onClick={() => setInfoDlg(true)} title="Connection details">details</button>
           <span className="truncate max-[760px]:hidden">{i.database}{i.schema && i.caps.Schemas ? `.${i.schema}` : ''}</span>
@@ -838,7 +838,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {palette && <PaletteHost sid={sid} info={i} dbs={dbs.data?.databases ?? []} bindings={bindings} onTable={(o, nt) => openObj(o, true, undefined, !!nt)} onSql={newQuery} onDb={switchDb} onAction={(a) => act.current(a)} onNotify={notify} onClose={() => setPalette(false)} />}
       {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => { setPlan(null); objectsChanged(qc, sid); qc.invalidateQueries(); notify('Changes sent') }} />}
       {pending && machine.current && (
-        <div className="popover fixed right-3 bottom-3 z-[45] w-[min(900px,calc(100vw-24px))] grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-x-[18px] gap-y-[3px] px-3.5 py-2.5 max-h-[60vh] overflow-auto text-[12px] font-mono" role="status" aria-label="Keys after the prefix">
+        <div className="popover fixed right-3 bottom-3 z-[45] w-[min(900px,calc(100vw-24px))] grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-x-[18px] gap-y-[3px] px-3.5 py-2.5 max-h-[60vh] overflow-auto text-small font-mono" role="status" aria-label="Keys after the prefix">
           <div className={`${WK_ROW} col-span-full mb-1 text-ink-2`}>{display(km!.prefix)} then</div>
           {[...machine.current.bindings(pending)].sort((a, b) => Number(supported(b.Action)) - Number(supported(a.Action))).map((b) => (
             <div key={b.Context + b.Key} className={`${WK_ROW} min-w-0 ${supported(b.Action) ? '' : 'text-ink-3'}`} title={b.Desc}><kbd className={`shrink-0 ${supported(b.Action) ? '' : 'text-ink-3'}`}>{display(b.Key)}</kbd><span className="truncate">{b.Desc}</span></div>
@@ -863,13 +863,13 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {help && <Help km={km!} onClose={() => setHelp(false)} />}
       {toast && (
         // above the status bar and a tab's footer, so its row count, paging and Load more stay in reach
-        <div className="fixed bottom-[68px] max-[760px]:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2.5 bg-[var(--notification-bg,var(--ink))] text-canvas py-1.5 pr-2 pl-4 rounded-[2px] z-[60] font-mono font-medium max-w-[min(720px,90vw)] shadow-pop motion-safe:animate-rise" role="status">
+        <div className="fixed bottom-[68px] max-[760px]:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2.5 bg-[var(--notification-bg,var(--ink))] text-canvas py-1.5 pr-2 pl-4 rounded-sm z-[60] font-mono font-medium max-w-[min(720px,90vw)] shadow-pop motion-safe:animate-rise" role="status">
           <span className="flex-1 min-w-0">{toast.split('\n').slice(0, 2).map((l, k) => <span key={k} className={k ? 'block truncate font-normal opacity-85' : toast.includes('\n') ? 'block' : 'block truncate'}>{clip(l.trim(), 140)}</span>)}</span>
           {(toast.length > 140 || toast.includes('\n')) && <button className={TOAST_GHOST} onClick={() => setDetails(toast)}>Details</button>}
           <button className={TOAST_GHOST} onClick={() => setToast('')} aria-label="Dismiss"><Icon n="x" /></button>
         </div>
       )}
-      {details && <Dialog title="Details" onClose={() => setDetails('')}><pre className="bg-canvas border border-rule rounded-[2px] px-3 py-2.5 max-h-[40vh] overflow-auto text-[12px] whitespace-pre-wrap m-0">{details}</pre><div className={ACTIONS}><button onClick={() => navigator.clipboard?.writeText(details)}>Copy</button><button className="btn-primary" onClick={() => setDetails('')}>Close</button></div></Dialog>}
+      {details && <Dialog title="Details" onClose={() => setDetails('')}><pre className="bg-canvas border border-rule rounded-sm px-3 py-2.5 max-h-[40vh] overflow-auto text-small whitespace-pre-wrap m-0">{details}</pre><div className={ACTIONS}><button onClick={() => navigator.clipboard?.writeText(details)}>Copy</button><button className="btn-primary" onClick={() => setDetails('')}>Close</button></div></Dialog>}
     </div>
   )
 }
@@ -889,8 +889,8 @@ function ApprovalDialog({ approval, answer }: { approval: { token: string; conne
 }
 
 const PROGRESS = "relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-accent/20 after:absolute after:inset-0 after:w-2/5 after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60"
-const EMPTY = 'px-8 py-14 max-w-[46ch] text-ink-2 text-[15px] leading-normal'
-const START_H1 = "m-0 text-[36px] leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-[32px] after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none"
+const EMPTY = 'px-8 py-14 max-w-[46ch] text-ink-2 text-title leading-normal'
+const START_H1 = "m-0 text-display leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-display after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none"
 
 // Ended is what a reload finds when the server no longer has the session. The tabs this browser tab had are still in its storage, SQL
 // included, so it can connect again with them; they are dropped on the way back to the list.
@@ -913,7 +913,7 @@ function Ended({ sid, message }: { sid: string; message: string }) {
   return (
     <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto px-7 pt-10 pb-20 max-[760px]:px-4 max-[760px]:pt-7 max-[760px]:pb-12">
       <header className="flex items-baseline gap-4"><h1 className={START_H1}>This session has ended</h1></header>
-      <p className="mt-2.5 max-w-[56ch] text-[15px] text-ink-2">{/no such session/i.test(message) ? 'It was closed, or the server restarted.' : `${message.replace(/^./, (c) => c.toUpperCase()).replace(/\.$/, '')}.`} {name ? (kept?.tabs.length ? 'Connecting again brings back the open tabs and their SQL.' : '') : 'Connect again from the connections list.'}</p>
+      <p className="mt-2.5 max-w-[56ch] text-title text-ink-2">{/no such session/i.test(message) ? 'It was closed, or the server restarted.' : `${message.replace(/^./, (c) => c.toUpperCase()).replace(/\.$/, '')}.`} {name ? (kept?.tabs.length ? 'Connecting again brings back the open tabs and their SQL.' : '') : 'Connect again from the connections list.'}</p>
       {error && <p role="alert" className="max-w-[56ch] text-del">{error}</p>}
       <p className="my-[1em] flex flex-wrap gap-2">
         {name && <button className="btn-primary" disabled={busy} onClick={again}>{busy ? 'Connecting…' : `Connect to ${name} again`}</button>}
@@ -933,7 +933,7 @@ const ACTIONS = 'flex justify-end gap-2 mt-[18px]'
 // the menu and close buttons of a tab that is not open show under the pointer; on a phone, where nothing hovers, their room goes to the tab's name
 const TAB_BTN = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-[760px]:hidden'
 const HIST = 'px-3 py-2.5 border-b border-rule cursor-pointer hover:bg-panel'
-const HIST_PRE = 'm-0 mb-1 whitespace-pre-wrap [word-break:break-word] text-[11.5px] max-h-[5em] overflow-hidden'
+const HIST_PRE = 'm-0 mb-1 whitespace-pre-wrap [word-break:break-word] text-caption max-h-[5em] overflow-hidden'
 
 const ASK_DB = 'manydb-ask-db' // new_session: focus the database picker once the next workspace has loaded
 
@@ -982,9 +982,9 @@ export function Help({ km, onClose }: { km: Meta['keymap']; onClose: () => void 
           const list = km.bindings.filter((b) => b.Context === c && hit(b))
           return list.length ? (
             <section key={c}>
-              <h3 className="mt-3 mb-1 text-[12.5px] text-ink-2 break-after-avoid">{c[0].toUpperCase() + c.slice(1)}</h3>
+              <h3 className="mt-3 mb-1 text-body text-ink-2 break-after-avoid">{c[0].toUpperCase() + c.slice(1)}</h3>
               {list.map((b) => (
-                <div key={b.Action + b.Key} className={`break-inside-avoid flex items-baseline gap-2.5 py-0.5 text-[12.5px] min-w-0 ${supported(b.Action) ? '' : 'text-ink-3'}`} title={supported(b.Action) ? b.Desc : 'Not in the web UI'}>
+                <div key={b.Action + b.Key} className={`break-inside-avoid flex items-baseline gap-2.5 py-0.5 text-body min-w-0 ${supported(b.Action) ? '' : 'text-ink-3'}`} title={supported(b.Action) ? b.Desc : 'Not in the web UI'}>
                   <kbd className="min-w-[8em] shrink-0 text-center">{b.NoPrefix ? '' : display(km.prefix) + ' '}{display(b.Key)}</kbd><span className="min-w-0 [overflow-wrap:anywhere]">{b.Desc}</span>
                 </div>
               ))}
@@ -999,7 +999,7 @@ export function Help({ km, onClose }: { km: Meta['keymap']; onClose: () => void 
 
 // Text colour that reads on the connection's colour; non-hex colours fall back to the default.
 
-const ITEM_BTN = 'btn-ghost text-[11px] px-1.5'
+const ITEM_BTN = 'btn-ghost text-caption px-1.5'
 
 // History and saved queries. Click an item to open it in a new tab; the buttons run it, copy it, insert it into the open editor,
 // save it to Queries (history) or rename / delete it. Saved queries group by folder, like the sidebar's objects.
@@ -1100,21 +1100,21 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
       {kind === 'history' && <input className="mx-2.5 mt-2 mb-1 bg-panel border-transparent" placeholder="Search history" aria-label="Search history" value={q} onChange={(e) => setQ(e.target.value)} />}
       {kind === 'queries' && <div className="px-2.5 pt-2 pb-1"><Select aria-label="Sort queries" className="w-full bg-panel border-transparent" value={sort} onChange={(v) => setSort(v as typeof sort)} options={[{ value: 'name', label: 'Sort by name' }, { value: 'modified', label: 'Sort by modified' }, { value: 'created', label: 'Sort by created' }]} /></div>}
       <div className="overflow-auto flex-1">
-        {(kind === 'history' ? hist : saved).error && <div className="text-del p-2.5 text-[12.5px]">{(kind === 'history' ? hist : saved).error!.message} <button className="btn-ghost" onClick={() => (kind === 'history' ? hist : saved).refetch()}>Retry</button></div>}
-        {kind === 'history' && hist.data?.length === 0 && <p className="m-0 px-3 py-3 font-sans text-[13px] text-ink-2">{q ? 'No statement in the history matches.' : 'Nothing has run on this connection yet. Statements you run and changes you send are kept here.'}</p>}
-        {kind === 'queries' && saved.data && list.length === 0 && <p className="m-0 px-3 py-3 font-sans text-[13px] text-ink-2">No saved queries yet. Use Save query in the editor to keep one, or Import… to add a .sql file.</p>}
+        {(kind === 'history' ? hist : saved).error && <div className="text-del p-2.5 text-body">{(kind === 'history' ? hist : saved).error!.message} <button className="btn-ghost" onClick={() => (kind === 'history' ? hist : saved).refetch()}>Retry</button></div>}
+        {kind === 'history' && hist.data?.length === 0 && <p className="m-0 px-3 py-3 font-sans text-body text-ink-2">{q ? 'No statement in the history matches.' : 'Nothing has run on this connection yet. Statements you run and changes you send are kept here.'}</p>}
+        {kind === 'queries' && saved.data && list.length === 0 && <p className="m-0 px-3 py-3 font-sans text-body text-ink-2">No saved queries yet. Use Save query in the editor to keep one, or Import… to add a .sql file.</p>}
         {kind === 'history' && (hist.data ?? []).map((h) => (
-          <div key={h.id} className={HIST} tabIndex={0} onClick={() => onUse(h.sql)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(h.sql); else menuKey(e, { h: { id: h.id, sql: h.sql } }) } }} onContextMenu={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><pre className={HIST_PRE}>{h.sql}</pre><div className="text-ink-2 text-[11.5px]">{new Date(h.time).toLocaleString()}{h.db && ` · ${h.db}`}{h.unknown && <span title="The server did not confirm this commit: look at the rows to see whether it was saved"> · may or may not be saved</span>}</div>
+          <div key={h.id} className={HIST} tabIndex={0} onClick={() => onUse(h.sql)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(h.sql); else menuKey(e, { h: { id: h.id, sql: h.sql } }) } }} onContextMenu={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><pre className={HIST_PRE}>{h.sql}</pre><div className="text-ink-2 text-caption">{new Date(h.time).toLocaleString()}{h.db && ` · ${h.db}`}{h.unknown && <span title="The server did not confirm this commit: look at the rows to see whether it was saved"> · may or may not be saved</span>}</div>
             <div className="flex flex-wrap gap-0.5 mt-1" onClick={(e) => e.stopPropagation()}>
               <button className={ITEM_BTN} onClick={() => rerun(h)}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label="Actions for this statement" onClick={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><Icon n="more" /></button><button className={`${ITEM_BTN} btn-danger`} onClick={() => delHistory(h.id)}>Delete</button>
             </div></div>
         ))}
-        {kind === 'queries' && dragQ && <div className="px-3 py-2 text-[12px] text-ink-2 border-b border-dashed border-accent" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); moveQuery({ Path: dragQ }, ''); setDragQ(null) }}>Drop here to take it out of its folder</div>}
+        {kind === 'queries' && dragQ && <div className="px-3 py-2 text-small text-ink-2 border-b border-dashed border-accent" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); moveQuery({ Path: dragQ }, ''); setDragQ(null) }}>Drop here to take it out of its folder</div>}
         {kind === 'queries' && list.map((s, k) => (
           <Fragment key={s.Path}>
-            {s.Folder && s.Folder !== list[k - 1]?.Folder && <button className={`flex items-center gap-1.5 w-full px-3 py-1.5 text-left text-[12px] text-ink-2 border-0 border-b border-rule bg-panel ${dragQ ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} onDragOver={(e) => { if (dragQ) e.preventDefault() }} onDrop={(e) => { if (dragQ) { e.preventDefault(); moveQuery({ Path: dragQ }, s.Folder); setDragQ(null) } }} aria-expanded={!shut.has(s.Folder)} onClick={() => setShut((o) => { const n = new Set(o); n.has(s.Folder) ? n.delete(s.Folder) : n.add(s.Folder); return n })}><span aria-hidden>{shut.has(s.Folder) ? '▸' : '▾'}</span>{s.Folder}<span className="ml-auto text-ink-3">{list.filter((x) => x.Folder === s.Folder).length}</span></button>}
-            {!shut.has(s.Folder) && <div className={HIST} tabIndex={0} draggable={!s.Shared} onDragStart={() => setDragQ(s.Path)} onDragEnd={() => setDragQ(null)} onClick={() => onUse(s.SQL, s)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(s.SQL, s); else menuKey(e, { s }) } }} onContextMenu={(e) => openMenu(e, { s })}><strong className="flex items-center gap-1 mb-1 font-medium"><span className="flex-1 min-w-0 truncate">{s.Name}{s.Shared && <span className="ml-2 text-ink-3 text-[11px] font-normal">shared</span>}</span>
-              <button className="btn-ghost text-[11px]" title="Open the folder of this file in the file manager (a download-free copy of the path when the browser is on another machine)" onClick={(e) => { e.stopPropagation(); reveal(s.Path) }}>Reveal</button></strong><pre className={HIST_PRE}>{s.SQL}</pre>
+            {s.Folder && s.Folder !== list[k - 1]?.Folder && <button className={`flex items-center gap-1.5 w-full px-3 py-1.5 text-left text-small text-ink-2 border-0 border-b border-rule bg-panel ${dragQ ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} onDragOver={(e) => { if (dragQ) e.preventDefault() }} onDrop={(e) => { if (dragQ) { e.preventDefault(); moveQuery({ Path: dragQ }, s.Folder); setDragQ(null) } }} aria-expanded={!shut.has(s.Folder)} onClick={() => setShut((o) => { const n = new Set(o); n.has(s.Folder) ? n.delete(s.Folder) : n.add(s.Folder); return n })}><span aria-hidden>{shut.has(s.Folder) ? '▸' : '▾'}</span>{s.Folder}<span className="ml-auto text-ink-3">{list.filter((x) => x.Folder === s.Folder).length}</span></button>}
+            {!shut.has(s.Folder) && <div className={HIST} tabIndex={0} draggable={!s.Shared} onDragStart={() => setDragQ(s.Path)} onDragEnd={() => setDragQ(null)} onClick={() => onUse(s.SQL, s)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(s.SQL, s); else menuKey(e, { s }) } }} onContextMenu={(e) => openMenu(e, { s })}><strong className="flex items-center gap-1 mb-1 font-medium"><span className="flex-1 min-w-0 truncate">{s.Name}{s.Shared && <span className="ml-2 text-ink-3 text-caption font-normal">shared</span>}</span>
+              <button className="btn-ghost text-caption" title="Open the folder of this file in the file manager (a download-free copy of the path when the browser is on another machine)" onClick={(e) => { e.stopPropagation(); reveal(s.Path) }}>Reveal</button></strong><pre className={HIST_PRE}>{s.SQL}</pre>
               <div className="flex flex-wrap gap-0.5" onClick={(e) => e.stopPropagation()}>
                 <button className={ITEM_BTN} onClick={() => onUse(s.SQL, s)}>Open</button><button className={ITEM_BTN} onClick={() => onRun(s.SQL)}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label={`Actions for ${s.Name}`} onClick={(e) => openMenu(e, { s })}><Icon n="more" /></button>
               </div></div>}

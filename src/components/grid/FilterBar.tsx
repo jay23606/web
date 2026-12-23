@@ -84,8 +84,8 @@ export function FilterBar({ sid, obj, value, columns, operators, onApply, onExpo
         <button className="btn-ghost" onClick={clearAll} title="Remove every filter and show all rows (Alt+C)">{L('filter_clear_all', 'Clear all')}</button>
         {onExport && <button className="btn-ghost" onClick={exportRows} title="Export the rows these filters match (Alt+E)">{L('filter_export', 'Export filtered rows')}</button>}
       </div>
-      {sql && <div className="flex items-start gap-2 border border-rule-2 bg-canvas p-2 rounded-[2px] motion-safe:animate-rise" role="status" aria-label="Generated WHERE clause">
-        <pre className={`flex-1 min-w-0 m-0 whitespace-pre-wrap wrap-anywhere text-[12px] ${sql.err ? 'text-del' : ''}`}>{sql.err ? sql.text : sql.text ? 'WHERE ' + sql.text : 'No active filters: no WHERE clause.'}</pre>
+      {sql && <div className="flex items-start gap-2 border border-rule-2 bg-canvas p-2 rounded-sm motion-safe:animate-rise" role="status" aria-label="Generated WHERE clause">
+        <pre className={`flex-1 min-w-0 m-0 whitespace-pre-wrap wrap-anywhere text-small ${sql.err ? 'text-del' : ''}`}>{sql.err ? sql.text : sql.text ? 'WHERE ' + sql.text : 'No active filters: no WHERE clause.'}</pre>
         {!sql.err && sql.text && <button onClick={() => copyText(sql.text)}>Copy</button>}<button className="btn-ghost" onClick={() => setSql(null)} aria-label="Close"><Icon n="x" /></button></div>}
     </div>
   )

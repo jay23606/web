@@ -562,7 +562,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       <div className="toolbar bg-canvas" role="toolbar" aria-label="Table toolbar">
         <div className="tool-group">
         <button onClick={reload} title="Reload the rows">Reload</button>
-        {view === 'data' && <button className={showBar ? 'btn-on' : ''} aria-pressed={showBar} onClick={() => setShowBar(!showBar)} title={showBar ? 'Hide the filter bar' : 'Show the filter bar'}>Filters{nActive > 0 && <span className="ml-1.5 inline-block min-w-[16px] px-1 rounded-[2px] bg-accent text-on-accent text-[10.5px] leading-[15px] text-center font-semibold align-[1px]">{nActive}</span>}</button>}
+        {view === 'data' && <button className={showBar ? 'btn-on' : ''} aria-pressed={showBar} onClick={() => setShowBar(!showBar)} title={showBar ? 'Hide the filter bar' : 'Show the filter bar'}>Filters{nActive > 0 && <span className="ml-1.5 inline-block min-w-[16px] px-1 rounded-sm bg-accent text-on-accent text-caption leading-[15px] text-center font-semibold align-[1px]">{nActive}</span>}</button>}
         {view === 'data' && <ColumnsMenu all={colNames} hidden={hidden} onChange={change<string[]>(setHidden)} ref={colsMenu} />}
         <Select className="bg-raised border-transparent" aria-label="View" value={view} onChange={(v) => setView(v as View)} options={[{ value: 'data', label: 'Data' }, { value: 'structure', label: 'Structure' }, { value: 'ddl', label: 'DDL' }, ...(info.caps.Document ? [{ value: 'json', label: 'JSON' }, { value: 'tree', label: 'Tree' }] : [])]} />
         {view === 'data' && <button onClick={openFind} title="Find in the loaded rows (/)">Find</button>}
@@ -591,8 +591,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {showBar && view === 'data' && <FilterBar menu={meta.menus?.filter_bar} sid={sid} obj={obj} value={filters} columns={meta.config.table.FilterColumnSort === 'name' ? [...colNames].sort((a, b) => a.localeCompare(b)) : colNames} operators={ops} onApply={change<FilterSet>(setFilters)} onExport={openExport} active={active} defaults={{ column: cfg<string>(meta, 'table', 'filterDefaultColumn', ''), operator: cfg<string>(meta, 'table', 'filterDefaultOperator', '') }} pk={cols.data?.find((c) => c.PK)?.Name} />}
       {find && view === 'data' && res && <FindBar value={find} columns={colNames2} editable={!!res.editable && !stale} onChange={setFind} onStep={stepFind} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
       {(rowsQ.isFetching || cols.isLoading) && <div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] after:absolute after:inset-0 after:w-[40%] after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Loading rows" />}
-      {!res && !loadErr && <div className="p-2.5 text-[12.5px] text-ink-2">Loading rows…</div>}
-      {loadErr && <div className="p-2.5 text-[12.5px]" role="alert">
+      {!res && !loadErr && <div className="p-2.5 text-body text-ink-2">Loading rows…</div>}
+      {loadErr && <div className="p-2.5 text-body" role="alert">
         {downHint(loadErr.message) && <p className="m-0 mb-1.5 text-ink">{downHint(loadErr.message)}</p>}
         <div className="text-del whitespace-pre-wrap wrap-anywhere">{loadErr.message}</div>
         <button className="mt-2" onClick={reload}>Try again</button>
@@ -600,7 +600,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {view === 'data' && res && (
         <div className="flex-1 min-h-0 flex">
           <Grid colRef={colRef} columns={res.columns} rows={rows} sort={sort} onSort={onSort} edited={editedAll} editable={res.editable && !stale} onOpen={openCell} pretty={!!meta.config.table.AutoPrettyJSON}
-            empty={<div className="sticky left-0 py-14 px-8 max-w-[46ch] text-ink-2 text-[15px] leading-normal font-sans">
+            empty={<div className="sticky left-0 py-14 px-8 max-w-[46ch] text-ink-2 text-title leading-normal font-sans">
               <p className="m-0">{hasActive ? 'No rows match these filters.' : res.editable ? 'This table has no rows yet.' : 'This table has no rows.'}</p>
               <p className="mt-3 mb-0 flex gap-2">{hasActive ? <button onClick={() => change<FilterSet>(setFilters)({ Filters: [], Or: false })}>Clear the filters</button> : res.editable ? <button className="btn-primary" onClick={addRow}>Add a row</button> : null}</p>
             </div>}
@@ -628,7 +628,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         <div className="relative border-t border-rule-2 bg-panel flex flex-col max-h-[clamp(96px,var(--tray-h,182px),70%)] font-mono motion-safe:animate-rise" role="region" aria-label="Staged changes">
           {trayOpen && <Splitter pane="tray" edge="top" label="Resize staged changes" />}
           <div className="flex flex-wrap items-center gap-2 px-2.5 py-2">
-            <strong className="flex-none font-medium text-[13px]"><b className="inline-block min-w-[22px] px-1.5 mr-1.5 rounded-[2px] bg-edit text-on-edit text-center font-semibold">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
+            <strong className="flex-none font-medium text-body"><b className="inline-block min-w-[22px] px-1.5 mr-1.5 rounded-sm bg-edit text-on-edit text-center font-semibold">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
             <span className="flex-1 min-w-0 text-ink-2 truncate max-[760px]:hidden">Nothing is sent until you choose Send changes.</span>
             <div className="tool-group">
             <button onClick={() => setTrayOpen(!trayOpen)} aria-expanded={trayOpen}>{trayOpen ? 'Hide list' : 'Show list'}</button>
@@ -638,9 +638,9 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
             </div>
           </div>
           {trayOpen && (
-            <div className="flex-1 min-h-0 overflow-auto border-t border-rule px-2.5 pt-1.5 pb-2.5 text-[11.5px] font-mono">
+            <div className="flex-1 min-h-0 overflow-auto border-t border-rule px-2.5 pt-1.5 pb-2.5 text-caption font-mono">
               {marks.map((m) => (
-                <div className="flex gap-2.5 items-baseline py-[3px] px-1 -mx-1 rounded-[2px] hover:bg-raised" key={m.id}>
+                <div className="flex gap-2.5 items-baseline py-[3px] px-1 -mx-1 rounded-sm hover:bg-raised" key={m.id}>
                   <span className="flex-1 min-w-0 wrap-anywhere whitespace-nowrap overflow-hidden text-ellipsis" title={m.kind === 'insert' ? m.detail : m.kind === 'update' ? `${m.from ?? 'NULL'}\n→ ${m.to ?? 'NULL'}` : undefined}>
                     {m.kind === 'insert' && <><span className="text-new font-bold">+ </span>{clip(m.detail ?? '', 160)}</>}
                     {m.kind === 'delete' && <del className="text-del decoration-1">remove {m.where}</del>}
@@ -654,7 +654,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         </div>
       )}
       {view === 'data' && (
-        <div className="toolbar bg-canvas border-b-0! border-t border-rule text-[12px] text-ink-2">
+        <div className="toolbar bg-canvas border-b-0! border-t border-rule text-small text-ink-2">
           <button disabled={offset === 0} onClick={() => change<number>(setOffset)(Math.max(0, offset - page))} aria-label="Previous page" title="Previous page">‹ Prev</button>
           <span className="tabular-nums">{res && !res.cells.length ? <span className="text-ink">No rows</span> : <span className="text-ink">{from.toLocaleString()}–{to.toLocaleString()}</span>}{total && !(res && !res.cells.length) ? <> of <span className="text-ink" title={total.exact ? 'Exact count' : 'Estimated from the table statistics'}>{total.exact ? '' : '≈'}{total.n.toLocaleString()}</span></> : ''}</span>
           <button disabled={!hasNext} onClick={() => change<number>(setOffset)(offset + page)} aria-label="Next page" title="Next page">Next ›</button>
@@ -703,14 +703,14 @@ function ColumnsMenu({ all, hidden, onChange, ref }: { all: string[]; hidden: st
       {open && <Layer onClose={() => setOpen(null)}>
       <div className={`${MENU} w-64 p-2 flex flex-col gap-1`} style={open} role="dialog" aria-label="Columns to show" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(null); btn.current?.focus() } }}>
         {all.length > 8 ? <input autoFocus className="w-full bg-canvas" placeholder="Find a column" aria-label="Find a column" value={q} onChange={(e) => setQ(e.target.value)} /> : null}
-        <div className="flex gap-1 text-[11.5px]"><button className="btn-ghost" onClick={() => onChange([])} disabled={!hidden.length}>Show all</button><button className="btn-ghost" onClick={() => onChange(all.slice(1))} disabled={all.length < 2} title="Keep only the first column">Hide all</button></div>
+        <div className="flex gap-1 text-caption"><button className="btn-ghost" onClick={() => onChange([])} disabled={!hidden.length}>Show all</button><button className="btn-ghost" onClick={() => onChange(all.slice(1))} disabled={all.length < 2} title="Keep only the first column">Hide all</button></div>
         <div className="max-h-[300px] overflow-auto">
           {shown.map((c) => (
-            <label key={c} className="flex items-center gap-2 px-1 py-0.5 rounded-[2px] hover:bg-raised cursor-pointer"><input type="checkbox" checked={!hidden.includes(c)} disabled={!hidden.includes(c) && all.length - hidden.length <= 1} onChange={(e) => onChange(e.target.checked ? hidden.filter((h) => h !== c) : [...hidden, c])} /><span className="truncate">{c}</span></label>
+            <label key={c} className="flex items-center gap-2 px-1 py-0.5 rounded-sm hover:bg-raised cursor-pointer"><input type="checkbox" checked={!hidden.includes(c)} disabled={!hidden.includes(c) && all.length - hidden.length <= 1} onChange={(e) => onChange(e.target.checked ? hidden.filter((h) => h !== c) : [...hidden, c])} /><span className="truncate">{c}</span></label>
           ))}
           {!shown.length && <div className="px-1 py-1 text-ink-2">No column matches.</div>}
         </div>
-        <div className="text-[11.5px] text-ink-3 px-1">Hidden columns stay hidden next time you open this table.</div>
+        <div className="text-caption text-ink-3 px-1">Hidden columns stay hidden next time you open this table.</div>
       </div>
       </Layer>}
     </>
@@ -726,7 +726,7 @@ function Structure({ sid, refQ, caps, columns, section, obj, total, notify, onPl
   const move = async (name: string, to: number) => { try { onPlan(await planMoveColumn(sid, obj, name, to)) } catch (e) { notify(e instanceof Error ? e.message : String(e)) } }
   useEffect(() => { if (section) document.getElementById('sec-' + section)?.scrollIntoView({ block: 'start' }) }, [section, idx.data, trg.data])
   return (
-    <div className="px-4 py-3 overflow-auto [&_h4]:mt-4 [&_h4]:mb-1.5 [&_h4:first-child]:mt-0 [&_h4]:text-[13px] [&_h4]:text-ink-2 [&_table]:border-collapse [&_table]:mb-2.5 [&_table]:text-[12px] [&_table]:font-mono [&_:is(th,td)]:text-left [&_:is(th,td)]:py-1 [&_:is(th,td)]:pr-[18px] [&_:is(th,td)]:pl-0 [&_:is(th,td)]:border-b [&_td]:border-rule [&_th]:border-rule-2 [&_th]:font-sans [&_th]:font-medium [&_th]:text-ink-2" data-ctx="structure">
+    <div className="px-4 py-3 overflow-auto [&_h4]:mt-4 [&_h4]:mb-1.5 [&_h4:first-child]:mt-0 [&_h4]:text-body [&_h4]:text-ink-2 [&_table]:border-collapse [&_table]:mb-2.5 [&_table]:text-small [&_table]:font-mono [&_:is(th,td)]:text-left [&_:is(th,td)]:py-1 [&_:is(th,td)]:pr-[18px] [&_:is(th,td)]:pl-0 [&_:is(th,td)]:border-b [&_td]:border-rule [&_th]:border-rule-2 [&_th]:font-sans [&_th]:font-medium [&_th]:text-ink-2" data-ctx="structure">
       <h4>Overview</h4>
       <table><tbody>
         <tr><td>Name</td><td>{obj.Schema ? `${obj.Schema}.` : ''}{obj.Name}</td></tr>
@@ -754,5 +754,5 @@ function Structure({ sid, refQ, caps, columns, section, obj, total, notify, onPl
 
 function Ddl({ sid, refQ, nonce }: { sid: string; refQ: string; nonce: number }) {
   const q = useQuery({ queryKey: ['ddl', sid, refQ, nonce], queryFn: () => api<{ text: string }>('GET', `/sessions/${sid}/object/ddl${refQ}`), gcTime: 0 })
-  return <pre className={`flex-1 overflow-auto m-0 px-4 py-3 text-[12px] leading-[1.5] whitespace-pre-wrap ${q.error ? 'text-del' : ''}`} data-ctx="structure">{q.error ? q.error.message : q.data?.text ?? 'Loading…'}</pre>
+  return <pre className={`flex-1 overflow-auto m-0 px-4 py-3 text-small leading-[1.5] whitespace-pre-wrap ${q.error ? 'text-del' : ''}`} data-ctx="structure">{q.error ? q.error.message : q.data?.text ?? 'Loading…'}</pre>
 }

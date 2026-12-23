@@ -8,7 +8,7 @@ export function Triggers({ sid, obj, list, notify, onSql }: { sid: string; obj: 
   return (
     <>
       <h4 id="sec-triggers">Triggers</h4>
-      {list !== undefined && !list?.length ? <p className="m-0 mb-2 text-ink-2 text-[12.5px]">This table has no triggers.</p>
+      {list !== undefined && !list?.length ? <p className="m-0 mb-2 text-ink-2 text-body">This table has no triggers.</p>
         : <table><tbody>{(list ?? []).map((t) => <tr key={t.Name + t.Event}><td>{t.Name}</td><td>{t.Timing} {t.Event}</td>{onSql && <td><button className="btn-ghost" aria-label={`Edit trigger ${t.Name}`} onClick={() => script(t.Name)}>Edit</button></td>}</tr>)}</tbody></table>}
       {onSql && <button onClick={() => script('')}>New trigger</button>}
     </>

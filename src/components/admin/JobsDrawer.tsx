@@ -52,19 +52,19 @@ export function JobsDrawer({ sid, jobs, items, notify, onClose, refetch }: { sid
         <button className="btn-ghost" disabled={!jobs.some((j) => j.done)} onClick={() => Promise.all(jobs.filter((j) => j.done).map((j) => api('DELETE', `/sessions/${sid}/jobs/${j.id}`).catch(() => {}))).then(refetch)}>Dismiss finished</button>
         <button className="btn-ghost" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
       <div className="overflow-auto flex-1">
-        {error && <div className="p-3 text-[12.5px] text-del font-sans" role="alert">Could not load jobs: {msg(error)}</div>}
-        {!jobs.length && !error && <div className="p-3 text-[12.5px] text-ink-2 font-sans">Imports, exports, backups, restores and searches show up here while they run.</div>}
+        {error && <div className="p-3 text-body text-del font-sans" role="alert">Could not load jobs: {msg(error)}</div>}
+        {!jobs.length && !error && <div className="p-3 text-body text-ink-2 font-sans">Imports, exports, backups, restores and searches show up here while they run.</div>}
         {[...jobs].sort((a, b) => b.created.localeCompare(a.created)).map((j) => (
-          <div key={j.id} className="px-3 py-2.5 border-b border-rule text-[12px]">
+          <div key={j.id} className="px-3 py-2.5 border-b border-rule text-small">
             <div className="flex items-center gap-2"><span className="chip">{j.kind}</span><span className="flex-1 min-w-0 truncate" title={j.title}>{j.title || j.id}</span>
               <span className={j.err ? 'text-del' : j.done ? 'text-new' : 'text-ink-2'}>{j.err ? 'failed' : j.done ? 'done' : 'running'}</span></div>
             {!j.done && <div className="relative h-[3px] mt-2 bg-raised overflow-hidden" role="progressbar" aria-label={`${j.title} progress`} aria-valuenow={j.progress >= 0 ? Math.round(j.progress * 100) : undefined} aria-valuemin={0} aria-valuemax={100}>
               {j.progress >= 0 ? <div className="absolute inset-y-0 left-0 bg-accent" style={{ width: `${Math.min(100, j.progress * 100)}%` }} /> : <div className="absolute inset-y-0 w-2/5 bg-accent motion-safe:animate-slide" />}</div>}
             {j.err && <div className="mt-1.5 text-del wrap-anywhere">{j.err}</div>}
-            {!!j.lines?.length && <pre className="m-0 mt-1.5 max-h-[5.5em] overflow-auto text-[11px] text-ink-2 whitespace-pre-wrap">{j.lines.slice(-4).join('\n')}</pre>}
+            {!!j.lines?.length && <pre className="m-0 mt-1.5 max-h-[5.5em] overflow-auto text-caption text-ink-2 whitespace-pre-wrap">{j.lines.slice(-4).join('\n')}</pre>}
             <div className="flex gap-1 mt-1.5">{menu.filter((it) => show(it, j)).map((it) => {
               const off = whyNot(it)
-              return <button key={it.action} className="btn-ghost text-[11px] px-1.5" disabled={!!off} title={off} onClick={() => run(it, j)}>{it.label}</button>
+              return <button key={it.action} className="btn-ghost text-caption px-1.5" disabled={!!off} title={off} onClick={() => run(it, j)}>{it.label}</button>
             })}</div>
           </div>
         ))}

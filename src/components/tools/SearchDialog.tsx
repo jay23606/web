@@ -46,11 +46,11 @@ export function SearchDialog({ sid, info, onClose, onOpen }: { sid: string; info
         <label className="flex items-center gap-1.5"><input type="radio" name="search-scope" checked={!some} onChange={() => setSome(false)} />All tables</label>
         <label className="flex items-center gap-1.5"><input type="radio" name="search-scope" checked={some} onChange={() => setSome(true)} />Selected tables</label>
       </div>
-      {more.cut && <div className="mt-1.5 text-[12.5px] text-edit">Only the {tables.length.toLocaleString()} listed keys{more.total === undefined ? '' : ` of ${more.total.toLocaleString()}`} are searched.</div>}
-      {some && <div className="border border-rule max-h-[140px] overflow-auto p-1.5 text-[12.5px]">
+      {more.cut && <div className="mt-1.5 text-body text-edit">Only the {tables.length.toLocaleString()} listed keys{more.total === undefined ? '' : ` of ${more.total.toLocaleString()}`} are searched.</div>}
+      {some && <div className="border border-rule max-h-[140px] overflow-auto p-1.5 text-body">
         {tables.map((t) => <label key={t} className="flex items-center gap-1.5"><input type="checkbox" checked={picked.includes(t)} onChange={(e) => setPicked(e.target.checked ? [...picked, t] : picked.filter((x) => x !== t))} />{t}</label>)}
       </div>}
-      {job && <div className="mt-3 text-[12.5px]" role="status">{job.checked}/{job.total} tables{running ? (paused ? ', paused' : '…') : job.hits.length ? '' : job.checked < job.total ? '. Stopped before the end: no matches in the tables searched.' : '. No matches.'}</div>}
+      {job && <div className="mt-3 text-body" role="status">{job.checked}/{job.total} tables{running ? (paused ? ', paused' : '…') : job.hits.length ? '' : job.checked < job.total ? '. Stopped before the end: no matches in the tables searched.' : '. No matches.'}</div>}
       {job && job.hits.length > 0 && <div className="mt-1 border border-rule max-h-[240px] overflow-auto">
         {job.hits.map((h) => (
           <button key={h.ref.Schema + '.' + h.ref.Name} className="flex w-full justify-between gap-3 text-left border-transparent border-b-rule" disabled={!!h.error} title={h.error} onClick={() => { onOpen(h.ref, h.filters); onClose() }}>

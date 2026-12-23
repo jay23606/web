@@ -37,8 +37,15 @@ export function onAccent(hex: string) {
 
 // applyTheme sets data-theme from theme.name (the server resolves named palettes to dark | light | auto; auto follows
 // prefers-color-scheme), the colour overrides, and the [web] font size and line height on the root.
+let applied = '' // what the page wears now: a change of it repaints at once, with every colour transition off for that frame
 export function applyTheme(t: Meta['theme'] | undefined, web?: Meta['web']) {
   const root = document.documentElement
+  const sig = JSON.stringify([t?.Name, t?.Colors])
+  if (applied && applied !== sig) {
+    root.setAttribute('data-theme-switch', '')
+    requestAnimationFrame(() => requestAnimationFrame(() => root.removeAttribute('data-theme-switch')))
+  }
+  applied = sig
   if (t?.Name === 'light' || t?.Name === 'dark') root.dataset.theme = t.Name
   else delete root.dataset.theme
   for (const [k, vars] of Object.entries(VARS)) {

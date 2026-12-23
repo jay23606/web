@@ -83,7 +83,7 @@ export function Select({ value, options, onChange, className = '', id, title, di
             {!long && !opts.length && <div className="px-2 py-1 text-ink-3">No options</div>}
             {shown.map((o, i) => (
               <button key={o.value} type="button" role="menuitemradio" aria-checked={o.value === value} autoFocus={!long && (o.value === value || (!cur && i === 0))} ref={long && !t && o.value === value ? (el) => el?.scrollIntoView({ block: 'center' }) : undefined} className={`${ITEM} ${o.value === value ? 'btn-on' : ''}`} onClick={() => pick(o.value)}>
-                <span className={`w-3 flex-none text-[10px] ${o.value === value ? 'text-accent-ink' : 'opacity-0'}`} aria-hidden>●</span><span className="flex-1 min-w-0 whitespace-normal [overflow-wrap:anywhere]">{o.label}</span>
+                <span className={`w-3 flex-none text-caption ${o.value === value ? 'text-accent-ink' : 'opacity-0'}`} aria-hidden>●</span><span className="flex-1 min-w-0 whitespace-normal [overflow-wrap:anywhere]">{o.label}</span>
               </button>
             ))}
           </div>

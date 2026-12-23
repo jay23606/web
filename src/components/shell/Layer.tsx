@@ -94,20 +94,22 @@ export function menuKeys(e: React.KeyboardEvent<HTMLElement>) {
 }
 
 // MENU is the panel of a menu inside a Layer: fixed to the viewport, above the backdrop.
-export const MENU = 'popover motion-safe:animate-pop fixed z-[71] overflow-auto p-1.5 font-mono text-[12.5px]'
+// Its labels are interface text; an item that names a database object adds font-mono itself.
+export const MENU = 'popover motion-safe:animate-pop fixed z-[71] overflow-auto p-1 text-body'
 
 // at places a menu under an anchor (its opener's rectangle), flipping above it when the bottom of the window is near,
-// and keeps it inside the window sideways.
+// and keeps it inside the window sideways. The menu grows from the corner that touches its opener.
 export function at(r: { left: number; right: number; top: number; bottom: number }, opts: { width?: number; height?: number; alignRight?: boolean } = {}): CSSProperties {
   const w = opts.width ?? 240, h = opts.height ?? 260, gap = 4
   const left = Math.max(4, Math.min(opts.alignRight ? r.right - w : r.left, window.innerWidth - w - 4))
   const below = window.innerHeight - r.bottom
-  if (below < h && r.top > below) return { left, bottom: window.innerHeight - r.top + gap, maxHeight: r.top - gap - 4 }
-  return { left, top: r.bottom + gap, maxHeight: below - gap - 4 }
+  const side = opts.alignRight ? 'right' : 'left'
+  if (below < h && r.top > below) return { left, bottom: window.innerHeight - r.top + gap, maxHeight: r.top - gap - 4, transformOrigin: `bottom ${side}` }
+  return { left, top: r.bottom + gap, maxHeight: below - gap - 4, transformOrigin: `top ${side}` }
 }
 
-// atPoint places a context menu at the pointer, kept inside the window.
+// atPoint places a context menu at the pointer, kept inside the window. It is opened all day, so it does not animate in.
 export function atPoint(x: number, y: number, opts: { width?: number; height?: number } = {}): CSSProperties {
   const w = opts.width ?? 240, h = Math.min(opts.height ?? 260, window.innerHeight * 0.8)
-  return { left: Math.max(4, Math.min(x, window.innerWidth - w - 4)), top: Math.max(4, Math.min(y, window.innerHeight - h - 4)), maxHeight: 'calc(100vh - 8px)' }
+  return { left: Math.max(4, Math.min(x, window.innerWidth - w - 4)), top: Math.max(4, Math.min(y, window.innerHeight - h - 4)), maxHeight: 'calc(100vh - 8px)', animation: 'none' }
 }

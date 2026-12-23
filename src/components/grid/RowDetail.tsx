@@ -44,9 +44,9 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
       <Splitter pane="dr" edge="left" label="Resize the side panel" />
       <div className="toolbar bg-canvas"><strong className="flex-1 min-w-[7em] truncate font-medium">Row details</strong><button className="btn-ghost" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
       <input className="mx-2.5 mt-2 mb-1 bg-panel border-transparent" aria-label="Search for field" placeholder="Search for field…" value={fieldQ} onChange={(e) => onFieldQ(e.target.value)} />
-      {rows > 1 && editable && <div className="mx-2.5 mb-1 text-[12px] text-ink-2" role="status">{rows} rows selected: an edit changes this field in all of them.</div>}
+      {rows > 1 && editable && <div className="mx-2.5 mb-1 text-small text-ink-2" role="status">{rows} rows selected: an edit changes this field in all of them.</div>}
       <div className="overflow-auto flex-1">
-        {!hasRow && <div className="p-2.5 text-[12.5px] text-ink-2">Select a row to see its fields.</div>}
+        {!hasRow && <div className="p-2.5 text-body text-ink-2">Select a row to see its fields.</div>}
         {hasRow && columns.map((c, i) => {
           const ed = edited?.[c.name], hit = best === c.name || (!best && follow === c.name)
           const val = show(ed, cells[i])
@@ -54,15 +54,15 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
           return (
             <div key={c.name} ref={hit ? hitRef : undefined} className={`px-3 py-2 border-b border-rule ${editable && !open ? 'cursor-pointer hover:bg-panel' : ''} ${ed !== undefined ? 'shadow-[inset_3px_0_0_var(--edit)]' : ''} ${hit ? 'bg-raised' : ''}`}
               onClick={() => !open && begin(c.name, val)} title={editable && !open ? 'Click to edit' : undefined}>
-              <div className="text-[12px] text-ink-2 mb-[3px] flex items-baseline gap-1">{c.pk && <span className="text-accent-ink">◆</span>}<span>{c.name}</span><span className="text-ink-3 text-[11px] flex-1 min-w-0">{c.type}</span>
+              <div className="text-small text-ink-2 mb-[3px] flex items-baseline gap-1">{c.pk && <span className="text-accent-ink">◆</span>}<span>{c.name}</span><span className="text-ink-3 text-caption flex-1 min-w-0">{c.type}</span>
                 {editable && <button className="btn-ghost px-1" aria-label={`Open ${c.name} in the editor`} title="Open in the editor" onClick={(e) => { e.stopPropagation(); setEditing(null); onOpen(c.name) }}>⤢</button>}</div>
               {open ? (
                 <div onClick={(e) => e.stopPropagation()}>
                   {/* JSON keeps the colours it is shown in while it is edited: the textarea's text is transparent over a coloured
                       copy with the same font, padding, wrapping and scroll position (half-typed JSON is coloured token by token) */}
-                  <div className="relative bg-canvas rounded-[2px]">
-                  {/^\s*[[{]/.test(draft) && <pre ref={under} aria-hidden className="absolute inset-0 m-0 overflow-hidden [scrollbar-gutter:stable] border border-transparent px-2 py-[3px] leading-5 font-mono [font-stretch:80%] text-[12px] whitespace-pre-wrap break-words pointer-events-none" dangerouslySetInnerHTML={{ __html: colour(draft, null) + '\n' }} />}
-                  <textarea autoFocus className={`relative block w-full font-mono text-[12px] min-h-[3.5em] max-h-[40vh] resize-y [scrollbar-gutter:stable] ${/^\s*[[{]/.test(draft) ? 'bg-transparent! text-transparent caret-[var(--ink)] selection:bg-[color-mix(in_srgb,var(--accent)_30%,transparent)]' : 'bg-canvas'}`} aria-label={`Value of ${c.name}`} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)}
+                  <div className="relative bg-canvas rounded-sm">
+                  {/^\s*[[{]/.test(draft) && <pre ref={under} aria-hidden className="absolute inset-0 m-0 overflow-hidden [scrollbar-gutter:stable] border border-transparent px-2 py-[3px] leading-5 font-mono [font-stretch:80%] text-small whitespace-pre-wrap break-words pointer-events-none" dangerouslySetInnerHTML={{ __html: colour(draft, null) + '\n' }} />}
+                  <textarea autoFocus className={`relative block w-full font-mono text-small min-h-[3.5em] max-h-[40vh] resize-y [scrollbar-gutter:stable] ${/^\s*[[{]/.test(draft) ? 'bg-transparent! text-transparent caret-[var(--ink)] selection:bg-[color-mix(in_srgb,var(--accent)_30%,transparent)]' : 'bg-canvas'}`} aria-label={`Value of ${c.name}`} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)}
                     onScroll={(e) => { if (under.current) under.current.scrollTop = e.currentTarget.scrollTop }}
                     onBlur={() => commit(c.name, val)}
                     onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setDraft(val ?? ''); setEditing(null) } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commit(c.name, val) } }} />
@@ -76,7 +76,7 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
                   </div>
                 </div>
               ) : (
-                <div className={`font-mono text-[12px] whitespace-pre-wrap wrap-anywhere max-h-[9em] overflow-hidden ${val === null ? 'text-ink-3' : ''}`}>{val === null ? 'NULL' : val.length > SHOWN ? clip(val, SHOWN) : isJsonDoc(val) ? <span dangerouslySetInnerHTML={{ __html: colour(pretty ? prettyJson(val) : val, null) }} /> : pretty ? prettyJson(val) : val}</div>
+                <div className={`font-mono text-small whitespace-pre-wrap wrap-anywhere max-h-[9em] overflow-hidden ${val === null ? 'text-ink-3' : ''}`}>{val === null ? 'NULL' : val.length > SHOWN ? clip(val, SHOWN) : isJsonDoc(val) ? <span dangerouslySetInnerHTML={{ __html: colour(pretty ? prettyJson(val) : val, null) }} /> : pretty ? prettyJson(val) : val}</div>
               )}
             </div>
           )

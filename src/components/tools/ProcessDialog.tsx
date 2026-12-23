@@ -66,7 +66,7 @@ export function ProcessDialog({ sid, info, onClose, notify }: { sid: string; inf
       {q.data && !q.data.supported && <div className="text-ink-2">The process list is not supported by {info.driver}.</div>}
       {q.data?.supported && (q.data.processes.length === 0 ? <div className="text-ink-2">No other processes.</div> : (
         <div className="overflow-auto max-h-[50vh] border border-rule">
-          <table className="text-[12px] font-mono border-collapse w-full">
+          <table className="text-small font-mono border-collapse w-full">
             <thead><tr>
               <th className="p-1 border-b border-rule-2"><input type="checkbox" aria-label="Select all processes" checked={sel.size === procs.length && procs.length > 0} onChange={(e) => setSel(e.target.checked ? new Set(procs.map((p) => p.id)) : new Set())} /></th>
               {HEADS.map(([h, k]) => <th key={k} className="text-left p-1 border-b border-rule-2 font-medium text-ink-2" aria-sort={k === by ? (desc ? 'descending' : 'ascending') : undefined}><button className="btn-ghost p-0 font-medium" title={`Sort by ${h}`} onClick={() => header(k)}>{h}{k === by ? (desc ? ' ▾' : ' ▴') : ''}</button></th>)}

@@ -47,14 +47,14 @@ export function SchedulesDialog({ connection, onClose }: { connection: string; o
       {d && !d.configured && !d.error && (
         <div className="text-ink-2">
           No schedules yet. Add one to config.toml:
-          <pre className="mt-2 p-2 border border-rule font-mono text-[12px] whitespace-pre-wrap">{`[[schedule]]\nname = "failed jobs"\nconnection = "${connection}"\nquery = "SELECT count(*) FROM jobs WHERE state = 'failed'"\nevery = "5m"\nalert = "> 0"            # or "rows > 100", "changed"; leave out for no alert\ntargets = ["ops"]       # optional: the [[alert_target]]s it is sent to\nnotify = "..."          # optional shell command, run when the alert starts\n\n[[alert_target]]\nname = "ops"\ntype = "slack"           # or "webhook", "email"\nurl_cmd = "..."         # a command that prints the webhook URL`}</pre>
+          <pre className="mt-2 p-2 border border-rule font-mono text-small whitespace-pre-wrap">{`[[schedule]]\nname = "failed jobs"\nconnection = "${connection}"\nquery = "SELECT count(*) FROM jobs WHERE state = 'failed'"\nevery = "5m"\nalert = "> 0"            # or "rows > 100", "changed"; leave out for no alert\ntargets = ["ops"]       # optional: the [[alert_target]]s it is sent to\nnotify = "..."          # optional shell command, run when the alert starts\n\n[[alert_target]]\nname = "ops"\ntype = "slack"           # or "webhook", "email"\nurl_cmd = "..."         # a command that prints the webhook URL`}</pre>
         </div>
       )}
       {d?.configured && d.leader === false && <div className="text-ink-2 mb-2">Another manydb is running the schedules; this shows what it logged.</div>}
       {err && <div className="text-del mb-2" role="alert">{err}</div>}
       {d?.configured && (
         <div className="overflow-auto max-h-[60vh] border border-rule">
-          <table className={`text-[12px] font-mono border-collapse w-full ${CARDS}`}>
+          <table className={`text-small font-mono border-collapse w-full ${CARDS}`}>
             <thead><tr>{['Schedule', 'State', 'Last run', 'Result', ''].map((h, i) => <th key={i} className={TH}>{h}</th>)}</tr></thead>
             <tbody>{d.schedules.map((s) => {
               const st = stateOf(s)

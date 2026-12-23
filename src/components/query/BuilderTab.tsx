@@ -97,7 +97,7 @@ export function BuilderTab({ sid, info, meta, tabKey, first, initial, onQuery, s
     const choose = { value: '', label: 'Choose a column' }, blank: On = { column: '', ref: '', refColumn: '' }
     return <>
       <div className={ROW}>
-        <span className="text-ink-3 text-[12px]">on</span>
+        <span className="text-ink-3 text-small">on</span>
         <Select className="bg-canvas min-w-0" aria-label={`Join ${t.alias} on`} value={!t.on.length ? '' : known >= 0 ? String(known) : HAND}
           onChange={(v) => setOn(v === '' ? [] : v === HAND ? [...t.on, blank] : keys[Number(v)])}
           options={[...keys.map((on, k) => ({ value: String(k), label: onText(on) })), { value: HAND, label: 'Choose columns' }, { value: '', label: 'Not joined (cross join)' }]} />
@@ -117,7 +117,7 @@ export function BuilderTab({ sid, info, meta, tabKey, first, initial, onQuery, s
   }
 
   const steps = (
-    <div className="flex-1 min-h-0 min-w-0 overflow-auto font-mono text-[12.5px]">
+    <div className="flex-1 min-h-0 min-w-0 overflow-auto font-mono text-body">
       <Part name="Tables" part="tables">
         {q.tables.map((t, i) => (
           <div key={t.alias} role="group" aria-label={`Table ${t.alias}`} data-row className="flex flex-col gap-1.5 pb-2.5 mb-1 border-b border-rule">
@@ -132,7 +132,7 @@ export function BuilderTab({ sid, info, meta, tabKey, first, initial, onQuery, s
             <Ticks alias={t.alias} loading={tables.isFetching} columns={cols(t.alias)} on={new Set(q.columns.filter((c) => !c.agg && c.table === t.alias).map((c) => c.name))} onToggle={(name) => setQ(toggleColumn(q, t.alias, name))} />
           </div>
         ))}
-        {!q.tables.length && <p className="m-0 font-sans text-[13px] text-ink-2">Add a table to start. The next ones are joined by their foreign keys.</p>}
+        {!q.tables.length && <p className="m-0 font-sans text-body text-ink-2">Add a table to start. The next ones are joined by their foreign keys.</p>}
         <div><button data-add className={q.tables.length ? '' : 'btn-primary'} onClick={() => setAdding(true)}>Add a table</button></div>
         {tables.error && <p role="alert" className="m-0 text-del">{msg(tables.error)}</p>}
       </Part>
@@ -196,13 +196,13 @@ export function BuilderTab({ sid, info, meta, tabKey, first, initial, onQuery, s
   )
   const sqlPane = (
     <section aria-label="SQL" className="flex flex-col min-h-0 min-w-0 max-h-[45%] @min-[860px]:max-h-none @min-[860px]:w-[42%] flex-none border-t @min-[860px]:border-t-0 @min-[860px]:border-l border-rule bg-canvas">
-      <div className="flex-1 min-h-0 overflow-auto text-[12.5px] [&_.cm-line]:px-3!">
+      <div className="flex-1 min-h-0 overflow-auto text-body [&_.cm-line]:px-3!">
         {out?.sql ? <CodeMirror value={out.sql} theme={cmTheme} extensions={SQL_VIEW} editable={false} basicSetup={{ lineNumbers: false, foldGutter: false, highlightActiveLine: false }} />
-          : <p role="status" className="m-0 px-3 py-2.5 font-sans text-[13px] text-ink-2">{out?.error ? `Not ready yet: ${out.error}.` : 'The SQL shows here as you build it.'}</p>}
-        {out?.warnings.map((w) => <p key={w} role="status" className="m-0 px-3 py-1.5 font-sans text-[13px] text-edit">{w}</p>)}
+          : <p role="status" className="m-0 px-3 py-2.5 font-sans text-body text-ink-2">{out?.error ? `Not ready yet: ${out.error}.` : 'The SQL shows here as you build it.'}</p>}
+        {out?.warnings.map((w) => <p key={w} role="status" className="m-0 px-3 py-1.5 font-sans text-body text-edit">{w}</p>)}
         {written.error && <p role="alert" className="m-0 px-3 py-1.5 text-del">{msg(written.error)}</p>}
       </div>
-      <p className="flex-none m-0 px-3 py-1.5 border-t border-rule font-sans text-[12px] text-ink-3">Open it in the editor to change it by hand. What you change there does not go back to the builder.</p>
+      <p className="flex-none m-0 px-3 py-1.5 border-t border-rule font-sans text-small text-ink-3">Open it in the editor to change it by hand. What you change there does not go back to the builder.</p>
     </section>
   )
   return <>
@@ -219,7 +219,7 @@ export function BuilderTab({ sid, info, meta, tabKey, first, initial, onQuery, s
 function Part({ name, part, note, children }: { name: string; part: string; note?: string; children: ReactNode }) {
   return (
     <section aria-label={name} data-part={part} className="flex flex-col gap-1.5 px-3 py-2.5 border-b border-rule">
-      <h3 className="m-0 text-[12.5px] text-ink-2 font-medium">{name}{note && <span className="ml-2.5 font-normal text-ink-3">{note}</span>}</h3>
+      <h3 className="m-0 text-body text-ink-2 font-medium">{name}{note && <span className="ml-2.5 font-normal text-ink-3">{note}</span>}</h3>
       {children}
     </section>
   )

@@ -201,39 +201,39 @@ export function Connections() {
     try { setEdit({ c: { ...blank(), ...(await api<Connection>('POST', '/connections/parse', { url })) }, idx: -1 }); setUrl(''); setMsg('') } catch (e) { setMsg(badUrl(e)) }
   }
 
-  if (conns.error) return <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto pt-10 px-7 pb-20 max-[760px]:pt-7 max-[760px]:px-4 max-[760px]:pb-12"><header className="flex items-baseline gap-4"><h1 className="m-0 text-[36px] leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-[32px] after:content-[''] after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none">manydb</h1></header><p className="mt-[10px] mb-0 max-w-[56ch] text-[15px] text-del">{conns.error.message}</p><footer className="mt-16 text-ink-3 text-[12px]">Open the URL printed by <code>manydb --frontend</code>. It carries the access token.</footer></div></div>
+  if (conns.error) return <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto pt-10 px-7 pb-20 max-[760px]:pt-7 max-[760px]:px-4 max-[760px]:pb-12"><header className="flex items-baseline gap-4"><h1 className="m-0 text-display leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-display after:content-[''] after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none">manydb</h1></header><p className="mt-[10px] mb-0 max-w-[56ch] text-title text-del">{conns.error.message}</p><footer className="mt-16 text-ink-3 text-small">Open the URL printed by <code>manydb --frontend</code>. It carries the access token.</footer></div></div>
   return (
     <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto pt-10 px-7 pb-20 max-[760px]:pt-7 max-[760px]:px-4 max-[760px]:pb-12">
-      <header className="relative flex flex-wrap items-baseline gap-2.5"><Favicon /><Mark size={44} className="absolute -left-[60px] top-0 max-[960px]:hidden" /><h1 className="flex-1 min-w-0 m-0 text-[36px] leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-[32px] after:content-[''] after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none">Connections</h1><div className="flex flex-wrap items-center gap-1.5"><button className="btn-ghost" onClick={() => openSqlFile().then(viewFile)} title="Read a .sql file without connecting">Open file…</button><button className="btn-ghost" onClick={() => setDlg('settings')}>Settings</button>{(meta.data?.login || meta.data?.secure) && <button className="btn-ghost" onClick={() => signOut()} title="Forget the access token in this browser tab">Log out</button>}<button className="btn-ghost" onClick={() => setIo('import')}>Import…</button><button className="btn-ghost" onClick={() => setIo('export')} disabled={!list.length}>Export…</button><button className="btn-primary ml-1" onClick={() => setEdit({ c: blank(), idx: -1 })}>Add connection</button></div></header>
-      <p className="mt-[10px] mb-0 max-w-[56ch] text-[15px] text-ink-2">Pick a database to browse and edit. Each connection's safe mode decides what needs a confirmation or a password before it is sent.</p>
+      <header className="relative flex flex-wrap items-baseline gap-2.5"><Favicon /><Mark size={44} className="absolute -left-[60px] top-0 max-[960px]:hidden" /><h1 className="flex-1 min-w-0 m-0 text-display leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-display after:content-[''] after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none">Connections</h1><div className="flex flex-wrap items-center gap-1.5"><button className="btn-ghost" onClick={() => openSqlFile().then(viewFile)} title="Read a .sql file without connecting">Open file…</button><button className="btn-ghost" onClick={() => setDlg('settings')}>Settings</button>{(meta.data?.login || meta.data?.secure) && <button className="btn-ghost" onClick={() => signOut()} title="Forget the access token in this browser tab">Log out</button>}<button className="btn-ghost" onClick={() => setIo('import')}>Import…</button><button className="btn-ghost" onClick={() => setIo('export')} disabled={!list.length}>Export…</button><button className="btn-primary ml-1" onClick={() => setEdit({ c: blank(), idx: -1 })}>Add connection</button></div></header>
+      <p className="mt-[10px] mb-0 max-w-[56ch] text-title text-ink-2">Pick a database to browse and edit. Each connection's safe mode decides what needs a confirmation or a password before it is sent.</p>
       <form className="flex items-center gap-[10px] mt-6 pb-2 border-b border-accent before:content-['>'] before:text-accent-ink before:[font:500_16px_var(--font-mono)]" onSubmit={(e) => { e.preventDefault(); fromUrl() }}>
-        <input ref={urlBox} className="flex-1 min-w-0 bg-transparent border-0 px-0 py-1.5 text-[16px] leading-[1.3] focus-visible:outline-0" aria-label="Connection URL" placeholder="Paste a connection URL" value={url} onChange={(e) => setUrl(e.target.value)} autoComplete="off" spellCheck={false} />
+        <input ref={urlBox} className="flex-1 min-w-0 bg-transparent border-0 px-0 py-1.5 text-title leading-[1.3] focus-visible:outline-0" aria-label="Connection URL" placeholder="Paste a connection URL" value={url} onChange={(e) => setUrl(e.target.value)} autoComplete="off" spellCheck={false} />
         <button type="submit" disabled={!url.trim()}>Continue</button>
       </form>
       {msg && <p className={`my-[1em] ${/^(Copied|Connected|Connecting|Testing|Paste)/.test(msg) ? 'text-ink-2' : 'text-del'}`} role={/^(Copied|Connected|Connecting|Testing|Paste)/.test(msg) ? 'status' : 'alert'}>{msg}</p>}
       {fail && (
-        <div className="my-[1em] max-w-[72ch] popover border-del/50 px-3.5 py-2.5 text-[13px] motion-safe:animate-rise" role="alert">
+        <div className="my-[1em] max-w-[72ch] popover border-del/50 px-3.5 py-2.5 text-body motion-safe:animate-rise" role="alert">
           <div className="flex items-start gap-3"><div className="flex-1 min-w-0"><div className="text-del font-medium">{fail.head}</div><div className="text-ink-2 mt-0.5">{hint(fail.detail)}</div></div>
             <button className="btn-ghost btn-icon text-ink-3 hover:text-ink -mr-1.5 -mt-1" aria-label="Dismiss" onClick={() => setFail(null)}><Icon n="x" /></button></div>
           <div className="flex flex-wrap items-center gap-2 mt-2">
             {fail.c && !fail.c.Source && <button onClick={() => { const c = fail.c!; setFail(null); setEdit({ c, idx: list.findIndex((o) => o.Name === c.Name) }) }}>Edit connection…</button>}
             {fail.c && <button className="btn-ghost" onClick={() => connect.mutate(fail.c!.Name)}>Try again</button>}
-            <details className="text-[12px] font-mono"><summary className="cursor-pointer text-ink-3 hover:text-ink select-none">Technical details</summary><pre className="m-0 mt-1.5 whitespace-pre-wrap wrap-anywhere text-ink-2 max-h-[30vh] overflow-auto">{fail.detail}</pre></details>
+            <details className="text-small font-mono"><summary className="cursor-pointer text-ink-3 hover:text-ink select-none">Technical details</summary><pre className="m-0 mt-1.5 whitespace-pre-wrap wrap-anywhere text-ink-2 max-h-[30vh] overflow-auto">{fail.detail}</pre></details>
           </div>
         </div>
       )}
       <div className="flex flex-wrap gap-1 mt-[10px]" aria-label="Supported engines">
-        {(meta.data?.drivers ?? []).map((d) => <button key={d} className="flex items-center gap-[7px] py-1 pr-[10px] pl-[7px] bg-transparent text-ink-2 text-[12px] hover:text-ink hover:bg-raised" title={`New ${LABELS[d] ?? d} connection`} onClick={() => setEdit({ c: blank(d), idx: -1 })}><Logo driver={d} size={18} /><span>{LABELS[d] ?? d}</span></button>)}
+        {(meta.data?.drivers ?? []).map((d) => <button key={d} className="flex items-center gap-[7px] py-1 pr-[10px] pl-[7px] bg-transparent text-ink-2 text-small hover:text-ink hover:bg-raised" title={`New ${LABELS[d] ?? d} connection`} onClick={() => setEdit({ c: blank(d), idx: -1 })}><Logo driver={d} size={18} /><span>{LABELS[d] ?? d}</span></button>)}
       </div>
-      {conns.isLoading && <p className="mt-7 mb-0 p-0 text-ink-2 text-[15px] max-w-[48ch]">Loading connections…</p>}
-      {list.length === 0 && !conns.isLoading && <p className="mt-7 mb-0 p-0 text-ink-2 text-[15px] max-w-[48ch]">No connections yet. Paste a URL above, or pick an engine.</p>}
-      {list.length > 1 && <div className="flex items-center gap-2 mt-6 text-[12px] text-ink-2 font-mono"><span className="flex-1">{list.length} connections</span><label className="flex items-center gap-2">Sort by<Select className="bg-raised border-transparent" aria-label="Sort by" value={sortBy} onChange={setSort} options={SORTS} /></label></div>}
+      {conns.isLoading && <p className="mt-7 mb-0 p-0 text-ink-2 text-title max-w-[48ch]">Loading connections…</p>}
+      {list.length === 0 && !conns.isLoading && <p className="mt-7 mb-0 p-0 text-ink-2 text-title max-w-[48ch]">No connections yet. Paste a URL above, or pick an engine.</p>}
+      {list.length > 1 && <div className="flex items-center gap-2 mt-6 text-small text-ink-2 font-mono"><span className="flex-1">{list.length} connections</span><label className="flex items-center gap-2">Sort by<Select className="bg-raised border-transparent" aria-label="Sort by" value={sortBy} onChange={setSort} options={SORTS} /></label></div>}
       <div className="mt-7">
         {groups.map((g) => (
           <div key={g}>
-            {!g && drag && <div className="mt-3 px-3 py-2 text-[12px] text-ink-2 border border-dashed border-accent font-mono" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); moveTo(drag, ''); setDrag(null) }}>Drop here to take it out of its group</div>}
-            {g && <div className={`group/g flex items-center gap-2 mt-7 pb-1.5 text-[12px] text-ink-2 border-b border-rule font-mono ${drag ? 'outline outline-1 outline-offset-2 outline-accent/60' : ''}`} onDragOver={(e) => { if (drag) e.preventDefault() }} onDrop={(e) => { if (drag) { e.preventDefault(); moveTo(drag, g); setDrag(null) } }}><span className="flex-1 min-w-0 truncate">{g}<span className="ml-2 text-ink-3">{list.filter((c) => (c.Group ?? '') === g).length}</span></span>
-              <button className="btn-ghost text-[11.5px] opacity-60 group-hover/g:opacity-100 focus-visible:opacity-100" onClick={() => renameGroup(g)}>Rename</button><button className="btn-ghost btn-danger text-[11.5px] opacity-60 group-hover/g:opacity-100 focus-visible:opacity-100" onClick={() => deleteGroup(g)}>Delete</button></div>}
+            {!g && drag && <div className="mt-3 px-3 py-2 text-small text-ink-2 border border-dashed border-accent font-mono" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); moveTo(drag, ''); setDrag(null) }}>Drop here to take it out of its group</div>}
+            {g && <div className={`group/g flex items-center gap-2 mt-7 pb-1.5 text-small text-ink-2 border-b border-rule font-mono ${drag ? 'outline outline-1 outline-offset-2 outline-accent/60' : ''}`} onDragOver={(e) => { if (drag) e.preventDefault() }} onDrop={(e) => { if (drag) { e.preventDefault(); moveTo(drag, g); setDrag(null) } }}><span className="flex-1 min-w-0 truncate">{g}<span className="ml-2 text-ink-3">{list.filter((c) => (c.Group ?? '') === g).length}</span></span>
+              <button className="btn-ghost text-caption opacity-60 group-hover/g:opacity-100 focus-visible:opacity-100" onClick={() => renameGroup(g)}>Rename</button><button className="btn-ghost btn-danger text-caption opacity-60 group-hover/g:opacity-100 focus-visible:opacity-100" onClick={() => deleteGroup(g)}>Delete</button></div>}
             {shown.map(({ c, idx }) => (c.Group ?? '') === g && (
               <div className="group grid grid-cols-[8px_28px_1fr_auto] gap-x-4 items-center p-3 -mx-3 border-b border-rule first:border-t cursor-pointer hover:bg-panel focus-within:bg-panel max-[760px]:grid-cols-[8px_28px_1fr] max-[760px]:px-2 max-[760px]:-mx-2" key={c.Name} style={{ '--c': themed(c.Color || tagColor(c)) } as CSSProperties} tabIndex={0} draggable={!c.Source} onDragStart={() => setDrag(c.Name)} onDragEnd={() => setDrag(null)}
                 onClick={(e) => { if ((e.target as HTMLElement).closest('button')) return; openConn(c) }}
@@ -241,12 +241,12 @@ export function Connections() {
                 onContextMenu={(e) => { e.preventDefault(); setRowMenu({ x: e.clientX, y: e.clientY, c, idx }) }}>
                 <div className="w-2 h-10 rounded-[1px] bg-[var(--c,var(--raised))] max-[760px]:h-full" aria-hidden />
                 <Logo driver={c.Driver} size={28} className="text-ink-2 group-hover:text-ink" />
-                <div className="flex-1 min-w-0"><span className="text-[20px] leading-[1.15] font-medium tracking-[-.015em] [overflow-wrap:anywhere]">{c.Name}</span>
+                <div className="flex-1 min-w-0"><span className="text-heading leading-[1.15] font-medium tracking-[-.015em] [overflow-wrap:anywhere]">{c.Name}</span>
                   {open[c.Name] && <span className="chip ml-2.5 align-[3px] border-new text-new" title="A workspace for this connection is open in this browser tab">● open</span>}
                   {c.Tag && <span className="chip ml-2.5 align-[3px] font-medium" style={tagColor(c) ? { borderColor: themed(tagColor(c)), color: themed(tagColor(c)) } : undefined}>{c.Tag}</span>}
                   {c.ReadOnly && <span className="chip ml-2 align-[3px]" title="Every statement that changes data is refused">read only</span>}
                   {c.Source && <span className="chip ml-2 align-[3px] text-ink-3" title={`From the connection source ${c.Source}. Edit that file to change it.`}>source</span>}
-                  <div className="mt-0.5 font-mono text-[12px] leading-normal text-ink-2 [overflow-wrap:anywhere]"><b className="font-normal text-ink mr-3">{LABELS[c.Driver] ?? c.Driver}</b><span className="inline-block max-w-full align-bottom">{fileBased.includes(c.Driver) ? c.Database : `${c.Host}${c.Port ? ':' + c.Port : ''}${c.Database ? '/' + c.Database : ''}`}</span>{c.lastConnected && <span className="ml-3 text-ink-3 whitespace-nowrap" title={new Date(c.lastConnected).toLocaleString()}>connected {ago(c.lastConnected)}</span>}</div></div>
+                  <div className="mt-0.5 font-mono text-small leading-normal text-ink-2 [overflow-wrap:anywhere]"><b className="font-normal text-ink mr-3">{LABELS[c.Driver] ?? c.Driver}</b><span className="inline-block max-w-full align-bottom">{fileBased.includes(c.Driver) ? c.Database : `${c.Host}${c.Port ? ':' + c.Port : ''}${c.Database ? '/' + c.Database : ''}`}</span>{c.lastConnected && <span className="ml-3 text-ink-3 whitespace-nowrap" title={new Date(c.lastConnected).toLocaleString()}>connected {ago(c.lastConnected)}</span>}</div></div>
                 <div className="flex items-center gap-1.5 max-[760px]:col-[2/-1] max-[760px]:mt-[10px]">
                   <button className="btn-ghost btn-icon" aria-label={`More actions for ${c.Name}`} aria-haspopup="menu" title="Connect, edit, duplicate, copy as URL, test, delete" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setRowMenu({ x: r.left, y: r.bottom + 2, c, idx }) }}><Icon n="more" /></button>
                   <button className="btn-primary" disabled={connect.isPending} onClick={() => { setMsg(''); open[c.Name] ? nav({ to: '/s/$sessionId', params: { sessionId: open[c.Name] } }) : connect.mutate(c.Name) }}>{connect.isPending && connect.variables === c.Name ? 'Connecting…' : open[c.Name] ? 'Resume' : 'Connect'}</button>
@@ -397,7 +397,7 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
         {field('Name', 'Name')}
         <label>Driver</label>
         <Select className="w-full" aria-label="Driver" value={c.Driver} onChange={(v) => set('Driver', v)} options={meta.drivers.map((d) => ({ value: d, label: LABELS[d] ?? d }))} />
-        {eng.note && <p className="m-0 text-ink-2 text-[12.5px] leading-snug max-w-[62ch] col-start-2 max-[760px]:col-start-1">{eng.note}</p>}
+        {eng.note && <p className="m-0 text-ink-2 text-body leading-snug max-w-[62ch] col-start-2 max-[760px]:col-start-1">{eng.note}</p>}
         {file ? field(eng.database?.[0] ?? 'File path', 'Database', 'text', eng.database?.[1]) : <>
           {field(eng.host?.[0] ?? 'Host', 'Host', 'text', eng.host?.[1])}
           {!eng.noPort && field('Port', 'Port', 'number', port ? `${port} (default)` : undefined)}
@@ -414,7 +414,7 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
               {/* the secret stores nobody should have to type a command for; <name> becomes this connection's name */}
               <Select className="w-[9em]" aria-label="Password command presets" value="" onChange={(v) => { const p = presets.find((x) => x.name === v); if (p) set('PasswordCmd', p.command.split('<name>').join(c.Name || 'name')) }} options={[{ value: '', label: 'Presets…' }, ...presets.map((p) => p.name)]} />
             </div>
-            {presets.find((p) => c.PasswordCmd && c.PasswordCmd === p.command.split('<name>').join(c.Name || 'name'))?.note && <div className="text-ink-3 text-[11.5px] mt-0.5">{presets.find((p) => c.PasswordCmd === p.command.split('<name>').join(c.Name || 'name'))!.note.split('<name>').join(c.Name || 'name')}</div>}
+            {presets.find((p) => c.PasswordCmd && c.PasswordCmd === p.command.split('<name>').join(c.Name || 'name'))?.note && <div className="text-ink-3 text-caption mt-0.5">{presets.find((p) => c.PasswordCmd === p.command.split('<name>').join(c.Name || 'name'))!.note.split('<name>').join(c.Name || 'name')}</div>}
           </div>
           {eng.key && field(eng.key[0], 'SSLKey', 'text', eng.key[1])}
           {!eng.noDatabase && field(eng.database?.[0] ?? 'Database', 'Database', 'text', eng.database?.[1])}
@@ -430,7 +430,7 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
         <Select className="w-full" aria-label="Tag" value={c.Tag ?? ''} onChange={(v) => set('Tag', v)} options={[{ value: '', label: 'none' }, ...(meta.tags ?? []).map((t) => t.name), ...(c.Tag && !meta.tags?.some((t) => t.name === c.Tag) ? [c.Tag] : [])]} />
         <label htmlFor={uid + 'Color'}>Color</label>
         <div className="flex items-center gap-2">
-          <span className="w-5 h-5 flex-none rounded-[2px] border border-rule-2" style={{ background: colorHex(c.Color ?? '') || 'transparent' }} aria-hidden />
+          <span className="w-5 h-5 flex-none rounded-sm border border-rule-2" style={{ background: colorHex(c.Color ?? '') || 'transparent' }} aria-hidden />
           <Select id={uid + 'Color'} className="flex-1" aria-label="Color" value={customColor ? '__custom' : isPreset ? picked : (c.Color as string)}
             onChange={(v) => { if (v === '__custom') { setCustomColor(true); return } setCustomColor(false); set('Color', v) }}
             options={[{ value: '', label: 'none' }, ...COLORS.map(([label, value]) => ({ value, label })), ...(isPreset ? [] : [{ value: c.Color as string, label: `Custom ${c.Color}` }]), { value: '__custom', label: 'Custom…' }]} />
@@ -500,7 +500,7 @@ function ExportConnsDialog({ list, groups, onClose }: { list: Connection[]; grou
         <label>Passphrase</label><input type="password" autoComplete="new-password" aria-label="Passphrase" placeholder="empty = a plain, unencrypted file" value={pass} onChange={(e) => { setPass(e.target.value); if (!e.target.value) setWithPw(false) }} />
         <span /><label className="flex items-center gap-2 !text-left"><input type="checkbox" checked={withPw} disabled={!pass} onChange={(e) => setWithPw(e.target.checked)} />Include passwords (needs a passphrase)</label>
       </div>
-      {left > 0 && <p className="text-ink-2 text-[12px]">{left === 1 ? '1 connection from a connection source is left out: it lives in its own file.' : `${left} connections from a connection source are left out: they live in their own files.`}</p>}
+      {left > 0 && <p className="text-ink-2 text-small">{left === 1 ? '1 connection from a connection source is left out: it lives in its own file.' : `${left} connections from a connection source are left out: they live in their own files.`}</p>}
       {err && <p className="text-del" role="alert">{err}</p>}
       <div className={ACTIONS}><button onClick={onClose}>Cancel</button><button className="btn-primary" onClick={go}>Export</button></div>
     </Dialog>
@@ -527,7 +527,7 @@ function ImportConnsDialog({ onClose, onDone }: { onClose: () => void; onDone: (
           <label>File</label><input type="file" aria-label="Connections file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           <label>Passphrase</label><input type="password" autoComplete="off" aria-label="Passphrase" placeholder="if the file is encrypted" value={pass} onChange={(e) => setPass(e.target.value)} />
         </div>
-        <p className="text-ink-2 text-[12px]">Password commands, bootstrap statements and SSH keys in the file are always dropped: a file from someone else must not be able to run a program here. A connection whose name is taken gets “(imported)” after its name.</p>
+        <p className="text-ink-2 text-small">Password commands, bootstrap statements and SSH keys in the file are always dropped: a file from someone else must not be able to run a program here. A connection whose name is taken gets “(imported)” after its name.</p>
         {err && <p className="text-del" role="alert">{err}</p>}
         <div className={ACTIONS}><button onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!file} onClick={go}>Import</button></div>
       </>}

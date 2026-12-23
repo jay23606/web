@@ -137,13 +137,13 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
         </div>}
         {source !== 'sql' && !create && !documents && <div className={ROW}><label className="text-ink-2">Match columns by</label><Select aria-label="Match columns by" value={match} onChange={setMatch} options={[{ value: 'both', label: 'Name, then order' }, { value: 'name', label: 'Name (ignore case)' }, { value: 'order', label: 'Order' }]} /></div>}
         {source !== 'sql' && create && <div className={ROW}><label className="text-ink-2" htmlFor="import-new">New table</label><input id="import-new" value={newName} onChange={(e) => setNewName(e.target.value)} />{ref.Schema && <span className="text-ink-2">in {ref.Schema}</span>}</div>}
-        {source !== 'sql' && create && !documents && <div className="text-ink-2 text-[12px]">The new table gets one TEXT column per file column; choose skip to leave a column out.</div>}
-        {source !== 'sql' && documents && <div className="text-ink-2 text-[12px]">{create ? 'Every field keeps its name' : `Every field keeps its name, also one that ${ref.Name} does not have yet`}; choose skip to leave a field out.</div>}
-        {source === 'sql' && <div className="text-ink-2 text-[12px]">The file is run as it is. {fileName}</div>}
+        {source !== 'sql' && create && !documents && <div className="text-ink-2 text-small">The new table gets one TEXT column per file column; choose skip to leave a column out.</div>}
+        {source !== 'sql' && documents && <div className="text-ink-2 text-small">{create ? 'Every field keeps its name' : `Every field keeps its name, also one that ${ref.Name} does not have yet`}; choose skip to leave a field out.</div>}
+        {source === 'sql' && <div className="text-ink-2 text-small">The file is run as it is. {fileName}</div>}
         {prev && <>
-          <div className="text-ink-2 text-[12px] mb-1">Preview of {prev.rows.length} row{prev.rows.length === 1 ? '' : 's'} from {fileName}</div>
+          <div className="text-ink-2 text-small mb-1">Preview of {prev.rows.length} row{prev.rows.length === 1 ? '' : 's'} from {fileName}</div>
           <div className="overflow-auto max-h-[220px] border border-rule">
-            <table className="text-[12px] font-mono border-collapse">
+            <table className="text-small font-mono border-collapse">
               {source !== 'sql' && <thead><tr>{prev.columns.map((c) => (
                 <th key={c} className="text-left p-1 border-b border-rule-2 font-medium align-top">
                   <div>{c}</div>
@@ -153,12 +153,12 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
             </table>
           </div>
         </>}
-        {unnamed.length > 0 && <div className="text-edit text-[12px] mt-1.5 wrap-anywhere" role="status">Skipped, {ref.Name} has no column of that name: {unnamed.join(', ')}.{mapped ? '' : ' Pick a table column for at least one.'}</div>}
-        {noRows && <div className="text-edit text-[12px] mt-1.5" role="status">The file has column names but no rows.</div>}
+        {unnamed.length > 0 && <div className="text-edit text-small mt-1.5 wrap-anywhere" role="status">Skipped, {ref.Name} has no column of that name: {unnamed.join(', ')}.{mapped ? '' : ' Pick a table column for at least one.'}</div>}
+        {noRows && <div className="text-edit text-small mt-1.5" role="status">The file has column names but no rows.</div>}
       </>}
       {gate && <On sid={sid} />}
       {gate && <GateFields gate={gate} label="Safe mode" what="the rows and the table" password={password} setPassword={setPassword} onEnter={() => { if (!running && ready) start(true) }} />}
-      {job && <div className="mt-3 text-[12.5px]" role="status">{job.done ? (job.error ? 'Not finished.' : 'Done. ') : 'Importing. '}{!job.error && <>{count(job.rows, source === 'sql' ? 'statement' : 'row')} in {count(job.batches, 'batch')}.</>}</div>}
+      {job && <div className="mt-3 text-body" role="status">{job.done ? (job.error ? 'Not finished.' : 'Done. ') : 'Importing. '}{!job.error && <>{count(job.rows, source === 'sql' ? 'statement' : 'row')} in {count(job.batches, 'batch')}.</>}</div>}
       {job?.error && <div role="alert" className="text-del mt-1 whitespace-pre-wrap">{/^stopped/.test(job.error) ? 'S' + job.error.slice(1) : `Stopped: ${job.error}`}</div>}
       {err && <div role="alert" className="text-del mt-2 whitespace-pre-wrap">{err}</div>}
       <div className={ACTIONS}>

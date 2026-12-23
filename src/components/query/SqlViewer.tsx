@@ -32,9 +32,9 @@ export function SqlViewer() {
         <button onClick={() => nav({ to: '/' })}>Connections</button>
         <button onClick={() => openSqlFile().then(add)}>Open file…</button>
         <button onClick={() => setRecent(true)}>Recent…</button>
-        <span className="text-ink-2 text-[12px]">Read only, no connection. Open the file from a workspace to run it.</span>
+        <span className="text-ink-2 text-small">Read only, no connection. Open the file from a workspace to run it.</span>
       </div>
-      <div role="tablist" aria-label="Open files" className="flex h-8 text-[12px] border-b border-rule overflow-x-auto [scrollbar-width:none] bg-canvas font-mono">
+      <div role="tablist" aria-label="Open files" className="flex h-8 text-small border-b border-rule overflow-x-auto [scrollbar-width:none] bg-canvas font-mono">
         {files.map((x, i) => (
           <div key={x.name + i} role="tab" aria-selected={i === current} tabIndex={i === current ? 0 : -1}
             onKeyDown={(e) => { // Enter/Space select, arrows move between files, Delete closes
@@ -50,7 +50,7 @@ export function SqlViewer() {
         ))}
       </div>
       {f ? <div className="flex-1 min-h-0 overflow-auto" data-ctx="editor"><CodeMirror key={current + f.name} value={f.text} height="100%" theme={cmTheme} editable={false} extensions={[sql({ dialect: StandardSQL }), EditorState.readOnly.of(true)]} basicSetup={{ lineNumbers: true, foldGutter: true }} /></div>
-        : <div className="px-8 py-14 max-w-[46ch] text-ink-2 text-[15px] leading-normal">Open a .sql file to read it here.</div>}
+        : <div className="px-8 py-14 max-w-[46ch] text-ink-2 text-title leading-normal">Open a .sql file to read it here.</div>}
       {recent && <RecentDialog onClose={() => setRecent(false)} onPick={(e) => openRecentFile(e).then(add)} />}
     </div>
   )

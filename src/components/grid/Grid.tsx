@@ -62,7 +62,7 @@ const charWidth = () => {
   if (charW) return charW
   if (typeof document === 'undefined') return 7
   const el = document.createElement('span')
-  el.className = 'font-mono text-[12px]'; el.style.cssText = 'position:absolute;visibility:hidden;white-space:pre'; el.textContent = '0'.repeat(20)
+  el.className = 'font-mono text-small'; el.style.cssText = 'position:absolute;visibility:hidden;white-space:pre'; el.textContent = '0'.repeat(20)
   document.body.appendChild(el); charW = el.getBoundingClientRect().width / 20 || 7; el.remove()
   return charW
 }
@@ -76,7 +76,7 @@ const autoWidth = (c: ResultCol, i: number, rows: GridRow[]) => {
 // one ledger cell: hairline right and bottom rules, clipped to a single line
 const CELL = 'px-[9px] h-[28px] leading-[27px] overflow-hidden text-ellipsis whitespace-nowrap flex-none border-r border-b border-[color:var(--grid-line,var(--rule))]'
 // the sticky row-number column
-const LN = 'sticky left-0 z-[2] text-right cursor-pointer pr-[8px] text-[11px]'
+const LN = 'sticky left-0 z-[2] text-right cursor-pointer pr-[8px] text-caption'
 const SEL_BG = 'bg-[var(--selection,color-mix(in_srgb,var(--accent)_12%,var(--canvas)))]'
 const MOD_BG = 'bg-[var(--modified-row,color-mix(in_srgb,var(--edit)_22%,var(--canvas)))]'
 const NEW_BG = 'bg-[var(--new-row,transparent)]'
@@ -228,17 +228,17 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
 
   const heads = table.getHeaderGroups()[0]?.headers ?? []
   return (
-    <div className="flex-1 min-h-0 overflow-auto relative text-[12px] bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-rowcount={rows.length} aria-colcount={columns.length}>
+    <div className="flex-1 min-h-0 overflow-auto relative text-small bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-rowcount={rows.length} aria-colcount={columns.length}>
       <div className="sticky top-0 z-[3] flex bg-panel border-b border-rule-2" style={{ width }} onFocus={(e) => setHeld(Number((e.target as HTMLElement).closest<HTMLElement>('[data-h]')?.dataset.h ?? -1))}>
         <div className={`${CELL} ${LN} border-b-0 font-sans font-medium text-ink-3 bg-panel cursor-pointer select-none hover:text-ink hover:bg-raised`} style={{ width: lnW }} aria-hidden>#</div>
         {drawn.map((c, n) => {
           const h = heads[c]
           const i = sortOf(h.column.id)
           return (
-            <div key={h.id} data-h={h.index} role="columnheader" aria-colindex={c + 1} aria-sort={i < 0 ? undefined : sort![i].Desc ? 'descending' : 'ascending'} aria-haspopup={onHeaderMenu ? 'menu' : undefined} className={`${CELL} relative flex border-b-0 font-sans font-medium text-[12px] text-ink-2 cursor-pointer select-none hover:text-ink hover:bg-raised ${numeric[h.index] ? 'justify-end' : ''} ${i >= 0 ? 'text-ink' : ''}`} style={{ width: colW[h.index], marginLeft: gap(n) }} title={`${colTips?.[h.column.id] ?? `${h.column.id} (${columns[h.index]?.type})`}${onSort ? '\nClick to sort, shift-click to add a column' : ''}`}
+            <div key={h.id} data-h={h.index} role="columnheader" aria-colindex={c + 1} aria-sort={i < 0 ? undefined : sort![i].Desc ? 'descending' : 'ascending'} aria-haspopup={onHeaderMenu ? 'menu' : undefined} className={`${CELL} relative flex border-b-0 font-sans font-medium text-small text-ink-2 cursor-pointer select-none hover:text-ink hover:bg-raised ${numeric[h.index] ? 'justify-end' : ''} ${i >= 0 ? 'text-ink' : ''}`} style={{ width: colW[h.index], marginLeft: gap(n) }} title={`${colTips?.[h.column.id] ?? `${h.column.id} (${columns[h.index]?.type})`}${onSort ? '\nClick to sort, shift-click to add a column' : ''}`}
               onClick={(e) => onSort?.(h.column.id, e.shiftKey)} onContextMenu={(e) => { if (onHeaderMenu) { e.preventDefault(); onHeaderMenu(h.column.id, e.clientX, e.clientY) } }}>
               {columns[h.index]?.pk ? <span className="flex-none text-accent-ink mr-1" title="primary key" aria-label="primary key">◆</span> : null}<span className="truncate">{flexRender(h.column.columnDef.header, h.getContext())}</span>
-              {i >= 0 && <span className="flex-none text-accent-ink ml-1 text-[10px]" aria-label={sort![i].Desc ? 'descending' : 'ascending'}>{sort![i].Desc ? '▼' : '▲'}{sort!.length > 1 ? i + 1 : ''}</span>}
+              {i >= 0 && <span className="flex-none text-accent-ink ml-1 text-caption" aria-label={sort![i].Desc ? 'descending' : 'ascending'}>{sort![i].Desc ? '▼' : '▲'}{sort!.length > 1 ? i + 1 : ''}</span>}
               {onResize && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${h.column.id}`} aria-valuenow={colW[h.index]} aria-valuemin={MIN_W} aria-valuemax={MAX_W} tabIndex={0}
                 onKeyDown={(e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); e.stopPropagation(); onResize(h.column.id, Math.max(MIN_W, Math.min(MAX_W, colW[h.index] + (e.key === 'ArrowRight' ? 16 : -16)))) }}
                 className="absolute right-0 top-0 h-full w-[6px] cursor-col-resize hover:bg-accent/40" onMouseDown={(e) => startResize(e, h.column.id, colW[h.index])} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => { e.stopPropagation(); onResize(h.column.id, null) }} />}

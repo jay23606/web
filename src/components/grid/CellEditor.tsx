@@ -116,7 +116,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
           <button onClick={() => setText(pretty(text))}>Pretty</button><button onClick={() => setText(minify(text))}>Minify</button></div>}
       </div>
       {mode === 'tree'
-        ? <div className="min-h-[40vh] max-h-[60vh] overflow-auto bg-canvas border border-rule px-3 py-2.5 text-[12.5px]"><Tree docs={[text]} /></div>
+        ? <div className="min-h-[40vh] max-h-[60vh] overflow-auto bg-canvas border border-rule px-3 py-2.5 text-body"><Tree docs={[text]} /></div>
         : mode === 'image' && imgUrl
           ? <div className="min-h-[40vh] max-h-[60vh] overflow-auto bg-canvas border border-rule p-3 grid place-items-center">{imgBad ? <p className="m-0 text-ink-2">This value is not an image the browser can show.</p> : <img src={imgUrl} alt={`${col} (${media?.mime})`} className="max-w-full max-h-[56vh] object-contain" onError={() => setImgBad(true)} />}</div>
           : mode === 'map' && drawing
@@ -128,8 +128,8 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
               </svg></div>
             : long ? <div className="bg-canvas min-h-[50vh]" onKeyDownCapture={keys}><LongText label={`Value of ${col}`} value={shown} readOnly={readOnlyView} onChange={setText} /></div>
             : <div className="relative bg-canvas">
-              {coloured && <div ref={layer} aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none font-mono text-[12.5px] leading-[1.45] px-3 pt-2.5 pb-[26px] border border-transparent whitespace-pre" dangerouslySetInnerHTML={{ __html: colour(shown, null) + '\n' }} />}
-              <textarea className={`font-mono w-full min-h-[40vh] max-h-[60vh] resize-y text-[12.5px] leading-[1.45] px-3 py-2.5 bg-canvas${coloured ? ' relative !bg-transparent text-transparent caret-ink whitespace-pre overflow-auto' : ''}`} aria-label={`Value of ${col}`} value={shown} readOnly={readOnlyView} autoFocus spellCheck={false} wrap={coloured ? 'off' : undefined} onScroll={(e) => { const l = layer.current; if (l) { l.scrollTop = e.currentTarget.scrollTop; l.scrollLeft = e.currentTarget.scrollLeft } }}
+              {coloured && <div ref={layer} aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none font-mono text-body leading-[1.45] px-3 pt-2.5 pb-[26px] border border-transparent whitespace-pre" dangerouslySetInnerHTML={{ __html: colour(shown, null) + '\n' }} />}
+              <textarea className={`font-mono w-full min-h-[40vh] max-h-[60vh] resize-y text-body leading-[1.45] px-3 py-2.5 bg-canvas${coloured ? ' relative !bg-transparent text-transparent caret-ink whitespace-pre overflow-auto' : ''}`} aria-label={`Value of ${col}`} value={shown} readOnly={readOnlyView} autoFocus spellCheck={false} wrap={coloured ? 'off' : undefined} onScroll={(e) => { const l = layer.current; if (l) { l.scrollTop = e.currentTarget.scrollTop; l.scrollLeft = e.currentTarget.scrollLeft } }}
               onChange={(e) => (mode === 'hex' ? setHex(e.target.value) : setText(e.target.value))}
               onKeyDown={keys} />
             </div>}
@@ -138,8 +138,8 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
         <div className="flex items-center gap-2 flex-wrap">
           <button onClick={saveFile}>Save to file…</button>
           <button onClick={() => openInWindow(col, mode === 'tree' ? text : shown)} title="Show this value in a window of its own">Open in window</button>
-        {!readOnly && <label className="inline-flex"><input type="file" className="sr-only peer" aria-label="Load from file" onChange={(e) => { load(e.target.files?.[0]); e.target.value = '' }} /><span className="border border-rule-2 rounded-[2px] px-2.5 py-[3px] leading-5 font-mono [font-stretch:80%] cursor-pointer hover:bg-raised peer-focus-visible:outline">Load from file…</span></label>}
-          {!readOnly && <span className="ml-auto whitespace-nowrap text-ink-2 font-mono text-[12px]">{mode === 'hex' || bin ? `${hexBytes?.length ?? 0} bytes` : `${shown.length} characters`}</span>}
+        {!readOnly && <label className="inline-flex"><input type="file" className="sr-only peer" aria-label="Load from file" onChange={(e) => { load(e.target.files?.[0]); e.target.value = '' }} /><span className="border border-rule-2 rounded-sm px-2.5 py-[3px] leading-5 font-mono [font-stretch:80%] cursor-pointer hover:bg-raised peer-focus-visible:outline">Load from file…</span></label>}
+          {!readOnly && <span className="ml-auto whitespace-nowrap text-ink-2 font-mono text-small">{mode === 'hex' || bin ? `${hexBytes?.length ?? 0} bytes` : `${shown.length} characters`}</span>}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {!readOnly && <>

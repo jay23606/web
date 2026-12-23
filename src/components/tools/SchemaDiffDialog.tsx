@@ -48,7 +48,7 @@ export function SchemaDiffDialog({ sid, info, onPlan, onClose, notify }: { sid: 
       {hasSchemas && <div className={ROW}><label className="w-28 text-ink-2">{others.length ? 'schema' : 'to look like'}</label>
         {conn === here ? <Select placeholder="Pick a schema" aria-label="To schema" value={to} onChange={setTo} options={schemas.filter((s) => s !== from)} />
           : <input aria-label="To schema" className="flex-1 min-w-0" placeholder="empty: the schema that connection opens in" value={to} onChange={(e) => setTo(e.target.value)} />}</div>}
-      <label className="flex items-start gap-1.5 text-[12.5px] my-2"><input type="checkbox" className="mt-0.5" checked={drops} onChange={(e) => setDrops(e.target.checked)} /><span>Migration files also drop the tables that only the first schema has
+      <label className="flex items-start gap-1.5 text-body my-2"><input type="checkbox" className="mt-0.5" checked={drops} onChange={(e) => setDrops(e.target.checked)} /><span>Migration files also drop the tables that only the first schema has
         <span className="block text-ink-2">Off, the files leave those tables alone. Plan changes always includes the drops.</span></span></label>
       {same && <div className="text-ink-2" role="status">{same}</div>}
       {err && <div className="text-del whitespace-pre-wrap" role="alert">{err}</div>}

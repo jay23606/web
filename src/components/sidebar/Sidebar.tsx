@@ -21,7 +21,7 @@ import { Splitter } from '../shell/Splitter'
 import { ObjectTree, type TreeAria, type TreeRow } from './ObjectTree'
 import { presetName, themed } from '../../utils/theme'
 
-const TITLE = 'flex items-baseline gap-1.5 px-3 pt-3.5 pb-1 text-[11.5px] text-ink-2 select-none'
+const TITLE = 'flex items-baseline gap-1.5 px-3 pt-3.5 pb-1 text-caption text-ink-2 select-none'
 const MI = 'menu-item'
 const colorKey = (conn: string) => `manydb-objcolors:${conn}`
 // shortcut: object colours live in this browser's localStorage (per connection); the terminal keeps its own in state.json
@@ -79,7 +79,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   const isOpen = (id: string) => !!filter || !folded.has(id)
   const head = (id: string, title: string, count?: number) => (
     <button className={`${TITLE} w-full text-left border-transparent! hover:text-ink hover:bg-transparent!`} aria-expanded={isOpen(id)} onClick={() => fold(id)}>
-      <Icon n="caret" size={12} className={`self-center ${isOpen(id) ? '' : '-rotate-90'}`} />{title}{count !== undefined && <span className="text-ink-3 text-[11px]">{count}</span>}
+      <Icon n="caret" size={12} className={`self-center ${isOpen(id) ? '' : '-rotate-90'}`} />{title}{count !== undefined && <span className="text-ink-3 text-caption">{count}</span>}
     </button>)
   const [newTable, setNewTable] = useState<string | null>(null) // the New table designer, by name
   const newDirty = useRef(false) // its draft differs from the one-column start: closing asks first
@@ -269,14 +269,14 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   const withCols = (o: ObjRef) => sb.ShowColumns && ['table', 'view', 'matview'].includes(o.Kind)
   // qualify: Pinned and Recent mix schemas, so an item from a schema other than the one shown carries its schema
   const item = (o: DbObject, aria: TreeAria, qualify = false) => (
-    <div {...aria} aria-expanded={withCols(o) ? expanded.has(keyOf(o)) : undefined} className={`group flex items-center gap-2 h-[26px] pl-3 pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW} ${marked.has(markKey(o)) ? 'bg-raised shadow-[inset_3px_0_0_var(--accent)]' : isCur(o) ? SB_OPEN : ''} ${over === keyOf(o) ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} data-sb-item tabIndex={0} role="treeitem" aria-selected={marked.has(markKey(o)) || undefined} aria-current={isCur(o) || undefined}
+    <div {...aria} aria-expanded={withCols(o) ? expanded.has(keyOf(o)) : undefined} className={`group flex items-center gap-2 h-[26px] pl-3 pr-2.5 cursor-pointer text-body ${SB_ROW} ${marked.has(markKey(o)) ? 'bg-raised shadow-[inset_3px_0_0_var(--accent)]' : isCur(o) ? SB_OPEN : ''} ${over === keyOf(o) ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} data-sb-item tabIndex={0} role="treeitem" aria-selected={marked.has(markKey(o)) || undefined} aria-current={isCur(o) || undefined}
       onClick={() => { last.current = o; clearTimeout(click.current); click.current = setTimeout(() => onOpen(o), 200) }}
       onDoubleClick={() => { clearTimeout(click.current); last.current = o; fireOpen(o, { newTab: true }) }}
       onKeyDown={(e) => rowKey(o, e)} onContextMenu={(e) => { e.preventDefault(); last.current = o; setMenu(o, { x: e.clientX, y: e.clientY }) }}
       onDragOver={(e) => { if (o.Kind === 'table' && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(keyOf(o)) } }} onDragLeave={() => setOver('')} onDrop={(e) => dropFile(o, e)}>
       {withCols(o) && <button className="btn-ghost -ml-2 px-1" aria-label={expanded.has(keyOf(o)) ? 'Hide columns' : 'Show columns'} aria-expanded={expanded.has(keyOf(o))} onClick={(e) => { e.stopPropagation(); toggle(keyOf(o)) }}><Icon n="caret" size={12} className={expanded.has(keyOf(o)) ? '' : '-rotate-90'} /></button>}
       {colors[keyOf(o)] && <span className="w-2 h-2 rounded-full flex-none" style={{ background: themed(colors[keyOf(o)]) }} aria-hidden />}<span className="flex-1 truncate" title={`${o.Name} (${o.Kind})`}>{marked.has(markKey(o)) ? <span className="text-accent-ink">● </span> : ''}{qualify && o.Schema && o.Schema !== schema ? <span className="text-ink-3">{o.Schema}.</span> : null}{o.Name}</span>
-      {o.Detail && <span className={`font-mono text-[11px] leading-[normal] ${isCur(o) ? 'text-ink-2' : 'text-ink-3'} max-w-[7em] truncate text-right group-hover:hidden group-[:is(:focus-visible,:focus-within:not(:focus))]:hidden`} title={o.Detail}>{o.Detail}</span>}
+      {o.Detail && <span className={`font-mono text-caption leading-[normal] ${isCur(o) ? 'text-ink-2' : 'text-ink-3'} max-w-[7em] truncate text-right group-hover:hidden group-[:is(:focus-visible,:focus-within:not(:focus))]:hidden`} title={o.Detail}>{o.Detail}</span>}
       {/* also while the row or one of these has the keyboard focus; :has() is updated too late, and Tab would land nowhere */}
       <span className="hidden group-hover:flex group-[:is(:focus-visible,:focus-within:not(:focus))]:flex">
         <button className={`btn-ghost btn-icon ${isPinned(o) ? 'text-accent-ink' : ''}`} title={isPinned(o) ? 'Unpin' : 'Pin'} aria-label={isPinned(o) ? `Unpin ${o.Name}` : `Pin ${o.Name}`} onClick={(e) => { e.stopPropagation(); pin.mutate(o) }}><Icon n="star" className={isPinned(o) ? 'fill-current' : ''} /></button>
@@ -290,12 +290,12 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
     if (isOpen(id)) for (const o of list) rows.push({ key: `${id}/${o.Schema}.${o.Name}${o.Kind}`, h: 26, level: 1, stop: true, current: isCur(o), moves: id === 'recent', cols: withCols(o) && expanded.has(keyOf(o)) ? o : undefined, draw: (aria) => item(o, aria, qualify) })
   }
   const keyRow = (r: KeyRow<DbObject>, aria: TreeAria) => r.folder
-    ? <div {...aria} className={`flex items-center gap-1.5 h-[26px] pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW}`} style={{ paddingLeft: 12 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" aria-expanded={r.open}
+    ? <div {...aria} className={`flex items-center gap-1.5 h-[26px] pr-2.5 cursor-pointer text-body ${SB_ROW}`} style={{ paddingLeft: 12 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" aria-expanded={r.open}
         onClick={() => foldKeys(r.path)} onKeyDown={(e) => rowKey(null, e, () => foldKeys(r.path))}>
-        <span aria-hidden>{r.open ? '▾' : '▸'}</span><span className="flex-1 truncate">{r.seg}</span><span className="text-ink-3 text-[11px]" title={more.cut ? 'There may be more: not every key is listed' : undefined}>{r.count}{more.cut ? '+' : ''}</span></div>
-    : <div {...aria} className={`flex items-center gap-2 h-[26px] pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW} ${isCur(r.obj!) ? SB_OPEN : ''}`} style={{ paddingLeft: 12 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" title={r.obj!.Name} aria-current={isCur(r.obj!) || undefined}
+        <span aria-hidden>{r.open ? '▾' : '▸'}</span><span className="flex-1 truncate">{r.seg}</span><span className="text-ink-3 text-caption" title={more.cut ? 'There may be more: not every key is listed' : undefined}>{r.count}{more.cut ? '+' : ''}</span></div>
+    : <div {...aria} className={`flex items-center gap-2 h-[26px] pr-2.5 cursor-pointer text-body ${SB_ROW} ${isCur(r.obj!) ? SB_OPEN : ''}`} style={{ paddingLeft: 12 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" title={r.obj!.Name} aria-current={isCur(r.obj!) || undefined}
         onClick={() => { last.current = r.obj!; onOpen(r.obj!) }} onKeyDown={(e) => rowKey(r.obj!, e)} onContextMenu={(e) => { e.preventDefault(); last.current = r.obj!; setMenu(r.obj!, { x: e.clientX, y: e.clientY }) }}>
-        <span className="flex-1 truncate">{r.seg}</span>{r.obj!.Detail && <span className="font-mono text-[11px] text-ink-3 max-w-[7em] truncate">{r.obj!.Detail}</span>}</div>
+        <span className="flex-1 truncate">{r.seg}</span>{r.obj!.Detail && <span className="font-mono text-caption text-ink-3 max-w-[7em] truncate">{r.obj!.Detail}</span>}</div>
 
   // nothing to list: the filter matches no object, or the schema (or key space) is empty
   const kinds = KINDS.filter(([k]) => !hide(k)).map(([k, label]) => ({ k, label, list: found(all.filter((o) => o.Kind === k)) }))
@@ -306,7 +306,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   if (!filter && sb.ShowRecent !== false && recent.length > 0) section('recent', 'Recent', recent, true)
   for (const g of groups) { const its = found(g.items.map(lookup).filter((o): o is DbObject => !!o)); if (its.length) section('group:' + g.name, g.name, its) }
   if (info.caps.Editor === 'redis' && !filter) {
-    rows.push({ key: 'keys', h: 36, measure: true, draw: () => <div className={TITLE}>Keys<span className="text-ink-3 text-[11px]">{more.cut ? all.length.toLocaleString() + (more.total === undefined ? '+' : ' of ' + more.total.toLocaleString()) : all.length}</span></div> })
+    rows.push({ key: 'keys', h: 36, measure: true, draw: () => <div className={TITLE}>Keys<span className="text-ink-3 text-caption">{more.cut ? all.length.toLocaleString() + (more.total === undefined ? '+' : ' of ' + more.total.toLocaleString()) : all.length}</span></div> })
     for (const r of flattenKeys(buildKeyTree(all), folders)) rows.push({ key: (r.folder ? 'f' : 'k') + r.path, h: 26, level: r.depth + 1, stop: true, current: !r.folder && isCur(r.obj!), draw: (aria) => keyRow(r, aria) })
   } else for (const { k, label, list } of kinds) if (list.length) section('kind:' + k, k === 'table' && info.caps.Editor === 'mongo' ? 'Collections' : label, list)
 
@@ -326,13 +326,13 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
           <Select className="w-full bg-panel border-transparent" aria-label="Schema" value={schema} onChange={setSchema} options={(schemas.data?.schemas ?? [schema]).filter((n) => sb.LoadSystemSchemas || n === schema || !SYSTEM_SCHEMA.test(n))} />
         )}
       </div>
-      {(more.note || more.cut && !filter) && <div className="px-3 py-1.5 border-b border-rule text-[11.5px] leading-normal text-edit font-sans" role="status">{more.note || <>{more.total === undefined ? `Only the first ${all.length.toLocaleString()} keys` : `${all.length.toLocaleString()} of ${more.total.toLocaleString()} keys`} are listed. The filter searches all of them.</>}</div>}
+      {(more.note || more.cut && !filter) && <div className="px-3 py-1.5 border-b border-rule text-caption leading-normal text-edit font-sans" role="status">{more.note || <>{more.total === undefined ? `Only the first ${all.length.toLocaleString()} keys` : `${all.length.toLocaleString()} of ${more.total.toLocaleString()} keys`} are listed. The filter searches all of them.</>}</div>}
       <ObjectTree sid={sid} sort={!!sb.SortColumns} rows={rows} top={filter}>
         {objects.isFetching && <div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-accent/20 after:absolute after:inset-0 after:w-2/5 after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Loading objects" />}
-        {objects.isLoading && <div className="p-2.5 text-[12.5px] text-ink-2">Loading objects…</div>}
-        {objects.error && <div className="px-3 py-2.5 text-[12.5px] text-del wrap-anywhere">{objects.error.message} <button className="btn-ghost" onClick={() => objects.refetch()}>Retry</button></div>}
-        {empty && <div className="px-3 py-6 text-[12.5px] text-ink-2 font-sans leading-normal">{filter ? <>Nothing matches <b className="font-medium text-ink">{filter}</b>.</> : 'Nothing here yet.'}</div>}
-        {marked.size > 0 && <div className="flex flex-wrap items-center gap-1 px-3 py-1.5 text-[12px] text-ink-2 border-b border-rule bg-panel shadow-[inset_3px_0_0_var(--accent)]" role="toolbar" aria-label="Marked items"><span className="flex-1 text-ink"><b className="font-semibold">{marked.size}</b> marked</span>
+        {objects.isLoading && <div className="p-2.5 text-body text-ink-2">Loading objects…</div>}
+        {objects.error && <div className="px-3 py-2.5 text-body text-del wrap-anywhere">{objects.error.message} <button className="btn-ghost" onClick={() => objects.refetch()}>Retry</button></div>}
+        {empty && <div className="px-3 py-6 text-body text-ink-2 font-sans leading-normal">{filter ? <>Nothing matches <b className="font-medium text-ink">{filter}</b>.</> : 'Nothing here yet.'}</div>}
+        {marked.size > 0 && <div className="flex flex-wrap items-center gap-1 px-3 py-1.5 text-small text-ink-2 border-b border-rule bg-panel shadow-[inset_3px_0_0_var(--accent)]" role="toolbar" aria-label="Marked items"><span className="flex-1 text-ink"><b className="font-semibold">{marked.size}</b> marked</span>
           <button className="btn-ghost" onClick={() => setMany(marks.filter((o) => o.Kind === 'table'))}>Export…</button><button className="btn-ghost" onClick={() => setAddTo(marks)}>Group…</button>
           {!info.readOnly && !info.caps.NoDrop && <><button className="btn-ghost btn-danger" onClick={() => bulk('truncate')}>Truncate…</button><button className="btn-ghost btn-danger" onClick={() => bulk('drop')}>Drop…</button></>}<button className="btn-ghost" onClick={() => setMarked(new Map())}>Clear</button></div>}
       </ObjectTree>
@@ -352,7 +352,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
       {menuAt && <TabMenu x={menuAt.x} y={menuAt.y} label={menuAt.o.Name} items={objectItems(menuAt.o)} onClose={() => setMenu(null)} />}
       {colorFor && <Dialog title={`Colour of ${colorFor.Name}`} onClose={() => setColorFor(null)}>
         <div className="flex items-center gap-2">
-          {SWATCHES.map((c) => <button key={c} className={`w-6 h-6 p-0 rounded-[2px] ${colors[keyOf(colorFor)] === c ? 'outline outline-2 outline-ink' : ''}`} style={{ background: themed(c) }} aria-label={`Use ${presetName(c) ?? c}`} aria-pressed={colors[keyOf(colorFor)] === c} onClick={() => { setColor(colorFor, c); setColorFor(null) }} />)}
+          {SWATCHES.map((c) => <button key={c} className={`w-6 h-6 p-0 rounded-sm ${colors[keyOf(colorFor)] === c ? 'outline outline-2 outline-ink' : ''}`} style={{ background: themed(c) }} aria-label={`Use ${presetName(c) ?? c}`} aria-pressed={colors[keyOf(colorFor)] === c} onClick={() => { setColor(colorFor, c); setColorFor(null) }} />)}
           <input type="color" aria-label="Pick a colour" className="w-8 h-6 p-0" value={/^#[0-9a-f]{6}$/i.test(colors[keyOf(colorFor)] ?? '') ? colors[keyOf(colorFor)] : '#7aa2f7'} onChange={(e) => setColor(colorFor, e.target.value)} />
           <button className="btn-ghost" onClick={() => { setColor(colorFor, ''); setColorFor(null) }}>None</button>
         </div>
@@ -370,7 +370,7 @@ function NewDatabaseDialog({ noun, dialect, onCreate, onClose }: { noun: string;
   return (
     <Dialog title={`New ${noun}`} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) onCreate(name.trim(), sqlOpts ? { encoding: enc.trim(), collation: col.trim() } : cql ? { strategy: strat.trim(), replication: repl.trim() } : undefined) }}>
-        <div className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 items-center text-[12.5px] [&_label]:text-ink-2">
+        <div className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 items-center text-body [&_label]:text-ink-2">
           <label>Name</label><input autoFocus aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
           {sqlOpts && <><label>Encoding</label><input aria-label="Encoding" placeholder="server default, e.g. UTF8" value={enc} onChange={(e) => setEnc(e.target.value)} />
             <label>Collation</label><input aria-label="Collation" placeholder="server default" value={col} onChange={(e) => setCol(e.target.value)} /></>}

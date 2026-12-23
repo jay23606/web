@@ -73,15 +73,15 @@ export function ConsolePane({ conn, items, notify, onClose }: { conn: string; it
     <div className="relative h-[clamp(96px,var(--con-h,200px),60vh)] flex-none border-t border-rule flex flex-col bg-canvas font-mono" data-ctx="console" role="region" aria-label="Console log">
       <Splitter pane="con" edge="top" label="Resize the console" />
       <div className="toolbar bg-canvas"><strong className="font-medium">Console</strong>
-        <input id="console-find" className="flex-1 min-w-[8em] max-w-[22em] text-[12px] py-0" aria-label="Find in the console" placeholder="Find" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && find) { e.stopPropagation(); setFind('') } }} />
+        <input id="console-find" className="flex-1 min-w-[8em] max-w-[22em] text-small py-0" aria-label="Find in the console" placeholder="Find" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && find) { e.stopPropagation(); setFind('') } }} />
         <button className={`btn-ghost ${errs ? 'btn-on' : ''}`} aria-pressed={errs} onClick={() => setErrs(!errs)}>Errors only</button>
         <span className="flex-1" />
         <button className="btn-ghost" onClick={clear}>Clear</button>
         <button className="btn-ghost" onClick={onClose} aria-label="Close"><Icon n="x" /></button></div>
-      <div ref={end} className="overflow-auto flex-1 px-3 py-1.5 text-[12px]">
+      <div ref={end} className="overflow-auto flex-1 px-3 py-1.5 text-small">
         {lines.map((l, i) => <div key={i} ref={i === at ? rowRef : undefined} {...(i === at && sel >= 0 ? { 'data-sel': '' } : {})} className={`group/l flex items-start gap-2 whitespace-pre-wrap wrap-anywhere py-px hover:bg-panel ${i === at && sel >= 0 ? 'bg-panel shadow-[inset_2px_0_0_var(--accent)]' : ''}`} onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, text: l.text }) }}>
           <span className="flex-1 min-w-0"><span className="text-ink-3 select-none">{new Date(l.time).toLocaleTimeString()} </span>{mark(l.text)}</span>
-          <button className="btn-ghost text-[11px] px-1 opacity-0 group-hover/l:opacity-100 focus-visible:opacity-100" aria-label="Copy this line" onClick={() => copy(l.text)}>Copy</button></div>)}
+          <button className="btn-ghost text-caption px-1 opacity-0 group-hover/l:opacity-100 focus-visible:opacity-100" aria-label="Copy this line" onClick={() => copy(l.text)}>Copy</button></div>)}
         {q.data?.length === 0 && <div className="text-ink-2">Statements sent to the database show up here.</div>}
         {!!q.data?.length && !lines.length && <div className="text-ink-2">No line matches.</div>}
       </div>

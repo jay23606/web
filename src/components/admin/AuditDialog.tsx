@@ -29,13 +29,13 @@ export function AuditDialog({ connection, onClose }: { connection: string; onClo
       {d && !d.enabled && <div className="text-ink-2">The audit log is off. Set audit = true under [security] in the config and restart.</div>}
       {d?.enabled && (
         <>
-          <div className="flex items-center gap-3 mb-2 text-[12.5px]">
+          <div className="flex items-center gap-3 mb-2 text-body">
             <input className="flex-1 min-w-0" aria-label="Filter" placeholder="Filter by statement, user or error" value={filter} onChange={(e) => setFilter(e.target.value)} />
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />All connections</label>
           </div>
           {entries.length === 0 ? <div className="text-ink-2">{none}</div> : (
             <div className="overflow-auto max-h-[60vh] border border-rule" tabIndex={0} role="region" aria-label="Statements">
-              <table className={`text-[12px] font-mono border-collapse w-full ${CARDS}`}>
+              <table className={`text-small font-mono border-collapse w-full ${CARDS}`}>
                 <thead><tr>{['Time', 'From', 'User', 'Connection', 'Statement'].map((h) => <th key={h} className={TH}>{h}</th>)}</tr></thead>
                 <tbody>{entries.map((e, i) => (
                   <tr key={i} className={CARD} data-ok={e.ok}>

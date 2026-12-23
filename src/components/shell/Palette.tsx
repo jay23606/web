@@ -33,7 +33,7 @@ export function Palette({ items, onClose, title, placeholder = 'Tables, queries,
   const pick = (it?: PaletteItem, newTab = false) => { if (it) { onClose(); it.run(newTab) } }
   return (
     <Dialog title={title ?? 'Open anything'} onClose={onClose}>
-      <input autoFocus className="w-full text-[14px] py-1.5" aria-label="Search" role="combobox" aria-expanded={shown.length > 0} aria-controls={uid} aria-activedescendant={shown[at] && `${uid}-${at}`} placeholder={placeholder} value={q}
+      <input autoFocus className="w-full text-body py-1.5" aria-label="Search" role="combobox" aria-expanded={shown.length > 0} aria-controls={uid} aria-activedescendant={shown[at] && `${uid}-${at}`} placeholder={placeholder} value={q}
         onChange={(e) => { setQ(e.target.value); setAt(0) }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(shown.length - 1, at + 1)) }
@@ -41,16 +41,16 @@ export function Palette({ items, onClose, title, placeholder = 'Tables, queries,
           else if (e.key === 'Enter') { e.preventDefault(); pick(shown[at], e.altKey) }
           else if (e.key === 'Tab' && shown[at]) { e.preventDefault(); setQ(shown[at].label); setAt(0) } // complete the keyword with the selected name
         }} />
-      <div ref={list} className="mt-2 max-h-[50vh] overflow-auto font-mono text-[12.5px]" role="listbox" id={uid} aria-label="Results">
+      <div ref={list} className="mt-2 max-h-[50vh] overflow-auto font-mono text-body" role="listbox" id={uid} aria-label="Results">
         {shown.map((it, i) => (
-          <div key={it.group + it.label + i} role="option" id={`${uid}-${i}`} aria-selected={i === at} className={`flex items-center gap-3 px-2 py-1 rounded-[2px] cursor-pointer ${i === at ? 'bg-raised shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-panel'}`} onMouseEnter={() => setAt(i)} onClick={() => pick(it)}>
-            <span className={`w-20 flex-none text-[11px] ${it.group === 'action' || it.group === 'feature' ? 'text-accent-ink' : i === at ? 'text-ink-2' : 'text-ink-3'}`}>{it.group}</span><span className="flex-1 min-w-0 truncate">{it.label}</span>{it.detail && <span className={`${i === at ? 'text-ink-2' : 'text-ink-3'} text-[11.5px] truncate max-w-[40%]`}>{it.detail}</span>}
+          <div key={it.group + it.label + i} role="option" id={`${uid}-${i}`} aria-selected={i === at} className={`flex items-center gap-3 px-2 py-1 rounded-sm cursor-pointer ${i === at ? 'bg-raised shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-panel'}`} onMouseEnter={() => setAt(i)} onClick={() => pick(it)}>
+            <span className={`w-20 flex-none text-caption ${it.group === 'action' || it.group === 'feature' ? 'text-accent-ink' : i === at ? 'text-ink-2' : 'text-ink-3'}`}>{it.group}</span><span className="flex-1 min-w-0 truncate">{it.label}</span>{it.detail && <span className={`${i === at ? 'text-ink-2' : 'text-ink-3'} text-caption truncate max-w-[40%]`}>{it.detail}</span>}
           </div>
         ))}
         {!shown.length && <div role="status" className="p-2 text-ink-2">{note || empty}</div>}
       </div>
-      {!!shown.length && note && <div role="status" className="px-2 pt-1.5 text-[12px] text-edit">{note}</div>}
-      <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3 pt-2.5 border-t border-rule text-[11.5px] text-ink-3 font-mono"><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>↑</kbd> <kbd>↓</kbd> move</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Enter</kbd> {title ? 'choose' : 'open'}</span>{!title && <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Alt+Enter</kbd> new tab</span>}<span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Tab</kbd> complete</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>^</kbd> starts</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>$</kbd> ends</span></div>
+      {!!shown.length && note && <div role="status" className="px-2 pt-1.5 text-small text-edit">{note}</div>}
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3 pt-2.5 border-t border-rule text-caption text-ink-3 font-mono"><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>↑</kbd> <kbd>↓</kbd> move</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Enter</kbd> {title ? 'choose' : 'open'}</span>{!title && <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Alt+Enter</kbd> new tab</span>}<span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>Tab</kbd> complete</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>^</kbd> starts</span><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><kbd>$</kbd> ends</span></div>
     </Dialog>
   )
 }

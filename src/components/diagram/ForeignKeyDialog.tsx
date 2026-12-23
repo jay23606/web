@@ -9,7 +9,7 @@ import { Dialog, askMatch } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
-const ROW = 'flex items-center gap-2.5 my-2 text-[12.5px]'
+const ROW = 'flex items-center gap-2.5 my-2 text-body'
 
 // FkDialog loads the source table's definition, adds the key to the "new" side and posts old / new to /structure/plan.
 export function FkDialog({ sid, from, col, to, onPlan, onClose }: { sid: string; from: DiagramTable; col: string; to: DiagramTable; onPlan: (p: Plan) => void; onClose: () => void }) {

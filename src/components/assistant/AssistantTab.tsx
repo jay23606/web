@@ -111,13 +111,13 @@ export function AssistantTab({ sid, onRun, notify }: { sid: string; onRun: (sql:
         <button onClick={clearChat} disabled={!msgs.length} title="Empty this chat">Clear chat</button>
         <button onClick={() => setHist(true)} aria-haspopup="dialog">History…</button>
       </div>
-      <div className="flex-1 min-h-0 overflow-auto p-3 flex flex-col gap-3 font-mono text-[12.5px]" onScroll={(e) => { const s = e.currentTarget; stick.current = s.scrollHeight - s.scrollTop - s.clientHeight < 40 }}>
-        {msgs.length === 0 && <div className="max-w-[56ch] text-ink-2 text-[15px] leading-normal">Ask about this database. Write @table to send that table&apos;s definition along, for example: how many orders per day in @orders.</div>}
+      <div className="flex-1 min-h-0 overflow-auto p-3 flex flex-col gap-3 font-mono text-body" onScroll={(e) => { const s = e.currentTarget; stick.current = s.scrollHeight - s.scrollTop - s.clientHeight < 40 }}>
+        {msgs.length === 0 && <div className="max-w-[56ch] text-ink-2 text-title leading-normal">Ask about this database. Write @table to send that table&apos;s definition along, for example: how many orders per day in @orders.</div>}
         {msgs.map((m, i) => (
-          <div key={i} className={`group max-w-[90ch] ${m.role === 'user' ? 'self-end bg-raised px-3 py-2 rounded-[2px]' : ''}`}>
+          <div key={i} className={`group max-w-[90ch] ${m.role === 'user' ? 'self-end bg-raised px-3 py-2 rounded-sm' : ''}`}>
             {parts(m.content).map((p, j) => p.code ? (
-              <div key={j} className="my-2 border border-rule bg-panel rounded-[2px]">
-                <pre className="m-0 p-2.5 overflow-auto text-[12px] whitespace-pre-wrap">{p.text}</pre>
+              <div key={j} className="my-2 border border-rule bg-panel rounded-sm">
+                <pre className="m-0 p-2.5 overflow-auto text-small whitespace-pre-wrap">{p.text}</pre>
                 {m.role === 'assistant' && <div className="flex gap-2 px-2 py-1 border-t border-rule">
                   <button className="btn-ghost" onClick={() => copyText(p.text).then(() => notify('Copied'), (e) => notify(String(e)))}>Copy</button>
                   <button className="btn-ghost" onClick={() => run(m, p.text)}>Run</button>
@@ -130,15 +130,15 @@ export function AssistantTab({ sid, onRun, notify }: { sid: string; onRun: (sql:
               <button className="btn-ghost" disabled={busy} onClick={() => setMsgs(msgs.filter((_, j) => j !== i))}>Delete</button>
             </div>
           </div>))}
-        {busy && draft && <div className="max-w-[90ch]">{parts(draft).map((p, j) => p.code ? <pre key={j} className="my-2 p-2.5 overflow-auto text-[12px] whitespace-pre-wrap border border-rule bg-panel rounded-[2px]">{p.text}</pre> : <p key={j} className="m-0 whitespace-pre-wrap">{p.text}</p>)}</div>}
+        {busy && draft && <div className="max-w-[90ch]">{parts(draft).map((p, j) => p.code ? <pre key={j} className="my-2 p-2.5 overflow-auto text-small whitespace-pre-wrap border border-rule bg-panel rounded-sm">{p.text}</pre> : <p key={j} className="m-0 whitespace-pre-wrap">{p.text}</p>)}</div>}
         {busy && <div className="text-ink-2">{draft ? 'Answering…' : 'Thinking…'}</div>}
         {err && <div className="text-del">{err}</div>}
         <div ref={end} />
       </div>
       <div className="toolbar bg-canvas">
-        {!!meta?.ai?.providers?.length && <label className="flex items-center gap-1.5 text-[12px] text-ink-2">Provider
+        {!!meta?.ai?.providers?.length && <label className="flex items-center gap-1.5 text-small text-ink-2">Provider
           <Select className="bg-raised border-transparent" aria-label="Provider" value={provider} onChange={pick} options={[{ value: '', label: `Default${meta.ai.provider ? ` (${meta.ai.provider})` : ''}` }, ...meta.ai.providers]} /></label>}
-        <label className="flex items-center gap-1.5 text-[12px] text-ink-2">Model
+        <label className="flex items-center gap-1.5 text-small text-ink-2">Model
           <Select className="bg-raised border-transparent" aria-label="Model" value={model} onChange={setModel} options={[{ value: '', label: `Default${meta?.ai?.model ? ` (${meta.ai.model})` : ''}` }, ...(model && !models.includes(model) ? [model] : []), ...models]} /></label>
         <button className="btn-ghost" onClick={loadModels} title="Ask the provider which models it offers">List models</button>
       </div>
@@ -174,12 +174,12 @@ function ChatHistory({ base, current, onOpen, onClose, onDeleted }: { base: stri
         if (e.shiftKey && at === l[0]) { e.preventDefault(); l[l.length - 1].focus() } else if (!e.shiftKey && at === l[l.length - 1]) { e.preventDefault(); l[0].focus() }
       }
     }}>
-      <h2 className="m-0 px-2.5 pt-2.5 text-[14px] font-medium">Chat history</h2>
+      <h2 className="m-0 px-2.5 pt-2.5 text-body font-medium">Chat history</h2>
       <div className="flex items-center gap-2 p-2.5 border-b border-rule">
         <input autoFocus className="flex-1 min-w-0" type="search" aria-label="Search chats" placeholder="Search chats" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="btn-ghost btn-icon" onClick={onClose} aria-label="Close history" title="Close (Esc)"><Icon n="x" /></button>
       </div>
-      <div className="flex-1 min-h-0 overflow-auto text-[12.5px] font-mono">
+      <div className="flex-1 min-h-0 overflow-auto text-body font-mono">
         {err && <div className="p-2.5 text-del">{err}</div>}
         {list === null && !err && <div className="p-2.5 text-ink-2">Loading…</div>}
         {list?.length === 0 && <div className="p-2.5 text-ink-2">{q.trim() ? 'No chat matches.' : 'No saved chats yet.'}</div>}
@@ -187,7 +187,7 @@ function ChatHistory({ base, current, onOpen, onClose, onDeleted }: { base: stri
           <div key={c.ID} className={`flex items-center gap-1 px-2.5 py-1.5 border-b border-rule ${c.ID === current ? 'bg-raised' : ''}`}>
             <button className="flex-1 min-w-0 text-left border-transparent" onClick={() => onOpen(c.ID)} title="Open this chat">
               <div className="truncate">{c.Title || 'untitled'}</div>
-              <div className="text-ink-3 text-[11.5px]">{c.Count} message{c.Count === 1 ? '' : 's'}, {new Date(c.Updated).toLocaleString()}</div>
+              <div className="text-ink-3 text-caption">{c.Count} message{c.Count === 1 ? '' : 's'}, {new Date(c.Updated).toLocaleString()}</div>
             </button>
             <button className="btn-ghost btn-danger" aria-label={`Delete chat ${c.Title}`} onClick={() => del(c)}>Delete</button>
           </div>))}

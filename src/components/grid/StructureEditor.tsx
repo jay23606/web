@@ -27,7 +27,7 @@ type Props = {
 }
 
 // a field is as wide as its text and at least as wide as its column; the limit follows the window, so the row's Delete stays in view
-const FIELD = '[field-sizing:content] min-w-[max(13ch,100%)] bg-canvas px-1 py-0.5 text-[12px] font-mono'
+const FIELD = '[field-sizing:content] min-w-[max(13ch,100%)] bg-canvas px-1 py-0.5 text-small font-mono'
 const IN = `${FIELD} max-w-[clamp(13ch,45vw-310px,48ch)]`
 const IN_FK = `${FIELD} max-w-[clamp(13ch,45vw-370px,48ch)]` // two more drop-downs in the row
 const DEFAULTS = ['NULL', "''", '0', 'true', 'false', 'CURRENT_TIMESTAMP', 'now()', 'gen_random_uuid()', 'uuid()']
@@ -154,7 +154,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns: given
 
   return (
     // inert until everything is read: a row added before that is lost, and a row number means another column afterwards
-    <div ref={box} inert={!loaded} aria-busy={!loaded} className="px-4 py-3 overflow-auto flex-1 min-h-0 [&_h4]:mt-4 [&_h4]:mb-1.5 [&_h4:first-child]:mt-0 [&_h4]:text-[13px] [&_h4]:text-ink-2 [&_table]:border-collapse [&_table]:mb-2.5 [&_table]:text-[12px] [&_table]:font-mono [&_:is(th,td)]:text-left [&_:is(th,td)]:py-1 [&_:is(th,td)]:pr-[10px] [&_:is(th,td)]:pl-0 [&_:is(th,td)]:border-b [&_td]:border-rule [&_th]:border-rule-2 [&_th]:font-sans [&_th]:font-medium [&_th]:text-ink-2 [&_input[type=checkbox]]:block" data-ctx="structure" onContextMenu={(e) => { if (items.length && (e.target as Element).closest('tr')) { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } }}>
+    <div ref={box} inert={!loaded} aria-busy={!loaded} className="px-4 py-3 overflow-auto flex-1 min-h-0 [&_h4]:mt-4 [&_h4]:mb-1.5 [&_h4:first-child]:mt-0 [&_h4]:text-body [&_h4]:text-ink-2 [&_table]:border-collapse [&_table]:mb-2.5 [&_table]:text-small [&_table]:font-mono [&_:is(th,td)]:text-left [&_:is(th,td)]:py-1 [&_:is(th,td)]:pr-[10px] [&_:is(th,td)]:pl-0 [&_:is(th,td)]:border-b [&_td]:border-rule [&_th]:border-rule-2 [&_th]:font-sans [&_th]:font-medium [&_th]:text-ink-2 [&_input[type=checkbox]]:block" data-ctx="structure" onContextMenu={(e) => { if (items.length && (e.target as Element).closest('tr')) { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) } }}>
       <datalist id={`types-${sid}`}>{sorted(types).map((t) => <option key={t} value={t} />)}</datalist>
       <datalist id={`defaults-${sid}`}>{DEFAULTS.map((t) => <option key={t} value={t} />)}</datalist>
       <datalist id={`tables-${sid}`}>{tables.map((t) => <option key={t} value={t} />)}</datalist>
@@ -194,7 +194,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns: given
       <button onClick={addCol}>Add column</button>
       {caps.Indexes && <>
         <h4 id="sec-indexes">Indexes</h4>
-        {d.idx.length === 0 ? <p className="m-0 mb-2 text-ink-2 text-[12.5px]">{loaded && !idxQ.isError ? 'This table has no indexes.' : '…'}</p> : <div className="overflow-x-auto"><table><thead><tr><th>Name</th><th>Columns</th><th>Unique</th><th>Algorithm</th><th>Condition</th><th aria-label="Actions" /></tr></thead><tbody>
+        {d.idx.length === 0 ? <p className="m-0 mb-2 text-ink-2 text-body">{loaded && !idxQ.isError ? 'This table has no indexes.' : '…'}</p> : <div className="overflow-x-auto"><table><thead><tr><th>Name</th><th>Columns</th><th>Unique</th><th>Algorithm</th><th>Condition</th><th aria-label="Actions" /></tr></thead><tbody>
           {d.idx.map((x, i) => (
             <tr key={i} className={struck(x.gone)} onFocusCapture={focus('indexes', i)}>
               <td><input className={IN} aria-label={`Index ${i + 1} name`} value={x.name} title={x.name} disabled={x.gone} onChange={(e) => setIdx(i, { name: e.target.value })} /></td>
@@ -209,7 +209,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns: given
       </>}
       {caps.ForeignKeys && <>
         <h4 id="sec-fks">Foreign keys</h4>
-        {d.fks.length === 0 ? <p className="m-0 mb-2 text-ink-2 text-[12.5px]">{loaded && !fkQ.isError ? 'This table has no foreign keys.' : '…'}</p> : <div className="overflow-x-auto"><table><thead><tr><th>Name</th><th>Columns</th><th>References</th><th>Ref. columns</th><th>On update</th><th>On delete</th><th aria-label="Actions" /></tr></thead><tbody>
+        {d.fks.length === 0 ? <p className="m-0 mb-2 text-ink-2 text-body">{loaded && !fkQ.isError ? 'This table has no foreign keys.' : '…'}</p> : <div className="overflow-x-auto"><table><thead><tr><th>Name</th><th>Columns</th><th>References</th><th>Ref. columns</th><th>On update</th><th>On delete</th><th aria-label="Actions" /></tr></thead><tbody>
           {d.fks.map((x, i) => (
             <tr key={i} className={struck(x.gone)} onFocusCapture={focus('fks', i)}>
               <td><input className={IN_FK} aria-label={`Foreign key ${i + 1} name`} value={x.name} title={x.name} disabled={x.gone} onChange={(e) => setFk(i, { name: e.target.value })} /></td>

@@ -57,7 +57,7 @@ export function SettingsDialog({ onClose, notify }: { onClose: () => void; notif
       {q.isLoading && <div className="text-ink-2">Loading…</div>}
       {q.error && <div className="text-del" role="alert">{q.error.message}</div>}
       {q.data && <div className="grid grid-cols-[170px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-x-5 h-[min(520px,calc(100vh-240px))] max-[760px]:grid-cols-1 max-[760px]:grid-rows-[auto_minmax(0,1fr)] max-[760px]:h-[calc(100vh-210px)]">
-        <nav className="flex flex-col gap-0.5 font-mono text-[12.5px] overflow-y-auto min-h-0 max-[760px]:flex-row max-[760px]:flex-wrap max-[760px]:mb-3 max-[760px]:overflow-visible" aria-label="Settings sections">
+        <nav className="flex flex-col gap-0.5 font-mono text-body overflow-y-auto min-h-0 max-[760px]:flex-row max-[760px]:flex-wrap max-[760px]:mb-3 max-[760px]:overflow-visible" aria-label="Settings sections">
           {[...sections, KEYMAP].map((s) => <button key={s} className={`menu-item max-[760px]:w-auto ${s === (cur === '' ? KEYMAP : cur) ? 'btn-on' : ''}`} aria-current={s === cur || undefined} onClick={() => setSec(s)}>{s === KEYMAP ? 'keymap' : s || 'general'}</button>)}
         </nav>
         <div className="min-w-0 min-h-0 overflow-y-auto pr-2">
@@ -86,15 +86,15 @@ function FieldRow({ f, value, bad, onChange }: { f: Field; value: string; bad: s
   const [browse, setBrowse] = useState(false)
   return (
     <>
-      <label htmlFor={id} className="text-ink-2 font-mono text-[12px] pt-1 wrap-anywhere">{f.Key.split('.').slice(1).join('.') || f.Key}</label>
+      <label htmlFor={id} className="text-ink-2 font-mono text-small pt-1 wrap-anywhere">{f.Key.split('.').slice(1).join('.') || f.Key}</label>
       <div className="min-w-0">
         {f.ReadOnly ? <input id={id} className="w-full font-mono" type="text" value={value} readOnly aria-readonly title="Set in the config file; the web UI does not write paths or the audit log settings" />
           : f.Type === 'bool' ? <input id={id} type="checkbox" checked={value === 'true'} onChange={(e) => onChange(e.target.checked ? 'true' : 'false')} aria-invalid={!!bad} />
           : f.Key === 'theme.name' ? <button id={id} type="button" className="w-full flex items-center justify-between gap-2 px-2" aria-haspopup="dialog" onClick={() => setBrowse(true)}><span className="truncate">{value}</span><span className="text-ink-3">Browse…</span></button>
           : f.Type === 'enum' ? <Select id={id} className="w-full" aria-label={f.Key} value={value} onChange={onChange} options={f.Enum ?? []} />
             : <input id={id} className="w-full font-mono" type={f.Type === 'int' ? 'number' : 'text'} value={value} placeholder={f.Type === 'list' ? 'comma separated' : undefined} aria-invalid={!!bad} aria-describedby={bad ? id + '-e' : undefined} onChange={(e) => onChange(e.target.value)} />}
-        {bad && <div id={id + '-e'} className="text-del text-[12px] mt-0.5">{bad}</div>}
-        {f.Doc && <div className="text-ink-3 text-[11.5px] mt-0.5 font-sans">{f.Doc}</div>}
+        {bad && <div id={id + '-e'} className="text-del text-small mt-0.5">{bad}</div>}
+        {f.Doc && <div className="text-ink-3 text-caption mt-0.5 font-sans">{f.Doc}</div>}
         {browse && <ThemeDialog names={f.Enum ?? []} value={value} onPick={onChange} onClose={() => setBrowse(false)} />}
       </div>
     </>
@@ -121,17 +121,17 @@ function KeymapEditor({ meta, notify }: { meta?: Meta; notify: (m: string) => vo
   }
   return (
     <div>
-      <p className="mt-0 text-ink-2 text-[12px]">Keys use the config spelling: <kbd>alt+q</kbd>, <kbd>ctrl+d</kbd>, <kbd>P</kbd>; put <kbd>-n</kbd> before a key that needs no prefix. A key already taken is refused.</p>
+      <p className="mt-0 text-ink-2 text-small">Keys use the config spelling: <kbd>alt+q</kbd>, <kbd>ctrl+d</kbd>, <kbd>P</kbd>; put <kbd>-n</kbd> before a key that needs no prefix. A key already taken is refused.</p>
       <input className="w-full mb-2" aria-label="Search the actions" placeholder="Search by action or description…" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="max-h-[52vh] overflow-auto">
         {shown.map((a) => (
           <div key={a} className="py-1.5 border-b border-rule">
             <div className="flex items-center gap-2 max-[760px]:flex-wrap">
-              <span className="flex-1 min-w-[12em] text-[12.5px]">{bs.find((b) => b.Action === a)?.Desc}<span className="block font-mono text-ink-3 text-[11px]">{a}</span></span>
-              <input className="w-[16em] font-mono text-[12px]" aria-label={`Keys for ${a}`} value={edits[a] ?? keysOf(a)} onChange={(e) => setEdits({ ...edits, [a]: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') save(a) }} />
+              <span className="flex-1 min-w-[12em] text-body">{bs.find((b) => b.Action === a)?.Desc}<span className="block font-mono text-ink-3 text-caption">{a}</span></span>
+              <input className="w-[16em] font-mono text-small" aria-label={`Keys for ${a}`} value={edits[a] ?? keysOf(a)} onChange={(e) => setEdits({ ...edits, [a]: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') save(a) }} />
               <button disabled={edits[a] === undefined || edits[a] === keysOf(a)} onClick={() => save(a)}>Save</button>
             </div>
-            {errs[a] && <div className="text-del text-[12px] mt-0.5" role="alert">{errs[a]}</div>}
+            {errs[a] && <div className="text-del text-small mt-0.5" role="alert">{errs[a]}</div>}
           </div>
         ))}
       </div>

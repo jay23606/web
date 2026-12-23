@@ -792,7 +792,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     notify(n ? `Replaced in ${n} cell${n === 1 ? '' : 's'}${sk}` : skipped ? `Nothing replaced${sk}` : `"${find.text}" is not in the loaded rows`)
   }
   // RESULTS: the body under the result tabs (rows, JSON, message, error). The editable results grid mounts here in place of the read-only Grid.
-  const resultsView = () => cur && (msgView && !cur.error ? <MessageView sid={sid} item={cur} notify={notify} /> : cur.error ? <div className="flex-1 min-h-0 overflow-auto" role="alert">{downHint(cur.error) && <p className="m-0 px-4 pt-3">{downHint(cur.error)}</p>}<pre className="m-0 px-4 py-3 text-[12px] max-w-[100ch] whitespace-pre-wrap text-del">{cur.error}</pre></div>
+  const resultsView = () => cur && (msgView && !cur.error ? <MessageView sid={sid} item={cur} notify={notify} /> : cur.error ? <div className="flex-1 min-h-0 overflow-auto" role="alert">{downHint(cur.error) && <p className="m-0 px-4 pt-3">{downHint(cur.error)}</p>}<pre className="m-0 px-4 py-3 text-small max-w-[100ch] whitespace-pre-wrap text-del">{cur.error}</pre></div>
         : cur.hasRows ? (
           json && cur.docs ? <JsonView docs={cur.docs} /> : <>
             {find && <FindBar value={find} columns={ids} editable={canEdit} onChange={setFind} onStep={stepRes} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
@@ -800,7 +800,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
               : <Grid colRef={colRef} ctx="results" columns={curCols} rows={gridRows} edited={edited} editable={canEdit} selected={sel} onSelect={setSel} onOpen={setCell} focusCell={focusCell}
                   sort={rsort} onSort={onSortCol} onHeaderMenu={(col, x, y) => setHmenu({ col, x, y })} onCellMenu={(x, y) => setCmenu({ x, y })} zebra={!!cfg(meta, 'table', 'alternatingRows', false)} spatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
                   onCursor={(col, r) => setCursor((c) => (c.col === col && JSON.stringify(c.range) === JSON.stringify(r) ? c : { col, range: r }))} onAddRow={canEdit ? addRow : undefined}
-                  empty={<p className="sticky left-0 m-0 py-14 px-8 max-w-[46ch] text-ink-2 text-[15px] leading-normal font-sans">The query returned no rows.</p>}
+                  empty={<p className="sticky left-0 m-0 py-14 px-8 max-w-[46ch] text-ink-2 text-title leading-normal font-sans">The query returned no rows.</p>}
                   onFind={(d) => (d === 0 || !find ? setFind((f) => f ?? newFind()) : stepRes(d))} />}
             {cell && (() => {
               const r = gridRows.find((x) => x.key === cell.row), ci = ids.indexOf(cell.col), name = cur.columns[ci]?.name
@@ -808,7 +808,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
                 imagePreview={cfg<boolean>(meta, 'table', 'imagePreview', true) !== false} decodeSpatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
                 onDone={(v, move) => { setCell(null); if (v !== undefined && canEdit) onEditCell(cell.row, name, v); if (move && canEdit) nextCell(cell, move) }} /> : null
             })()}
-            <div className="toolbar bg-canvas border-b-0! border-t border-rule text-ink-2 text-[12px]"><span className="tabular-nums"><span className="text-ink">{cur.cells.length.toLocaleString()}</span> row{cur.cells.length === 1 ? '' : 's'} in <span className="text-ink">{cur.durationMs.toLocaleString()}</span> ms</span>{cur.truncated && <span className="chip border-edit text-edit">stopped at the row limit</span>}{cur.truncated && <button className="btn-ghost" onClick={loadMore}>Load more</button>}<span className="flex-1" />{cur.editable && <span className="text-ink-3" title="A single-table SELECT with its primary key: cells can be edited">editable</span>}</div>
+            <div className="toolbar bg-canvas border-b-0! border-t border-rule text-ink-2 text-small"><span className="tabular-nums"><span className="text-ink">{cur.cells.length.toLocaleString()}</span> row{cur.cells.length === 1 ? '' : 's'} in <span className="text-ink">{cur.durationMs.toLocaleString()}</span> ms</span>{cur.truncated && <span className="chip border-edit text-edit">stopped at the row limit</span>}{cur.truncated && <button className="btn-ghost" onClick={loadMore}>Load more</button>}<span className="flex-1" />{cur.editable && <span className="text-ink-3" title="A single-table SELECT with its primary key: cells can be edited">editable</span>}</div>
           </>
         ) : <MessageView sid={sid} item={cur} notify={notify} />)
 
@@ -844,7 +844,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       {built ? <div data-ctx="editor" onKeyDown={(e) => { if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || !e.currentTarget.contains(e.target as Node)) return; e.preventDefault(); setTimeout(() => runRef.current(true)) /* after the field has taken its text */ }}
         className={showRes && (results.length > 0 || running || error) ? 'h-1/2 flex-none border-b border-rule' : 'flex-1 min-h-0'}>{built.above}</div> : <div className={`relative border-b border-rule ${second === null && pane === 0 ? '' : ''}`} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
         {/* over the editor, not in the toolbar: a chip there pushes the buttons into a second line */}
-        {blockOn && <span className="absolute right-2 top-1 z-[3] px-2 border border-rule-2 rounded-[2px] bg-panel text-[11.5px] text-ink-2 pointer-events-none" role="status">Block selection</span>}
+        {blockOn && <span className="absolute right-2 top-1 z-[3] px-2 border border-rule-2 rounded-sm bg-panel text-caption text-ink-2 pointer-events-none" role="status">Block selection</span>}
         <CodeMirror value={text} height={second === null ? `${edH}px` : `${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={(t) => { setText(t); syncFolds() }} onCreateEditor={(v) => { views.current[0] = v; view.current = v; restoreFolds(v); if (fresh && !matchMedia('(pointer: coarse)').matches) setTimeout(() => v.focus()) }} basicSetup={setup} readOnly={vimWait} />
         {second === null && <div role="separator" aria-orientation="horizontal" aria-label="Resize the editor" aria-valuenow={edH} aria-valuemin={80} aria-valuemax={900} tabIndex={0} title="Drag to resize the editor (or focus it and use the up and down arrows)"
           onKeyDown={(e) => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); e.stopPropagation(); const h = Math.max(80, Math.min(900, edH + (e.key === 'ArrowDown' ? 20 : -20))); setEdH(h); try { localStorage.setItem('manydb-editor-h', String(h)) } catch { /* private mode */ } }}
@@ -857,12 +857,12 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       )}
       {showRes && (!built || results.length > 0 || running || error) && <>
       {/* the result tabs scroll on their own; the actions beside them never leave the row */}
-      <div className="@container border-b border-rule bg-canvas text-[12px] font-mono">
+      <div className="@container border-b border-rule bg-canvas text-small font-mono">
       <div className="flex min-h-8 @max-[640px]:flex-col">
       <div role="tablist" aria-label="Results" className="flex flex-1 min-w-0 @max-[640px]:flex-none @max-[640px]:h-8 overflow-x-auto [scrollbar-width:none]">
         {results.map((r, i) => (
           <div key={i} role="tab" id={`${uid}-tab-${i}`} aria-controls={`${uid}-panel`} aria-selected={i === active} tabIndex={i === active ? 0 : -1} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActive(i) } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n = (i + (e.key === 'ArrowRight' ? 1 : results.length - 1)) % results.length; setActive(n); (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus() } }} className={`flex items-center gap-1.5 pl-3 pr-2.5 cursor-pointer whitespace-nowrap border-r border-rule ${i === active ? 'text-ink bg-panel shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2 hover:text-ink hover:bg-panel'}`} onClick={() => setActive(i)} title={r.stmt}>
-            <span role="img" className={r.error ? 'text-del' : 'text-new'} aria-label={r.error ? 'failed' : 'ok'}>{r.error ? '✗' : '✓'}</span>{pendCount(pends[r.resultId ?? '']) > 0 && <span className="text-edit" title="Pending changes">●</span>}{r.pinned && <span className="text-accent-ink text-[10px]" title="Pinned: stays when you run again">pin</span>}<span className="text-ink-3">{i + 1}</span><span className="max-w-[28ch] truncate">{r.label ?? tabText(r.stmt)}</span>
+            <span role="img" className={r.error ? 'text-del' : 'text-new'} aria-label={r.error ? 'failed' : 'ok'}>{r.error ? '✗' : '✓'}</span>{pendCount(pends[r.resultId ?? '']) > 0 && <span className="text-edit" title="Pending changes">●</span>}{r.pinned && <span className="text-accent-ink text-caption" title="Pinned: stays when you run again">pin</span>}<span className="text-ink-3">{i + 1}</span><span className="max-w-[28ch] truncate">{r.label ?? tabText(r.stmt)}</span>
           </div>
         ))}
       </div>
@@ -878,7 +878,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       </div>
       </div>
       {/* editing has a row of its own: beside the tabs it pushed Send changes out of the window */}
-      {canEdit && !chart && !msgView && <div className="toolbar bg-canvas text-[12px] py-1!" role="toolbar" aria-label="Edit the result">
+      {canEdit && !chart && !msgView && <div className="toolbar bg-canvas text-small py-1!" role="toolbar" aria-label="Edit the result">
         <div className="tool-group">
           <button className="btn-ghost" onClick={addRow}>Add row</button>
           <button className="btn-ghost" onClick={duplicate} disabled={!picked.length}>Duplicate {rowsText(picked.length)}</button>
@@ -896,12 +896,12 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
           <button className={pendCount(P) ? 'btn-primary py-px' : 'btn-ghost'} onClick={commit} disabled={!pendCount(P)}>Send changes{pendCount(P) ? ` (${pendCount(P)} pending)` : ''}</button>
         </div>
       </div>}
-      {error && <div className="px-3 py-2.5 text-[12.5px] text-del border-b border-rule bg-[color-mix(in_srgb,var(--del)_8%,transparent)]" role="alert">{downHint(error) && <p className="m-0 mb-1 text-ink">{downHint(error)}</p>}{error}</div>}
-      {!results.length && !running && !error && <div className="px-8 py-10 max-w-[52ch] text-ink-2 text-[14px] leading-normal font-sans">
+      {error && <div className="px-3 py-2.5 text-body text-del border-b border-rule bg-[color-mix(in_srgb,var(--del)_8%,transparent)]" role="alert">{downHint(error) && <p className="m-0 mb-1 text-ink">{downHint(error)}</p>}{error}</div>}
+      {!results.length && !running && !error && <div className="px-8 py-10 max-w-[52ch] text-ink-2 text-body leading-normal font-sans">
         <p className="m-0">Type a statement and run it. The results show here, one tab per statement.</p>
-        <p className="mt-3 mb-0 flex flex-wrap gap-x-4 gap-y-1.5 text-[12.5px] font-mono"><span><kbd>{MOD}</kbd> <kbd>Enter</kbd> run at the cursor</span><span><kbd>{MOD}</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> run all</span><span><kbd>Tab</kbd> complete</span></p>
+        <p className="mt-3 mb-0 flex flex-wrap gap-x-4 gap-y-1.5 text-body font-mono"><span><kbd>{MOD}</kbd> <kbd>Enter</kbd> run at the cursor</span><span><kbd>{MOD}</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> run all</span><span><kbd>Tab</kbd> complete</span></p>
       </div>}
-      {running && <><div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] after:absolute after:inset-0 after:w-[40%] after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Running" /><div className="p-2.5 text-[12.5px] text-ink-2">Running…</div></>}
+      {running && <><div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] after:absolute after:inset-0 after:w-[40%] after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Running" /><div className="p-2.5 text-body text-ink-2">Running…</div></>}
       {cur && <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${active}`} className="contents">{resultsView()}</div>}
       </>}
       {vars && <VariablesDialog names={vars.names} init={savedVars[sid] ?? {}} format={String(ed.ParamFormat || 'colon')} onClose={() => setVars(null)}
@@ -953,7 +953,7 @@ function MessageView({ sid, item, notify }: { sid: string; item: ExecItem; notif
   const text = [head, ...(q.data?.notices ?? []).map((n) => `${n.severity}: ${n.message}`), `${item.durationMs} ms`].join('\n')
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <pre className="flex-1 overflow-auto m-0 px-4 py-3 text-[12px] whitespace-pre-wrap" data-ctx="results">{text}</pre>
+      <pre className="flex-1 overflow-auto m-0 px-4 py-3 text-small whitespace-pre-wrap" data-ctx="results">{text}</pre>
       <div className="toolbar bg-canvas border-b-0! border-t border-rule"><button onClick={() => saveBlob(new Blob([text + '\n'], { type: 'text/plain;charset=utf-8' }), 'message.txt')}>Save as text</button><button onClick={() => copyText(text).then(() => notify('Copied the message'), (e) => notify(String(e)))}>Copy</button></div>
     </div>
   )

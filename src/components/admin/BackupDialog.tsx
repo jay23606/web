@@ -83,31 +83,31 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
       {!job && (
         <>
           <div className={ROW}><input autoFocus className="flex-1" onKeyDown={(e) => enterSubmits(e, () => { if (rev?.display && rev.tool.Found) { if (!rev.gate?.password || password) call(true); else setErr('Enter the database password first') } else if (file || (!server && pattern.trim())) call(false) })} placeholder={server ? 'location on the server' : restore ? 'name of the file to restore' : 'name of the backup file'} title={server ? server.hint : 'Files live in the backups folder of the data directory'} aria-label={server ? 'Location' : 'File path'} value={file} onChange={(e) => { setFile(e.target.value); setRev(null) }} /></div>
-          {server && <div className="text-ink-3 text-[11.5px] -mt-1 mb-1 wrap-anywhere">{server.hint}. The server reads and writes it, not this computer.</div>}
-          {!server && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px]">
+          {server && <div className="text-ink-3 text-caption -mt-1 mb-1 wrap-anywhere">{server.hint}. The server reads and writes it, not this computer.</div>}
+          {!server && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body">
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={gzip} onChange={(e) => { setGzip(e.target.checked); setRev(null) }} />gzip</label>
             {info.driver === 'postgres' && <Select className="bg-raised border-transparent" aria-label="Format" value={format} onChange={(v) => { setFormat(v); setRev(null) }} options={['plain', 'custom']} />}
             {!restore && <label className="flex items-center gap-1.5"><input type="checkbox" checked={dataOnly} onChange={(e) => { setDataOnly(e.target.checked); setRev(null) }} />data only</label>}
             {!restore && <label className="flex items-center gap-1.5"><input type="checkbox" checked={schemaOnly} onChange={(e) => { setSchemaOnly(e.target.checked); setRev(null) }} />schema only</label>}
           </div>}
-          {restore && <div className="mt-2 text-[12.5px]">
+          {restore && <div className="mt-2 text-body">
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={newDb} onChange={(e) => { setNewDb(e.target.checked); setRev(null) }} />{server ? 'Restore into a new database' : 'Restore into a new database, created first'}</label>
-            {server && !newDb && <div className="text-ink-3 text-[11.5px] pl-5">The restore goes into a new database first; only once it worked is the current one renamed aside (kept) and replaced.</div>}
+            {server && !newDb && <div className="text-ink-3 text-caption pl-5">The restore goes into a new database first; only once it worked is the current one renamed aside (kept) and replaced.</div>}
             {newDb && <div className="flex flex-wrap gap-2 mt-1.5 pl-5"><input aria-label="New database name" placeholder="new database name" value={dbName} onChange={(e) => { setDbName(e.target.value); setRev(null) }} />
               {opts && !server && <><input aria-label="Encoding" placeholder="encoding (optional)" value={enc} onChange={(e) => { setEnc(e.target.value); setRev(null) }} /><input aria-label="Collation" placeholder="collation (optional)" value={col} onChange={(e) => { setCol(e.target.value); setRev(null) }} /></>}</div>}
           </div>}
           {!server && <><div className={ROW}><label className="w-28 text-ink-2" htmlFor="backup-pattern">File name pattern</label><input id="backup-pattern" className="flex-1 min-w-0" placeholder="{database}-{date}.sql" title="Tokens: {connection} {database} {table} {tag} {date} {time}. Used instead of the name above when filled." value={pattern} onChange={(e) => { setPattern(e.target.value); setRev(null) }} /></div>
-          {!!common.data?.options.length && <fieldset className="border border-rule px-2.5 py-1.5 my-2 min-w-0"><legend className="text-ink-2 text-[12px] px-1">Common options</legend>
-            {restore && info.driver === 'postgres' && !byFile && <div className="text-ink-3 text-[11.5px] mb-1">Pick a file to see its tool's options (psql for .sql, pg_restore for an archive).</div>}
-            <div className="flex flex-col gap-0.5 text-[12.5px]">{common.data.options.map((o) => <label key={o.Flag} className="flex items-center gap-1.5" title={o.Desc}><input type="checkbox" checked={ticked.includes(o.Flag)} onChange={(e) => { setTicked(e.target.checked ? [...ticked, o.Flag] : ticked.filter((x) => x !== o.Flag)); setRev(null) }} /><code>{o.Flag}</code><span className="text-ink-3">{o.Desc}</span></label>)}</div></fieldset>}
+          {!!common.data?.options.length && <fieldset className="border border-rule px-2.5 py-1.5 my-2 min-w-0"><legend className="text-ink-2 text-small px-1">Common options</legend>
+            {restore && info.driver === 'postgres' && !byFile && <div className="text-ink-3 text-caption mb-1">Pick a file to see its tool's options (psql for .sql, pg_restore for an archive).</div>}
+            <div className="flex flex-col gap-0.5 text-body">{common.data.options.map((o) => <label key={o.Flag} className="flex items-center gap-1.5" title={o.Desc}><input type="checkbox" checked={ticked.includes(o.Flag)} onChange={(e) => { setTicked(e.target.checked ? [...ticked, o.Flag] : ticked.filter((x) => x !== o.Flag)); setRev(null) }} /><code>{o.Flag}</code><span className="text-ink-3">{o.Desc}</span></label>)}</div></fieldset>}
           <div className={ROW}><label className="w-28 text-ink-2" htmlFor="backup-extra">Extra options</label><input id="backup-extra" className="flex-1 min-w-0 font-mono" placeholder="--no-comments --lock-wait-timeout=5" value={extra} onChange={(e) => { setExtra(e.target.value); setRev(null) }} /></div>
-          {!!common.data?.extra.length && <div className="text-ink-3 text-[11.5px] ml-28 pl-1 wrap-anywhere">Also accepted: {common.data.extra.join(' ')}</div>}</>}
+          {!!common.data?.extra.length && <div className="text-ink-3 text-caption ml-28 pl-1 wrap-anywhere">Also accepted: {common.data.extra.join(' ')}</div>}</>}
           {rev && (
             <div className="mt-3">
               {restore && <On sid={sid} text={newDb ? `Into the new database ${dbName} on ${info.name}` : `Into ${whereIs(sid, '')}`} />}
               {rev.create && rev.create.length > 0 && <><div className="text-ink-2 mb-1">First this is sent to the server:</div><pre>{visible(rev.create.map((c) => c.Text).join('\n'))}</pre></>}
               {!rev.tool.Found && <div className="text-del">{rev.tool.Name || 'The backup tool'} {rev.tool.Path ? `was not found at ${rev.tool.Path}` : 'is not on PATH'}. Install it, or set its path.</div>}
-              {rev.tool.Found && rev.tool.Path && <div className="text-ink-3 text-[12px] mb-1">Tool: {rev.tool.Path}</div>}
+              {rev.tool.Found && rev.tool.Path && <div className="text-ink-3 text-small mb-1">Tool: {rev.tool.Path}</div>}
               {rev.display && <><div className="text-ink-2 mb-1">{server ? 'The server runs:' : 'This will run:'}</div><pre>{visible(rev.display)}</pre></>}
               {rev.display && rev.gate && <GateFields gate={rev.gate} label={rev.levelLabel} password={password} setPassword={setPassword} onEnter={() => call(true)} />}
             </div>
@@ -162,7 +162,7 @@ function ToolPathsDialog({ info, onClose, onSaved }: { info: SessionInfo; onClos
       {mine && !mine.Source && <>
         {names.length === 0 && <div className="text-ink-2">{info.driver} needs no dump program.</div>}
         {names.map((n) => <div key={n} className={ROW}><label className="w-40 text-ink-2 font-mono">{n}</label><input className="flex-1 min-w-0 font-mono" aria-label={`Path of ${n}`} placeholder="empty = look it up on PATH" value={vals[n] ?? ''} onChange={(e) => setVals({ ...vals, [n]: e.target.value })} /></div>)}
-        <p className="text-ink-3 text-[12px]">An absolute path to the program, named like it (pg_dump, pg_dump-16). The server runs it, so it must be a dump tool.</p>
+        <p className="text-ink-3 text-small">An absolute path to the program, named like it (pg_dump, pg_dump-16). The server runs it, so it must be a dump tool.</p>
       </>}
       {err && <div className="text-del mt-2">{err}</div>}
       <div className={ACTIONS}><button onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!mine || !!mine.Source || !names.length} onClick={save}>Save</button></div>

@@ -19,7 +19,7 @@ export function NotebookDialog({ sid, text, title: initial, notify, onClose }: {
   }
   return (
     <Dialog title="Save a notebook report" onClose={onClose}>
-      <div className="text-ink-2 text-[12.5px] mb-2">The comment above a statement is its note, and <code>-- barchart x: a, y: b</code> asks for a chart. Statements that change data are not run.</div>
+      <div className="text-ink-2 text-body mb-2">The comment above a statement is its note, and <code>-- barchart x: a, y: b</code> asks for a chart. Statements that change data are not run.</div>
       <div className={ROW}><label className="w-28 text-ink-2">Format</label><Select aria-label="Format" value={format} onChange={setFormat} options={[{ value: 'html', label: 'HTML' }, { value: 'markdown', label: 'Markdown' }]} /></div>
       <div className={ROW}><label className="w-28 text-ink-2" htmlFor="nb-title">Title</label><input id="nb-title" className="flex-1" value={title} onChange={(e) => setTitle(e.target.value)} /></div>
       {err && <div className="text-del" role="alert">{err}</div>}

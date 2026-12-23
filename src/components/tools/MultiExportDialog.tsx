@@ -65,7 +65,7 @@ export function MultiExportDialog({ sid, info, initial, onClose, notify }: { sid
   }
   return (
     <Dialog title="Export tables" onClose={() => { cancel(); onClose() }}>
-      <div className="max-h-[36vh] overflow-auto border border-rule p-2 text-[12.5px]" role="group" aria-label="Tables to export" onKeyDown={(e) => enterSubmits(e, () => !busy && list.length > 0 && go())}>
+      <div className="max-h-[36vh] overflow-auto border border-rule p-2 text-body" role="group" aria-label="Tables to export" onKeyDown={(e) => enterSubmits(e, () => !busy && list.length > 0 && go())}>
         {schemas.map((s) => (
           <div key={s}>
             {info.caps.Schemas && <button className="btn-ghost" aria-expanded={open.has(s)} onClick={() => setOpen((o) => { const n = new Set(o); n.has(s) ? n.delete(s) : n.add(s); return n })}>{open.has(s) ? '▾' : '▸'} {s}</button>}
@@ -73,15 +73,15 @@ export function MultiExportDialog({ sid, info, initial, onClose, notify }: { sid
           </div>
         ))}
       </div>
-      <div className="flex items-center gap-2.5 my-2 text-[12.5px]"><label className="w-28 text-ink-2">Format</label><Select aria-label="Format" value={format} onChange={setFormat} options={[{ value: 'csv', label: 'CSV' }, { value: 'json', label: 'JSON' }, { value: 'sql', label: 'SQL INSERTs' }, { value: 'xlsx', label: 'Excel (xlsx)' }, { value: 'parquet', label: 'Parquet' }]} />
+      <div className="flex items-center gap-2.5 my-2 text-body"><label className="w-28 text-ink-2">Format</label><Select aria-label="Format" value={format} onChange={setFormat} options={[{ value: 'csv', label: 'CSV' }, { value: 'json', label: 'JSON' }, { value: 'sql', label: 'SQL INSERTs' }, { value: 'xlsx', label: 'Excel (xlsx)' }, { value: 'parquet', label: 'Parquet' }]} />
         {!BINARY.has(format) && <label className="flex items-center gap-1.5"><input type="checkbox" checked={gzip} onChange={(e) => setGzip(e.target.checked)} />gzip</label>}
         {format === 'sql' && <label className="flex items-center gap-1.5"><input type="checkbox" checked={structure} onChange={(e) => setStructure(e.target.checked)} />structure</label>}</div>
-      {format === 'csv' && <label className="flex items-center gap-1.5 text-[12.5px] my-1"><input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} />Header row</label>}
-      <div className="flex items-center gap-2.5 my-2 text-[12.5px]"><label className="w-28 text-ink-2">File name</label><input className="flex-1 min-w-0" aria-label="File name" placeholder={`${meta?.export?.filename || '{table}'} (per table)`} value={pattern} onChange={(e) => setPattern(e.target.value)} onKeyDown={(e) => enterSubmits(e, () => !busy && list.length > 0 && go())} /></div>
-      <div className="text-ink-2 text-[12px]">Tokens: {'{connection} {database} {table} {tag} {date} {time}'}.</div>
-      {format === 'csv' && meta?.csvWarning && <div className="text-edit text-[12px]" role="alert">{meta.csvWarning}</div>}
-      <p className="text-ink-2 text-[12px]">{list.length} table{list.length === 1 ? '' : 's'} chosen. Each one is a separate download{several ? ', named schema.table' : ''}; the browser may ask to allow several downloads.</p>
-      {state && <div className="text-[12.5px]" role="status">{state}</div>}
+      {format === 'csv' && <label className="flex items-center gap-1.5 text-body my-1"><input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} />Header row</label>}
+      <div className="flex items-center gap-2.5 my-2 text-body"><label className="w-28 text-ink-2">File name</label><input className="flex-1 min-w-0" aria-label="File name" placeholder={`${meta?.export?.filename || '{table}'} (per table)`} value={pattern} onChange={(e) => setPattern(e.target.value)} onKeyDown={(e) => enterSubmits(e, () => !busy && list.length > 0 && go())} /></div>
+      <div className="text-ink-2 text-small">Tokens: {'{connection} {database} {table} {tag} {date} {time}'}.</div>
+      {format === 'csv' && meta?.csvWarning && <div className="text-edit text-small" role="alert">{meta.csvWarning}</div>}
+      <p className="text-ink-2 text-small">{list.length} table{list.length === 1 ? '' : 's'} chosen. Each one is a separate download{several ? ', named schema.table' : ''}; the browser may ask to allow several downloads.</p>
+      {state && <div className="text-body" role="status">{state}</div>}
       {err && <div role="alert" className="text-del mt-1 whitespace-pre-wrap">{err}</div>}
       <div className="flex justify-end gap-2 mt-[18px]"><button onClick={() => { cancel(); onClose() }}>Cancel</button><button className="btn-primary" disabled={busy || !list.length} onClick={go}>{busy ? 'Exporting…' : 'Export'}</button></div>
     </Dialog>

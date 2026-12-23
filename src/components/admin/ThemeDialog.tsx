@@ -25,16 +25,16 @@ export function ThemeDialog({ names, value, onPick, onClose }: { names: string[]
           <input type="search" className="w-full" placeholder={`Filter ${names.length.toLocaleString()} themes`} aria-label="Filter themes" value={q} autoFocus
             role="combobox" aria-expanded aria-controls="theme-list" aria-activedescendant={shown.includes(cur) ? 'theme-' + cur : undefined}
             onChange={(e) => { setQ(e.target.value); const f = e.target.value.trim().toLowerCase(); const hit = names.find((n) => n.toLowerCase().includes(f)); if (f && hit) setCur(hit) }} onKeyDown={key} />
-          <ul ref={list} id="theme-list" role="listbox" aria-label="Themes" className="flex-1 min-h-0 overflow-y-auto m-0 p-0 list-none font-mono text-[12.5px]">
+          <ul ref={list} id="theme-list" role="listbox" aria-label="Themes" className="flex-1 min-h-0 overflow-y-auto m-0 p-0 list-none font-mono text-body">
             {shown.map((n) => (
-              <li key={n} id={'theme-' + n} role="option" aria-selected={n === cur} className={`flex gap-2 px-2 py-[3px] rounded-[2px] cursor-pointer ${n === cur ? 'bg-raised text-ink' : 'text-ink-2 hover:text-ink'}`}
+              <li key={n} id={'theme-' + n} role="option" aria-selected={n === cur} className={`flex gap-2 px-2 py-[3px] rounded-sm cursor-pointer ${n === cur ? 'bg-raised text-ink' : 'text-ink-2 hover:text-ink'}`}
                 onMouseEnter={() => setCur(n)} onClick={() => pick(n)}>
                 <span className="flex-1 min-w-0 truncate">{n}</span>{n === value && <span className="text-ink-3">current</span>}
               </li>
             ))}
             {!shown.length && <li className="px-2 py-1 text-ink-3">No theme matches.</li>}
           </ul>
-          <p className="m-0 text-ink-3 text-[11.5px]">↑↓ preview · Enter use · Esc back</p>
+          <p className="m-0 text-ink-3 text-caption">↑↓ preview · Enter use · Esc back</p>
         </div>
         <ThemePreview name={cur} />
       </div>
@@ -59,10 +59,10 @@ function ThemePreview({ name }: { name: string }) {
   return (
     <figure className="m-0 flex flex-col min-h-0 min-w-0" aria-label={`Preview of ${name}`}>
       <div data-theme={t.data?.Name === 'light' ? 'light' : 'dark'} style={style} aria-hidden
-        className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-[3px] border border-rule-2 bg-[var(--window-bg,var(--canvas))] text-ink font-mono text-[12px] leading-[1.5] [color-scheme:inherit]">
+        className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-sm border border-rule-2 bg-[var(--window-bg,var(--canvas))] text-ink font-mono text-small leading-[1.5] [color-scheme:inherit]">
         <div className="flex items-center gap-2 px-2.5 py-1.5 bg-[var(--tabs-bg,var(--panel))] border-b border-rule">
-          <span className="px-2 rounded-[2px] bg-accent text-on-accent font-semibold">◆ shop</span>
-          <span className="px-1.5 rounded-[2px] border border-[var(--c-green,#9ece6a)] text-[var(--c-green,#9ece6a)] text-[11px]">development</span>
+          <span className="px-2 rounded-sm bg-accent text-on-accent font-semibold">◆ shop</span>
+          <span className="px-1.5 rounded-sm border border-[var(--c-green,#9ece6a)] text-[var(--c-green,#9ece6a)] text-caption">development</span>
           <span className="text-ink-3">localhost</span>
           <span className="ml-auto text-ink-2">History</span><span className="text-ink-2">Saved queries</span>
         </div>
@@ -90,11 +90,11 @@ function ThemePreview({ name }: { name: string }) {
           </div>
         </div>
         <div className="flex items-center gap-3 px-2.5 py-1 bg-[var(--notification-bg,var(--panel))] border-t border-rule text-ink-2">
-          <span className="px-1.5 rounded-[2px] bg-accent text-on-accent">DATA</span><span>5 rows</span>
+          <span className="px-1.5 rounded-sm bg-accent text-on-accent">DATA</span><span>5 rows</span>
           <span className="text-edit">1 edited</span><span className="text-new">✓ saved</span><span className="text-del">✗ error</span>
         </div>
       </div>
-      <figcaption className="mt-1.5 text-ink-3 text-[11.5px] truncate">{t.isError ? `Could not load ${name}.` : name}</figcaption>
+      <figcaption className="mt-1.5 text-ink-3 text-caption truncate">{t.isError ? `Could not load ${name}.` : name}</figcaption>
     </figure>
   )
 }

@@ -42,8 +42,8 @@ export function ChartView({ stmt, columns, cells, notify }: { stmt: string; colu
     <div className="flex-1 min-h-0 overflow-auto p-3" ref={box}>
       <div className="flex flex-wrap gap-1.5 mb-2" role="group" aria-label="Chart type">{kinds.map((k) => <button key={k} aria-pressed={(kind || s?.kind) === k} className={(kind || s?.kind) === k ? 'btn-on' : ''} onClick={() => setKind(k)}>{k}</button>)}
         {s && s.values.length > 0 && <><button className="ml-auto" onClick={savePng}>Save as PNG</button><button onClick={addToBoard}>Add to Metrics Board</button></>}</div>
-      {q.error && <div className="text-del text-[12.5px]">{q.error.message}</div>}
-      {s && s.values.length === 0 && <div className="text-ink-2 text-[12.5px]">Nothing to draw: the result has no numeric column.</div>}
+      {q.error && <div className="text-del text-body">{q.error.message}</div>}
+      {s && s.values.length === 0 && <div className="text-ink-2 text-body">Nothing to draw: the result has no numeric column.</div>}
       {s && s.values.length > 0 && <Plot s={s} />}
     </div>
   )
@@ -71,7 +71,7 @@ const many = (s: Series) => (s.series && s.series.length > 1 ? s.series : [{ nam
 
 function Legend({ list }: { list: { name: string }[] }) {
   if (list.length < 2) return null
-  return <div className="flex flex-wrap gap-x-4 gap-y-1 mb-1.5 text-[12px] font-mono text-ink-2" aria-label="Legend">{list.map((x, i) => <span key={i} className="flex items-center gap-1.5"><span className="inline-block w-3 h-3 rounded-[1px]" style={{ background: hueOf(i) }} />{x.name}</span>)}</div>
+  return <div className="flex flex-wrap gap-x-4 gap-y-1 mb-1.5 text-small font-mono text-ink-2" aria-label="Legend">{list.map((x, i) => <span key={i} className="flex items-center gap-1.5"><span className="inline-block w-3 h-3 rounded-[1px]" style={{ background: hueOf(i) }} />{x.name}</span>)}</div>
 }
 
 function Columns({ s, W }: { s: Series; W: number }) {
@@ -118,7 +118,7 @@ function Line({ s, W }: { s: Series; W: number }) {
 function Bars({ s }: { s: Series }) {
   const total = s.values.reduce((a, b) => a + Math.max(b, 0), 0) || 1, max = Math.max(...s.values) || 1
   return (
-    <div className="font-mono text-[12px] max-w-[760px]">
+    <div className="font-mono text-small max-w-[760px]">
       {s.values.map((v, i) => (
         <div key={i} className="flex items-center gap-2 py-0.5">
           <span className="w-40 truncate text-ink-2" title={s.labels[i]}>{s.labels[i]}</span>
