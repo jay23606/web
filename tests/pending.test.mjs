@@ -1,7 +1,7 @@
 // Run: node --test tests/pending.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyPend, pendCount, pendOf, setEdit, editedMap, leftOver, onNewRows, toggleDelete, dupVals, planBody, selectedRows, takeStep, discardQuestion } from '../src/utils/pending.ts'
+import { emptyPend, pendCount, pendOf, setEdit, editedMap, leftOver, savedPart, deleteOrder, onNewRows, toggleDelete, dupVals, planBody, selectedRows, takeStep, discardQuestion } from '../src/utils/pending.ts'
 
 const cols = [{ name: 'id', pk: true }, { name: 'name' }]
 const cells = [['1', 'a'], ['2', null]]
@@ -85,6 +85,16 @@ test('#28: what is changed while a commit is on its way stays pending', () => {
   assert.deepEqual([...p.deletes], ['r1'])
   assert.deepEqual(p.inserts.map((n) => n.id), [3])
   assert.equal(late, 1)
+})
+test('what a commit saved before it failed is not pending any more', () => {
+  let sent = toggleDelete(setEdit(setEdit(emptyPend(), 'r3', 'name', 'x'), 'r1', 'name', 'y'), 'r10', 'r2')
+  sent = { ...sent, inserts: [{ id: 1, vals: { name: 'NEW' } }, { id: 2, vals: { id: '4' } }] }
+  const req = planBody('q', cols, [], sent) // places: its deletes, its updates, its inserts
+  assert.deepEqual([req.deletes, req.updates.map((u) => u.row), req.inserts.length], [[2, 10], [3, 1], 2])
+  const { p } = leftOver(savedPart(sent, [0, 2, 4], deleteOrder(sent)), sent)
+  assert.deepEqual(p, { edits: { r1: { name: 'y' } }, deletes: new Set(['r10']), inserts: [{ id: 2, vals: { id: '4' } }] })
+  assert.deepEqual(leftOver(savedPart(sent, []), sent).p, sent)
+  assert.deepEqual([...savedPart(sent, [0]).deletes], ['r10']) // the table tab sends them in the order they were marked in
 })
 test('#28: pending changes follow their rows into the reloaded result', () => {
   let p = toggleDelete(setEdit(emptyPend(), 'r1', 'name', 'x'), 'r0')
