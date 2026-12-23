@@ -327,3 +327,37 @@ test('a folder of Redis keys with the focus is no target of Delete', async ({ pa
   await expect(page.getByText('Click an item in the list first')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
+
+test('an entry of a database\'s menu closes the list too: its dialog has the focus, and the first click', async ({ page }) => {
+  await page.route(/\/api\/sessions\/[^/]+\/databases/, async (r) => { const j = await (await r.fetch()).json(); await r.fulfill({ json: { ...j, databases: [...j.databases, 'other'] } }) })
+  await page.route(/\/plan\/admin$/, (r) => r.fulfill({ status: 400, json: { error: 'not planned here' } }))
+  await open(page, { objects: tables(3), caps: { NoDatabases: false, NoNewDB: false, RenameDB: true } })
+  const button = page.getByTitle('Switch database'), list = page.getByRole('menu', { name: 'database', exact: true }), menu = page.getByRole('menu', { name: 'other' }), dialog = page.getByRole('dialog')
+  const inDialog = () => expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  // by mouse
+  for (const entry of ['New database…', 'Rename…', 'Drop…']) {
+    await button.click()
+    await list.getByRole('menuitem', { name: 'other', exact: true }).click({ button: 'right' })
+    await menu.getByRole('menuitem', { name: entry }).click()
+    await expect(dialog).toBeVisible()
+    await expect(list).toHaveCount(0)
+    await inDialog()
+    await dialog.getByRole('button', { name: 'Cancel' }).click({ timeout: 3000 })
+    await expect(dialog).toHaveCount(0)
+    await expect(button).toBeFocused()
+  }
+  // by keyboard
+  await button.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('ArrowDown')
+  await expect(list.getByRole('menuitem', { name: 'other', exact: true })).toBeFocused()
+  await page.keyboard.press('Shift+F10')
+  await menu.getByRole('menuitem', { name: 'Rename…' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeVisible()
+  await expect(list).toHaveCount(0)
+  await inDialog()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(button).toBeFocused()
+})
