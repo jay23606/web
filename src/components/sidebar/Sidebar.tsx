@@ -12,7 +12,7 @@ import { buildKeyTree, flattenKeys, isFuzzy, matchName, type KeyRow } from '../.
 import { useCutList } from '../../hooks/useCutList'
 import { copyText } from '../../utils/copy'
 import { refOfKey } from '../../utils/links'
-import { filterMenu, kindCaps, whyNot, type MenuItem } from '../../utils/menus'
+import { filterMenu, kindCaps, noSchemas, whyNot, type MenuItem } from '../../utils/menus'
 import { cannot } from '../shell/Logo'
 import { onPlace, whereIs } from '../../utils/showing'
 import { createTemplate } from '../../utils/templates'
@@ -158,7 +158,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
     switch (a) {
       case 'new_database': if (info.caps.NoDatabases) notify(cannot(info.driver, `create a ${info.caps.DatabaseNoun || 'database'}`)); else setCreate('database'); return true // the database picker's menu asks for it
       case 'sidebar_search': filterBox.current?.focus(); filterBox.current?.select(); return true
-      case 'new_schema': if (schemaOps) newSchema(); else notify(info.caps.Schemas ? 'A schema is a database here: use New database' : `${info.driver} has no schemas`); return true
+      case 'new_schema': if (schemaOps) newSchema(); else notify(noSchemas(info.caps, info.driver)); return true
       case 'mark': if (last.current) toggleMark(last.current); else notify('Click an item in the list first'); return true
       case 'truncate': case 'delete_item':
         if (info.caps.NoDrop) notify(cannot(info.driver, 'drop or truncate tables'))
@@ -214,8 +214,8 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
       case 'diagram': return onDiagram(o)
       case 'query_builder': return onBuild(o)
       case 'set_color': return setColorFor(o)
-      case 'new_schema': return schemaOps ? newSchema() : notify(info.caps.Schemas ? 'A schema is a database here: use New database' : `${info.driver} has no schemas`)
-      case 'drop_schema': return schemaOps ? dropSchema() : notify('Only PostgreSQL schemas can be dropped here')
+      case 'new_schema': return schemaOps ? newSchema() : notify(noSchemas(info.caps, info.driver))
+      case 'drop_schema': return schemaOps ? dropSchema() : notify(info.caps.NoSchemaDDL ? noSchemas(info.caps, info.driver) : 'Only PostgreSQL schemas can be dropped here')
     }
     if (a.startsWith('group_remove:')) { const g = a.slice(13); saveGroups(groups.map((x) => (x.name === g ? { ...x, items: x.items.filter((i) => i !== keyOf(o)) } : x))) }
   }
@@ -234,7 +234,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
       case 'new_view': return onQueryText(createTemplate('view', info.caps.Dialect, schema))
       case 'new_matview': return onQueryText(createTemplate('matview', info.caps.Dialect, schema))
       case 'new_function': return onQueryText(createTemplate('function', info.caps.Dialect, schema))
-      case 'new_schema': return schemaOps ? newSchema() : notify(info.caps.Schemas ? 'A schema is a database here: use New database' : `${info.driver} has no schemas`)
+      case 'new_schema': return schemaOps ? newSchema() : notify(noSchemas(info.caps, info.driver))
       case 'new_database': return setCreate('database')
       case 'new_group': { // shortcut: a group exists only once it holds items, so the marked items become its first members
         if (!marked.size) return notify('Mark some items first (space), then create the group from them')

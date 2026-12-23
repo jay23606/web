@@ -265,3 +265,12 @@ test('the list keeps its place through a narrow window, the phone overlay and an
   await page.bringToFront(); await settle(page); await other.close()
   expect(await place(page)).toEqual(was)
 })
+
+test('on Oracle the New schema key says that a schema is a user', async ({ page }) => {
+  await open(page, { objects: [{ Schema: 'QA', Name: 'items', Kind: 'table', Detail: '' }], caps: { Dialect: 'oracle', Schemas: true, NoSchemaDDL: true } })
+  await item(page, 'items').focus()
+  await page.keyboard.press('Control+d')
+  await page.keyboard.press('Alt+n')
+  await expect(page.getByText('an Oracle schema is a user: use CREATE USER / DROP USER in the SQL editor')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
