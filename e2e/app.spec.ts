@@ -46,6 +46,15 @@ test.describe('connections page', () => {
     await expect(page.getByText('read only', { exact: true })).toBeVisible() // the frozen connection's chip
   })
 
+  test('the printed address works in a tab that shows the page already', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.getByText('4 connections')).toBeVisible()
+    await page.evaluate(() => { location.hash = 'token=printed' }) // what typing the address into this tab does: only the fragment differs
+    await page.waitForFunction(() => sessionStorage.getItem('manydb-token') === 'printed') // waits over the page load in between
+    await expect(page).toHaveURL('/') // the token does not stay in the address bar
+    await expect(page.getByText('4 connections')).toBeVisible()
+  })
+
   test('the new-connection form of a file engine asks for a path, not a host, and offers the mask field', async ({ page }) => {
     await page.goto('/')
     await page.getByTitle('New SQLite connection').click()
