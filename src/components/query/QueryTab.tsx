@@ -150,7 +150,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   useEffect(() => { onDirty?.(pendingTotal > 0, pendingTotal) }, [pendingTotal]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [explain, setExplain] = useState<{ Text: string; Current?: boolean; Offset?: number } | null>(null)
-  const pinId = pinIdOf(tabKey)
+  const [pinId] = useState(() => pinIdOf(tabKey)) // kept when the connection is renamed: an open transaction is under this id
   const [pinned, setPinned] = useState(false) // this tab keeps one dedicated connection (BEGIN, SET and temp tables carry over)
   const pinnedRef = useRef(false); pinnedRef.current = pinned
   const [inTx, setInTx] = useState(false) // a transaction is open on the pinned connection (the server says, after each run)
