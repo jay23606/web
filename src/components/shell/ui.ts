@@ -1,7 +1,7 @@
 // Class names and helpers shared by the dialogs.
-// a dialog's button row: it sticks to the bottom of the scrolling body (whose bottom padding is 18px), so Save and
-// Cancel stay in reach in a form longer than the window
-export const ACTIONS = 'sticky bottom-[-18px] z-[1] -mb-[18px] mt-[6px] pt-3 pb-[18px] bg-panel flex flex-wrap justify-end items-center gap-2'
+// a dialog's button row: it sticks to the bottom of the scrolling body (whose padding is 18px, 16px on a phone), so Save and
+// Cancel stay in reach in a form longer than the window. A hairline runs across the dialog above it: what scrolls goes under an edge
+export const ACTIONS = 'sticky bottom-[-18px] z-[1] -mx-[18px] -mb-[18px] mt-4 px-[18px] pt-3 pb-[14px] bg-panel border-t border-rule flex flex-wrap justify-end items-center gap-2 max-[760px]:-mx-4 max-[760px]:px-4'
 export const ROW = 'flex items-center gap-2.5 my-2 text-body max-[760px]:flex-wrap'
 export const TH = 'text-left px-1.5 py-1 border-b border-rule font-medium text-small text-ink-2'
 export const TD = 'px-1.5 py-1 border-b border-hair align-top'

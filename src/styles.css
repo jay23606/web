@@ -144,7 +144,8 @@
 @utility btn-primary { background: var(--accent); color: var(--on-accent); font-weight: 600; @media (hover: hover) { &:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); } } }
 /* a quiet button: no fill until the pointer is on it. 24px tall, for bars and rows where a filled one would shout */
 @utility btn-ghost { background: transparent; padding: 1px 6px; color: var(--ink-2); @media (hover: hover) { &:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); } } }
-@utility btn-danger { color: var(--del); }
+/* a destructive action: coral, also under the pointer (a quiet button would turn it to ink there), where its fill is coral too */
+@utility btn-danger { color: var(--del); @media (hover: hover) { &:is(.btn-ghost):hover:not(:disabled) { color: var(--del); background: color-mix(in srgb, var(--del) 12%, transparent); } } }
 /* a button that is on: a pressed toggle, the open panel's opener */
 @utility btn-on { background: color-mix(in srgb, var(--ink) 14%, transparent); color: var(--ink); }
 /* a button that must not give when pressed (a large row, a drag handle) */
@@ -173,8 +174,8 @@
 /* theme surfaces. The grid keys apply only when the theme sets them (theme.ts adds the attribute).
    A selected cell carries data-selected; the class match is for the cells of before that attribute. */
 html[data-grid-line] [role='grid'] { --rule: var(--grid-line); }
-html[data-cell-selection] [role='grid'] [role='gridcell']:is([data-selected], [class*='accent)_12%']) { background-color: var(--cell-selection) !important; }
-html[data-cell-selection] [role='grid'] [role='gridcell']:is([data-selected], [class*='accent)_12%']), html[data-cell-selection] [role='grid'] [role='gridcell']:is([data-selected], [class*='accent)_12%']) * { color: var(--cell-selection-fg, inherit) !important; }
+html[data-cell-selection] [role='grid'] [role='gridcell'][data-selected] { background-color: var(--cell-selection) !important; }
+html[data-cell-selection] [role='grid'] [role='gridcell'][data-selected], html[data-cell-selection] [role='grid'] [role='gridcell'][data-selected] * { color: var(--cell-selection-fg, inherit) !important; }
 /* [web] auto_hide_scrollbars: thin bars show only while the pointer is over the scroller */
 html.scrollbars-auto * { scrollbar-color: transparent transparent; }
 html.scrollbars-auto *:hover { scrollbar-color: var(--rule-2) transparent; }

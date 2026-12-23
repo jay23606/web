@@ -6,6 +6,7 @@ import { named, onPlace, show, showing, type Place } from '../utils/showing'
 import { api, ApiError, cancelInflight, clip, download, encPath, inflightCount, openWindow, signOut, postQuery, qs, RAN, recentKey, sameRef, saveBlob, statementRuns, switchSchema, type Connection, type FilterSet, type Meta, type ObjRef, type Plan, type SavedRef, type SessionInfo } from '../utils/api'
 import { DataTab } from '../components/grid/DataTab'
 import { Dialog, PlanDialog, ask, askMatch, confirm, openAgain, openSession } from '../components/shell/Dialogs'
+import { ACTIONS } from '../components/shell/ui'
 import { FakeDataDialog } from '../components/tools/FakeDataDialog'
 import { ConsolePane } from '../components/shell/ConsolePane'
 import { DetailsDialog } from '../components/shell/DetailsDialog'
@@ -1014,7 +1015,6 @@ const KEEP = new Set(['new_query_tab', 'open_anything', 'help'])
 const SW_ITEM = 'menu-item'
 const WK_ROW = 'flex gap-2 items-center whitespace-nowrap min-w-0' // min-w-0 lets a long description truncate instead of overflowing the column
 const TOAST_GHOST = 'btn-ghost text-inherit! opacity-80 flex-none hover:opacity-100 hover:bg-[rgb(128_128_128/0.25)]!'
-const ACTIONS = 'flex justify-end gap-2 mt-[18px]'
 // the menu and close buttons of a tab that is not open show under the pointer; on a phone, where nothing hovers, their room goes to the tab's name
 const TAB_BTN = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 max-[760px]:hidden'
 // the menu button of the tab that is open: where there is a pointer it waits for it (a right click opens the same menu); on a touch screen it is the only way to the menu, so it stays
