@@ -1057,6 +1057,30 @@ test.describe('tools added with the new engines', () => {
     await expect(dialog.getByRole('row').filter({ hasText: 'audited;' })).toHaveCount(0)
   })
 
+  test('the audit log shows its newest page, and Load older adds the one before it', async ({ page }) => {
+    // the server's own log is short: the answers are cut to two entries, the requests and their paging are real
+    const limits: (string | null)[] = []
+    await page.route('**/api/audit?*', (route) => {
+      const url = new URL(route.request().url())
+      limits.push(url.searchParams.get('limit'))
+      url.searchParams.set('limit', '2')
+      return route.continue({ url: url.href })
+    })
+    await connect(page, 'shop')
+    await runSQL(page, 'select 1 as p1; select 2 as p2; select 3 as p3; select 4 as p4')
+    await expect(page.getByRole('tablist', { name: 'Results' }).getByRole('tab')).toHaveCount(4)
+    await anything(page, 'Audit log')
+    const dialog = page.getByRole('dialog'), statements = dialog.locator('tbody tr td:last-child')
+    await dialog.getByLabel('Filter').fill('as p')
+    await expect(statements).toHaveText([/4 as p4/, /3 as p3/])
+    await dialog.getByRole('button', { name: 'Load older' }).click()
+    await expect(statements).toHaveText([/4 as p4/, /3 as p3/, /2 as p2/, /1 as p1/])
+    await dialog.getByLabel('Filter').fill('2 as p2')
+    await expect(statements).toHaveText([/2 as p2/])
+    await expect(dialog.getByRole('button', { name: 'Load older' })).toHaveCount(0) // the start of the log was reached
+    expect(new Set(limits)).toEqual(new Set(['2000']))
+  })
+
   test('a notebook report downloads as one HTML file with the results in it', async ({ page }) => {
     await connect(page, 'shop')
     await page.getByRole('button', { name: 'New query', exact: true }).first().click()
