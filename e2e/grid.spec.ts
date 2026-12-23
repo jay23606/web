@@ -419,3 +419,28 @@ test('changes on rows that the server has dropped stay, and are sent after the r
   await expect(staged).toHaveCount(0)
   await expect(grid.getByRole('gridcell', { name: 'due', exact: true })).toBeVisible()
 })
+
+test('a duplicated row holds the values of the original, also where the column has no type', async ({ page }) => {
+  await connect(page)
+  await runSQL(page, "CREATE TABLE untyped (id INTEGER PRIMARY KEY, v, t TEXT); INSERT INTO untyped VALUES (1, x'01ff', x'02ff'), (5, 42, 1.5)")
+  await expect(page.getByRole('tablist', { name: 'Results' }).last().getByRole('tab').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Refresh the list' }).click()
+  await item(page, 'untyped').click()
+  const table = page.getByRole('grid', { name: 'Table data' })
+  const send = async () => {
+    await page.getByRole('button', { name: /^Send changes/ }).and(page.locator(':visible')).first().click()
+    await expect(page.getByText('Changes sent').first()).toBeVisible()
+  }
+  for (const v of ['\\x01ff', '42']) {
+    await table.getByRole('gridcell', { name: v, exact: true }).first().click()
+    await page.getByRole('button', { name: /^Duplicate/ }).and(page.locator(':visible')).first().click()
+  }
+  await send()
+  await runSQL(page, 'SELECT * FROM untyped') // the same from a query result
+  const res = page.getByRole('grid', { name: 'Query result' }).last()
+  await res.getByRole('gridcell', { name: '\\x01ff', exact: true }).first().click()
+  await page.getByRole('button', { name: /^Duplicate/ }).and(page.locator(':visible')).last().click()
+  await send()
+  await runSQL(page, "SELECT group_concat(quote(v) || quote(t), ' ') AS made FROM (SELECT * FROM untyped ORDER BY id)")
+  await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText("X'01FF'X'02FF' 42'1.5' X'01FF'X'02FF' 42'1.5' X'01FF'X'02FF'")
+})
