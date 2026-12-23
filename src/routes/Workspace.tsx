@@ -48,6 +48,7 @@ import { Machine, canon, contextOf, display, inTextField, keysLocked, moveFocus 
 import { hold, otherServer, reconnectText, stopsText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
 import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessions, remember, saveTabs, tabsFor } from '../utils/workspaces'
+import { useCutList } from '../hooks/useCutList'
 import { objectsChanged } from '../utils/objects'
 import { dropPrompt } from '../utils/prompts'
 import { Icon } from '../components/shell/Icon'
@@ -954,11 +955,13 @@ const FEATURES: [string, string][] = [['Pin connection to this tab', 'pin_connec
 const OPEN_OPS: Record<string, string> = { eq: '=', equal: '=', equals: '=', ne: '<>', neq: '<>', '!=': '<>', gt: '>', lt: '<', gte: '>=', lte: '<=', contain: 'Contains', contains: 'Contains', like: 'LIKE', in: 'IN', isnull: 'IS NULL', isnotnull: 'IS NOT NULL', startswith: 'Has prefix', endswith: 'Has suffix' }
 
 function PaletteHost({ sid, info, dbs, bindings, onTable, onSql, onDb, onAction, onNotify, onClose }: { sid: string; info: SessionInfo; dbs: string[]; bindings: Meta['keymap']['bindings']; onTable: (o: ObjRef, newTab?: boolean) => void; onSql: (t: string, autorun?: boolean, q?: SavedRef) => void; onDb: (n: string) => void; onAction: (a: string) => void; onNotify: (m: string) => void; onClose: () => void }) {
-  const objs = useQuery({ queryKey: ['palette-objs', sid, info.database, info.schema], queryFn: () => api<(ObjRef & { Detail: string })[]>('GET', `/sessions/${sid}/objects` + qs({ schema: info.schema })), gcTime: 0 })
+  const listKey = ['palette-objs', sid, info.database, info.schema], [text, setText] = useState('')
+  const objs = useQuery({ queryKey: listKey, queryFn: () => api<(ObjRef & { Detail: string })[]>('GET', `/sessions/${sid}/objects` + qs({ schema: info.schema })), gcTime: 0 })
   const saved = useQuery({ queryKey: ['palette-queries'], queryFn: () => api<(SavedRef & { SQL: string })[]>('GET', '/queries'), gcTime: 0 })
+  const more = useCutList(sid, info, listKey, objs.data, text, 100), hits = new Set(more.hits.map((o) => o.Name))
   const seen = new Set<string>()
   const items: PaletteItem[] = [
-    ...(objs.data ?? []).map((o) => ({ group: o.Kind, label: o.Name, detail: o.Schema, run: (nt?: boolean) => onTable(o, nt) })),
+    ...(objs.data ?? []).map((o) => ({ group: o.Kind, label: o.Name, detail: o.Schema, found: hits.has(o.Name), run: (nt?: boolean) => onTable(o, nt) })),
     ...(saved.data ?? []).map((q) => ({ group: 'query', label: q.Name, detail: q.Folder, run: () => onSql(q.SQL, false, q) })),
     ...dbs.filter((d) => d !== info.database).map((d) => ({ group: info.caps.DatabaseNoun || 'database', label: d, run: () => onDb(d) })),
     // Help-menu equivalents. The docs address is docsURL in the engine (internal/ui/open_anything.go). shortcut: the SSH log needs --ssh-log on the server, which a page cannot switch on
@@ -968,7 +971,7 @@ function PaletteHost({ sid, info, dbs, bindings, onTable, onSql, onDb, onAction,
     ...FEATURES.map(([label, action]) => ({ group: 'feature', label, detail: action, run: () => onAction(action) })),
     ...bindings.filter((b) => supported(b.Action) && !seen.has(b.Action) && seen.add(b.Action)).map((b) => ({ group: 'action', label: b.Desc, detail: b.Action, run: () => onAction(b.Action) })),
   ]
-  return <Palette items={items} onClose={onClose} />
+  return <Palette items={items} onClose={onClose} onText={setText} note={more.note} />
 }
 
 // Help lists what the terminal help lists (internal/ui/help.go): the context focused when it opened, then global, each in

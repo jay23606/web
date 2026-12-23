@@ -297,7 +297,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const duplicate = () => {
     if (!picked.length || !res) return
     record()
-    const add = picked.map((r) => ({ id: nextId.current++, vals: dupVals(res.columns, r.cells, editedAll[r.key], show) }))
+    const add = picked.map((r) => ({ id: nextId.current++, vals: r.state === 'new' ? { ...editedAll[r.key] } : dupVals(res.columns, r.cells, editedAll[r.key], show, res.docs?.[rowIdx(r.key)]) }))
     setInserts((l) => [...l, ...add]); setSelected('n' + add[0].id)
   }
   const del = () => {
