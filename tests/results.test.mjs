@@ -1,7 +1,7 @@
 // Run: node --test tests/results.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { compareValues, normItem, stmtAt } from '../src/utils/results.ts'
+import { compareValues, normItem, pinIdOf, stmtAt } from '../src/utils/results.ts'
 
 test('W-P1-01: a failed statement gets empty cells and columns', () => {
   const x = normItem({ stmt: 'select x from nope', error: 'ERROR', cells: null, columns: null })
@@ -27,4 +27,11 @@ test('#38: a result sorts numbers by value, negative, long and in a column witho
   assert.deepEqual(sorted(['1e3', '999', '-1E2']), ['-1E2', '999', '1e3'])
   assert.equal(compareValues('1.0', '1'), 0)
   assert.deepEqual(sorted(['item 10', 'item 9', 'b']), ['b', 'item 9', 'item 10'])
+})
+
+test('a pinned connection belongs to one browser tab', async () => {
+  const other = await import('../src/utils/results.ts?page=2') // a second page load of the same session
+  assert.notEqual(pinIdOf('shop/tab1'), other.pinIdOf('shop/tab1'))
+  assert.equal(pinIdOf('shop/tab1'), pinIdOf('shop/tab1')) // stable while the page lives
+  assert.match(pinIdOf('my shop/tab1'), /^my_shop_tab1_[a-z0-9]+$/)
 })
