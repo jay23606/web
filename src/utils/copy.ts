@@ -36,11 +36,14 @@ export const readClip = (text: string): Cells => (last && norm(text) === last.te
 export const withoutHeader = (rows: Cells, names: string[]): Cells =>
   rows.length > 1 && rows[0].length <= names.length && rows[0].every((v, i) => v === names[i]) ? rows.slice(1) : rows
 
-// plainText is rows as tab separated text. A value with a tab or a line break in it, or one that starts with a quote, is quoted as spreadsheets do,
-// so that a paste gives the same cells back. One value alone is copied as it is.
+// tabField is a cell in tab separated text. A value with a tab or a line break in it, or one that starts with a quote, is quoted as spreadsheets do,
+// and so is the word NULL, which without quotes is a real NULL (clipWord of the terminal, internal/ui/grid.go).
+const tabField = (v: string | null) => { const t = clipCell(v); return /^"|[\t\r\n]/.test(t) || v === 'NULL' ? '"' + t.replace(/"/g, '""') + '"' : t }
+
+// plainText is rows as tab separated text, which a paste reads back as the same cells. One value alone is copied as it is.
 export function plainText(rows: Cells): string {
   if (rows.length === 1 && rows[0].length === 1) return keepCopy(clipCell(rows[0][0]), rows)
-  return keepCopy(rows.map((r) => r.map(clipCell).map((t) => (/^"|[\t\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t)).join('\t')).join('\n'), rows)
+  return keepCopy(rows.map((r) => r.map(tabField).join('\t')).join('\n'), rows)
 }
 
 // parseTabs reads such text back (parseTabs of the terminal, internal/ui/grid.go): split at tabs only, a comma in a name must not split it. A field

@@ -177,7 +177,7 @@ test.describe('browsing', () => {
     await item(page, 'customers').click()
     const grid = page.getByRole('grid', { name: 'Table data' })
     await expect(grid.getByRole('gridcell', { name: 'ann@x.io' })).toBeVisible()
-    await expect(grid).toHaveAttribute('aria-rowcount', '4')
+    await expect(grid).toHaveAttribute('aria-rowcount', '5') // the header is a row
     await expect(grid.getByRole('columnheader')).toHaveText([/id/, 'name', 'email', 'city'])
     await expect(page.getByText('1–4 of 4')).toBeVisible()
   })
@@ -323,7 +323,7 @@ test.describe('SQL editor', () => {
     await runSQL(page, 'select id, name from customers order by id')
     const res = page.getByRole('grid', { name: 'Query result' })
     await expect(res.getByRole('gridcell', { name: 'Ann' })).toBeVisible()
-    await expect(res.getByRole('row')).toHaveCount(4)
+    await expect(res.getByRole('row')).toHaveCount(5) // with the header
     await expect(page.getByText(/4 rows in \d+ ms/)).toBeVisible()
   })
 
@@ -395,7 +395,7 @@ test.describe('SQL editor', () => {
     await runSQL(page, 'select id, name from customers where 1 = 0')
     const res = page.getByRole('grid', { name: 'Query result' })
     await expect(res.getByRole('columnheader')).toHaveCount(2)
-    await expect(res.getByRole('row')).toHaveCount(0)
+    await expect(res.getByRole('row')).toHaveCount(1) // the header
     await expect(res.getByText('The query returned no rows.')).toBeVisible()
   })
 
@@ -549,7 +549,7 @@ test.describe('query builder', () => {
     await page.getByRole('toolbar', { name: 'Query toolbar' }).last().getByRole('button', { name: 'Run', exact: true }).click()
     const res = page.getByRole('grid', { name: 'Query result' })
     await expect(res.getByRole('gridcell', { name: 'Ann' })).toBeVisible()
-    await expect(res.getByRole('row')).toHaveCount(1)
+    await expect(res.getByRole('row')).toHaveCount(2) // with the header
     await expect(res.getByRole('gridcell', { name: '2', exact: true })).toBeVisible() // Ann's two orders above 6
 
     // saving works from the builder too (by its shortcut, there is no button), and the tab stays tied to what it saved
@@ -815,6 +815,14 @@ test.describe('editing', () => {
     await expect(page).not.toHaveURL(old)
     await expect(staged).toContainText('Carried')
     await expect(grid.getByRole('gridcell', { name: 'Carried', exact: true })).toBeVisible()
+  })
+
+  test('what the driver says about a page of a table is shown', async ({ page }) => {
+    await connect(page, 'shop')
+    const note = '2 of the documents have a longer text in city than its index keeps'
+    await page.route('**/rows', async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), message: note } }) })
+    await item(page, 'customers').click()
+    await expect(page.getByText(note)).toBeVisible()
   })
 
   test('a reconnect goes back to the open database, or keeps the old session', async ({ page }) => {
@@ -1142,7 +1150,7 @@ test.describe('keyboard', () => {
     await page.keyboard.press('ControlOrMeta+Enter')
     await expect(grid).toBeFocused()
     await page.keyboard.press('ArrowDown')
-    await expect(grid.getByRole('row').nth(1)).toHaveAttribute('aria-selected', 'true')
+    await expect(grid.locator('[data-rk]').nth(1)).toHaveAttribute('aria-selected', 'true')
     await page.keyboard.press('Enter')
     await page.keyboard.press('Tab') // saves, and edits the next cell
     await expect(page.getByRole('textbox', { name: 'Value of email' })).toBeFocused()
@@ -1243,7 +1251,7 @@ test.describe('keyboard', () => {
     await connect(page, 'shop')
     await item(page, 'orders').click()
     const grid = page.getByRole('grid', { name: 'Table data' })
-    await expect(grid).toHaveAttribute('aria-rowcount', '3')
+    await expect(grid).toHaveAttribute('aria-rowcount', '4')
     await grid.focus()
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Shift+F10')
@@ -1400,6 +1408,30 @@ test.describe('tools added with the new engines', () => {
     await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell', { name: '2' })).toBeVisible()
   })
 
+
+  test('a board bound to a connection runs there, and nowhere while that connection is not open', async ({ page }) => {
+    const boards = (method: string, path: string, body?: object) => page.evaluate(async ([method, path, body]) => {
+      const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') }
+      return (await fetch('/api/boards' + path, { method: method as string, headers, body: body && JSON.stringify(body) })).status
+    }, [method, path, body] as const)
+    await connect(page, 'shop')
+    const panel = { Title: 'file', Kind: 'table', Query: 'SELECT file FROM pragma_database_list' }
+    expect(await boards('PUT', '/Bound', { Name: 'Bound', RefreshSecs: 0, Connection: 'masked', Vars: [], Panels: [panel] })).toBe(200)
+    try {
+      await anything(page, 'Metrics')
+      await expect(page.getByText('connection "masked" is not open: connect to it first (this board runs there)')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeDisabled()
+      await expect(page.getByRole('cell', { name: /\.db$/ })).toHaveCount(0)
+      await page.getByRole('button', { name: 'Connect to masked' }).click()
+      await expect(page.getByRole('cell', { name: /masked\.db$/ })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Run on connection' })).toHaveText('masked')
+
+      await page.getByRole('button', { name: 'Run on connection' }).click() // elsewhere only when asked, and the page says so
+      await page.getByRole('menuitemradio', { name: 'shop' }).click()
+      await expect(page.getByRole('cell', { name: /shop\.db$/ })).toBeVisible()
+      await expect(page.getByText('This board belongs to masked')).toBeVisible()
+    } finally { await boards('DELETE', '/Bound') }
+  })
 
   test('a query and a board are published into a shared folder, and pushed only after a look at what goes', async ({ page }) => {
     await connect(page, 'shop')

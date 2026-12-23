@@ -2,12 +2,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Layer, MENU, at as place } from '../shell/Layer'
-import { api, download, saveBlob, watchJob, type BoardInfo, type BoardPanel, type ObjRef, type PanelOut, type SessionInfo } from '../../utils/api'
-import { ask, askMatch, Dialog } from '../shell/Dialogs'
+import { api, ApiError, download, saveBlob, watchJob, type BoardInfo, type BoardPanel, type ObjRef, type PanelOut, type SessionInfo } from '../../utils/api'
+import { ask, askMatch, Dialog, openSession } from '../shell/Dialogs'
 import { enterSubmits } from '../../utils/forms'
-import { isVarPanel, panelVals, tableRef } from '../../utils/boards'
+import { boardSession, isVarPanel, panelVals, tableRef } from '../../utils/boards'
 import { latest } from '../../utils/latest'
 import { show } from '../../utils/showing'
+import { forget, openSessions, remember } from '../../utils/workspaces'
 import { Select } from '../shell/Select'
 import { PublishDialog } from '../admin/SharedDialog'
 import { ImportDialog } from '../tools/ImportDialog'
@@ -25,12 +26,13 @@ const EXPORT_FORMATS = [{ value: 'csv', label: 'CSV' }, { value: 'json', label: 
 const SHARED = 'A shared board is read-only: duplicate it and change the copy'
 const ACTION_KINDS = new Set(['button', 'import', 'exporter', 'input', 'dropdown'])
 
-export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; info: SessionInfo; shown: boolean; others: Record<string, string>; notify: (m: string) => void }) {
+export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: SessionInfo; shown: boolean; notify: (m: string) => void }) {
   const list = useQuery({ queryKey: ['boards'], queryFn: () => api<BoardInfo[]>('GET', '/boards'), gcTime: 0 })
   const [name, setName] = useState('')
   const [publish, setPublish] = useState(false)
   const [more, setMore] = useState<{ x: number; y: number } | null>(null) // the ⋯ menu
-  const [runSid, setRunSid] = useState(sid) // a board can run on another open connection
+  const [picked, setPicked] = useState<{ board: string; sid: string } | null>(null) // Run on: another open connection, chosen by hand
+  const [, redraw] = useState(0) // the open connections are kept outside of React
   const [vals, setVals] = useState<Record<string, string>>({})
   const [panels, setPanels] = useState<PanelOut[]>([])
   const [err, setErr] = useState('')
@@ -45,17 +47,25 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
   const [importInto, setImportInto] = useState<{ sid: string; obj: ObjRef } | null>(null) // the connection the board ran on, and its table
   const dragging = useRef<number | null>(null)
   const board = (list.data ?? []).find((b) => b.name === name && !b.error)
+  const others = openSessions(), bound = board?.connection ?? ''
+  // where the board runs; '' while the connection it is bound to is not open. A choice made for another board does not move a bound one
+  const runSid = picked && (!bound || picked.board === name) ? picked.sid : boardSession(bound, info.name, sid, others)
   const valsRef = useRef(vals); valsRef.current = vals
   useEffect(() => { if (!name && list.data?.length) setName(list.data.find((b) => !b.error)?.name ?? '') }, [list.data, name])
   useEffect(() => { setPanels([]); setErr(''); if (board) setVals(panelVals(board.vars, board.panels)) }, [board?.name]) // another board starts empty, not with the last one's panels
   useEffect(() => { if (name) setLayoutState(loadLayout(name)) }, [name])
+  useEffect(() => { setPanels([]); setErr('') }, [runSid]) // nor with the numbers of another connection
   const setLayout = (l: Layout) => { setLayoutState(l); try { localStorage.setItem(layoutKey(name), JSON.stringify(l)) } catch { /* private mode: the arrangement lasts until reload */ } }
   const curBoard = useRef(''); curBoard.current = board?.name ?? ''
   const runs = useRef(latest()), optRuns = useRef(latest()) // a slow answer of another board, connection or variable value must not land on this one
+  // the other connection's session ended on the server: it is not open any more, and the board says so
+  const ended = (e: unknown) => { if (runSid !== sid && e instanceof ApiError && e.status === 404) { forget(runSid); if (bound) setPicked(null); redraw((n) => n + 1) } }
+  const connect = async () => { try { remember(bound, (await openSession(bound)).id); redraw((n) => n + 1) } catch (e) { notify(msg(e)) } }
   const run = async () => {
     if (!board) return
     const mine = board.name, last = runs.current.start()
-    try { const p = (await api<{ panels: PanelOut[] }>('POST', `/sessions/${runSid}/boards/run`, { Name: mine, Vals: valsRef.current })).panels; if (last() && curBoard.current === mine) { setPanels(p); setErr(''); setRanAt(new Date()) } } catch (e) { if (last() && curBoard.current === mine) setErr(msg(e)) }
+    if (!runSid) return
+    try { const p = (await api<{ panels: PanelOut[] }>('POST', `/sessions/${runSid}/boards/run`, { Name: mine, Vals: valsRef.current })).panels; if (last() && curBoard.current === mine) { setPanels(p); setErr(''); setRanAt(new Date()) } } catch (e) { if (last() && curBoard.current === mine) { setErr(msg(e)); ended(e) } }
   }
   const runRef = useRef(run); runRef.current = run
   // a button runs its target panel alone, then the panels set to refresh on it (a panel runs once per click, so a cycle ends)
@@ -73,6 +83,7 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
   const loadOpts = async () => {
     if (!board) return
     const mine = board.name, last = optRuns.current.start(), o: Record<string, string[]> = {}
+    if (!runSid) return
     for (const p of board.panels) if (p.Kind === 'dropdown' && !p.options?.length && p.Query) {
       try { const r = await api<{ options: string[]; truncated?: boolean }>('GET', `/sessions/${runSid}/boards/${encodeURIComponent(mine)}/options?panel=${encodeURIComponent(p.Title)}`); o[p.Title] = r.options ?? []; if (r.truncated) notify(`${p.Title}: only the first ${r.options.length} options are listed`) } catch (e) { setErr(msg(e)) }
     }
@@ -146,9 +157,10 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
               : <input className="w-28" aria-label={v.Name} value={vals[v.Name] ?? ''} onChange={(e) => setVals({ ...vals, [v.Name]: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && run()} />}
           </label>))}
         {conns.length > 1 && <label className="flex items-center gap-1.5 text-ink-2">Run on
-          <Select look="bar" aria-label="Run on connection" value={conns.find((c) => others[c] === runSid) ?? ''} onChange={(c) => { setRunSid(others[c]); setPanels([]) }} options={conns} /></label>}
-        <button onClick={() => { run(); loadOpts() }} disabled={!board}>Refresh</button>
-        {ranAt && <span className="text-ink-2 text-small" role="status">Updated {ranAt.toLocaleTimeString()}</span>}
+          <Select look="bar" placeholder="Pick one" aria-label="Run on connection" value={conns.find((c) => others[c] === runSid) ?? ''} onChange={(c) => setPicked({ board: name, sid: others[c] })} options={conns} /></label>}
+        {bound && runSid && runSid !== boardSession(bound, info.name, sid, others) && <span className="text-edit text-small" role="status">This board belongs to {bound}</span>}
+        <button onClick={() => { run(); loadOpts() }} disabled={!board || !runSid}>Refresh</button>
+        {ranAt && runSid && <span className="text-ink-2 text-small" role="status">Updated {ranAt.toLocaleTimeString()}</span>}
         {failed.length > 0 && <span className="relative">
           <button ref={errsBtn} className="btn-danger" aria-expanded={errsOpen} aria-haspopup="true" onClick={() => setErrsOpen(!errsOpen)}>{failed.length} error{failed.length === 1 ? '' : 's'}</button>
           {errsOpen && <Layer onClose={() => setErrsOpen(false)}><div className={`${MENU} w-[min(420px,90vw)] p-2.5 overscroll-contain`} style={errsBtn.current ? place(errsBtn.current.getBoundingClientRect(), { width: 420, height: 300 }) : undefined} role="dialog" aria-label="Panel errors" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setErrsOpen(false) } }}>
@@ -156,7 +168,7 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
             <button className="btn-ghost" autoFocus onClick={() => setErrsOpen(false)}>Close</button>
           </div></Layer>}
         </span>}
-        {actions.map((a) => a.Kind === 'button'
+        {(runSid ? actions : []).map((a) => a.Kind === 'button'
           ? <button key={a.Title} className="btn-primary" onClick={() => runPanel(a.Target ?? '')} title={`Runs the panel ${a.Target}`}>{a.Title}</button>
           : a.Kind === 'import' ? <button key={a.Title} onClick={() => importTo(a.Table ?? '')} title={`Import into ${a.Table}`}>{a.Title}</button>
           : a.Kind === 'exporter' ? <span key={a.Title} className="flex items-center gap-1">
@@ -182,6 +194,9 @@ export function MetricsTab({ sid, info, shown, others, notify }: { sid: string; 
       {list.error && <div className="p-2.5 text-del">{list.error.message}</div>}
       {list.data && !board && <div className="px-8 py-14 max-w-[56ch] text-ink-2 text-title leading-normal">{list.data.length ? 'None of the boards can be read.' : 'No boards yet. Choose New board…, chart a query result and choose Add to Metrics Board, or put a .toml file in the boards folder of the data directory.'}</div>}
       {err && <div className="p-2.5 text-del">{err}</div>}
+      {board && !runSid && <div className="px-8 py-14 max-w-[56ch] text-ink-2 text-title leading-normal" role="status">
+        <p className="m-0">connection "{bound}" is not open: connect to it first (this board runs there)</p>
+        <button className="btn-primary mt-4" onClick={connect}>Connect to {bound}</button></div>}
       <div ref={box} className="flex-1 min-h-0 overflow-auto overscroll-contain p-3 grid gap-3 content-start" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {order.map((i, at) => {
           const p = panels[i], span = Math.min(cols, layout.span[i] ?? 1)
