@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { type Val, saveBlob } from '../../utils/api'
-import { Dialog, ask } from '../shell/Dialogs'
+import { Dialog, ask, confirm } from '../shell/Dialogs'
 import { LongText } from '../parts'
 import { Tree } from './Tree'
 import { colour } from './JsonView'
@@ -73,6 +73,8 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
     }
     onDone(typed === start ? undefined : typed, move)
   }
+  // Escape and Cancel say no to the edit, as in the terminal; a click beside the dialog may be a slip, so it asks before typed text goes
+  const outside = async () => { if ((mode === 'hex' || bin ? hexDirty : typed !== start) && !(await confirm('Discard the changes to this cell?', undefined, 'Discard'))) return; onDone(undefined) }
   const preview = bin // a decoded view of bytes: read-only
   const shown = mode === 'hex' ? hex : mode === 'base64' ? base64Of(hexBytes ?? orig) : mode === 'wkt' ? (geo ? wkt(geo) : '') : preview ? decoded(hexBytes ?? orig) : text
   const coloured = mode === 'text' && jsonLike && shown.length < 200000 // JSON is drawn in colour behind the text box, which keeps the typing
@@ -101,7 +103,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
     if (n) saveBlob(new Blob([bytes as BlobPart]), n)
   }
   return (
-    <Dialog wide="mid" title={readOnly ? col : `Edit ${col}`} onClose={() => onDone(undefined)}>
+    <Dialog wide="mid" title={readOnly ? col : `Edit ${col}`} onClose={() => onDone(undefined)} onOutside={outside}>
       {value === null && <p className="m-0 mb-2 text-ink-2">This cell is NULL.</p>}
       <div className="flex items-center gap-2 mb-2.5 flex-wrap">
         <div role="group" aria-label="View" className="seg">
@@ -149,7 +151,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
           <button onClick={() => onDone({ $: 'empty' })}>Set empty</button>
         </>}
         <span className="flex-1" />
-        <button onClick={() => onDone(undefined)}>{readOnly ? 'Close' : 'Cancel'}</button>
+        <button onClick={() => onDone(undefined)} title="Esc">{readOnly ? 'Close' : 'Cancel'}</button>
         {!readOnly && <button className="btn-primary" disabled={!!badHex} onClick={() => save()} title="Ctrl+Enter, Tab saves and moves to the next cell">Save</button>}
       </div>
     </Dialog>
