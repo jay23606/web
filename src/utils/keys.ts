@@ -53,6 +53,18 @@ export function display(k: string): string {
   return parts.map((p) => ({ ctrl: 'C-', alt: 'M-', shift: 'S-' })[p] ?? '').join('') + last
 }
 
+// panelKeys is what the panel after the prefix lists: the focused pane's keys, then the global ones, each by description, with the nine
+// tab keys as one entry. The same as whichKey in the engine's internal/ui/app.go.
+export type PanelKey = { key: string; desc: string; action: string }
+export function panelKeys(list: Binding[]): { pane: PanelKey[]; global: PanelKey[] } {
+  const pane: PanelKey[] = [], global: PanelKey[] = []
+  for (const b of list) if (!b.Action.startsWith('tab_')) (b.Context === 'global' ? global : pane).push({ key: display(b.Key), desc: b.Desc, action: b.Action })
+  const tab = list.find((b) => b.Action.startsWith('tab_'))
+  if (tab) global.push({ key: '1-9', desc: 'go to tab', action: tab.Action })
+  const byDesc = (a: PanelKey, b: PanelKey) => (a.desc < b.desc ? -1 : a.desc > b.desc ? 1 : 0)
+  return { pane: pane.sort(byDesc), global: global.sort(byDesc) }
+}
+
 // isPrintable: a single character with no ctrl or alt, which is what a text field types.
 export const isPrintable = (k: string): boolean => [...k].length === 1
 
