@@ -38,7 +38,7 @@ const chrome = EditorView.theme({
   '.cm-completionIcon': { color: 'var(--ink-3)' },
   '.cm-completionMatchedText': { textDecoration: 'none', color: 'var(--accent)', fontWeight: '600' },
   // the editor's own find panel: CodeMirror draws its buttons and fields with a gradient and a grey edge of their own
-  '.cm-panel.cm-search': { padding: '6px 32px 6px 10px', '& label': { fontSize: 'inherit' }, '& input[type=checkbox]': { verticalAlign: '-2px' }, '& [name=close]': { top: '4px', right: '8px', fontSize: 'var(--text-title)', color: 'var(--ink-2)' } },
+  '.cm-panel.cm-search': { padding: '6px 32px 6px 10px', '& label': { fontSize: 'inherit' }, '& input[type=checkbox]': { verticalAlign: '-2px' }, '& [name=close]': { top: '4px', right: '8px', fontSize: 'calc(var(--fs, 13px) * 1.154)', color: 'var(--ink-2)' } },
   '.cm-button': { backgroundImage: 'none', backgroundColor: 'color-mix(in srgb, var(--ink) 8%, transparent)', border: '1px solid transparent', borderRadius: '6px', padding: '1px 8px', fontSize: 'inherit' },
   '.cm-button:hover': { backgroundColor: 'color-mix(in srgb, var(--ink) 14%, transparent)' },
   '.cm-button:active': { backgroundImage: 'none' },
