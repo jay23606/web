@@ -66,7 +66,7 @@ Sentence case throughout, no all-caps labels, no middle-dot joins.
   reads as a validation error. Labels sit left of their fields in a fixed column; a long form is cut into groups
   under `text-body font-semibold` headings, and nothing is hidden behind a disclosure. The classes of that one form
   pattern (label column, field, check box and hint in line with the fields, a framed list) are in
-  `components/tools/form.ts`.
+  `components/tools/form.ts`. On a phone the label goes above its field.
 - **A picker says what it picks** (`Select`'s `look`): `data`, the default, is a mono well for a value of the
   database (a column, a table, a driver); `choice` is the same well in the sans face for a choice of the interface (a
   format, an order, a safe mode); `bar` is a soft button for a toolbar.
@@ -81,6 +81,12 @@ Once connected, the connection's own colour (config `color`) is the only accent 
 the top, the connection's tile in the sidebar, the line over the active tab, the selected row, the focused cell, the
 primary-key marker and the one filled button. A red production database makes the whole app read as red.
 Connections without a colour fall back to the terminal UI's blue (`#7aa2f7`), so both front ends read as one.
+Menus and prompts are drawn at the end of the page, outside the workspace's element, so the page's body wears the
+colour too while a workspace is open.
+
+The ten colours a connection can be given are stored as the dark theme's codes. Each theme block of the stylesheet
+says how it draws them (`--c-<name>`): the light theme has darker counterparts that hold 4.5:1 on its grounds and
+under white text. Draw a stored colour through `themed()`, never as the code itself.
 
 ## The workspace frame
 
@@ -149,8 +155,11 @@ Felt, not watched. One curve, `cubic-bezier(.22, 1, .36, 1)`; only `scale` and `
   click follows. A double click still gives the table a tab of its own: the tab the first click replaced is kept
   alive out of sight for 600ms and comes back as it was. The second click belongs to the row the first one opened,
   wherever the list has moved to under the pointer.
-- **Fetch before it is asked for.** Code that the next step needs (the workspace, after the start page) is fetched
-  while the browser is idle, never in the way of the first paint.
+- **Fetch before it is asked for.** Code that the next step needs (the workspace, after the start page has its list)
+  is fetched while the browser is idle, never in the way of the first paint (`utils/warm.ts`).
+- **The first frame is the window in its theme.** `index.html` paints the background in the theme this browser
+  showed last, before the stylesheet and the script arrive; a reload does not flash the other theme. Nothing more
+  is drawn there: the address does not say yet whether a sign-in, the passcode or the page comes next.
 - **No spinner where a frame will do:** a view that is loading keeps its frame and shows the 2px progress line.
 
 ## Words and floor
