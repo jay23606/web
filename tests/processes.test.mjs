@@ -12,5 +12,5 @@ test('sortProcs sorts numbers numerically and flips', () => {
 
 test('the question says which kills end a session', () => {
   assert.deepEqual(killNotes([{ id: '7' }, { id: '8', ends: 'runs nothing: Kill ends the session and rolls its transaction back' }]), ['8  runs nothing: Kill ends the session and rolls its transaction back'])
-  assert.deepEqual(killNotes([{ id: '7' }]), [])
+  assert.deepEqual(killNotes([{ id: '7' }, { id: '9', note: 'Kill stops the statement, the connection stays' }]), ['9  Kill stops the statement, the connection stays'])
 })
