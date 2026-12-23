@@ -38,7 +38,7 @@ export async function openAgain(was: SessionInfo): Promise<SessionInfo> {
   }
 }
 
-const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+export const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
 
 const stack: object[] = [] // the open dialogs, the top-most last: Escape closes only that one
 

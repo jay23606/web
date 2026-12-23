@@ -165,6 +165,19 @@ test('a part that does not load says so, and loads when it is tried again', asyn
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByRole('button', { name: 'Open the structure of customers' })).toBeVisible()
 
+  await newQuery(page)
+  await page.keyboard.insertText('select name, id from customers')
+  await run(page)
+  await page.route(file('Chart'), (r) => r.abort())
+  await page.getByRole('button', { name: 'Chart', exact: true }).click()
+  const again = page.getByRole('button', { name: 'Try again' })
+  await again.press('Enter') // fails once more: the new button has the focus of the old one
+  await expect(again).toBeFocused()
+  await page.unroute(file('Chart'))
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('img', { name: 'Bar chart' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Chart type' }).getByRole('button').first()).toBeFocused() // not lost with the button
+
   await anything(page, 'settings')
   const failed = page.getByRole('dialog', { name: 'Not loaded' })
   await expect(failed.getByRole('alert')).toContainText('The settings could not be loaded.')
