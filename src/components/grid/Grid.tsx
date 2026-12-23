@@ -153,12 +153,14 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
   const lefts = colW.reduce<number[]>((a, _w, i) => (a.push(i ? a[i - 1] + colW[i - 1] : 0), a), [])
   const lnW = Math.max(40, Math.ceil(String(rows.length).length * charWidth()) + 18) + (onMark ? 20 : 0) // six digits and more need a wider number column; the box of a row stands before its number
   const anyMarked = !!marked?.size, allMarked = rows.length > 0 && rows.every((r) => marked?.has(r.key))
-  // a shift-click on a box marks every row from the one marked last to this one, as in a list of files
-  const lastMark = useRef(-1), shiftMark = useRef(false)
+  // a shift-click on a box marks every row from the one marked last to this one, as in a list of files. The row is kept by its key,
+  // and forgotten once no row is marked: another page, sort or filter clears the marks and has other rows in its place
+  const lastMark = useRef<string | null>(null), shiftMark = useRef(false)
+  useEffect(() => { if (!anyMarked) lastMark.current = null }, [anyMarked])
   const markAt = (i: number, on: boolean) => {
-    const from = shiftMark.current && lastMark.current >= 0 && lastMark.current < rows.length ? lastMark.current : i
+    const last = shiftMark.current && lastMark.current !== null ? rows.findIndex((r) => r.key === lastMark.current) : -1, from = last < 0 ? i : last
     onMark?.(rows.slice(Math.min(from, i), Math.max(from, i) + 1).map((r) => r.key), on)
-    lastMark.current = i; shiftMark.current = false
+    lastMark.current = rows[i].key; shiftMark.current = false
   }
   const width = lnW + colW.reduce((a, b) => a + b, 0)
   // only the columns near the view are drawn. The cursor's stay in the page (the menus open at them), and so does a header whose edge has the keyboard focus
