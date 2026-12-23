@@ -23,6 +23,7 @@ type Written = { sql: string; warnings: string[]; error: string }
 const ROW = 'flex items-center gap-1.5 max-[760px]:flex-wrap'
 // a picker of a column, a function or an operator stands in a row with fields and looks like one: a well, in mono
 const WELL = 'bg-canvas border-rule-2 hover:border-ink-3 font-mono text-small font-normal'
+const ENDS = 'flex flex-none items-center gap-1.5 ml-auto' // the move and remove buttons of a row: they wrap as one, never one of them alone
 const HAND = '\x00hand'
 const id = (table: string, name: string) => `${table}\x00${name}`
 const SQL_VIEW = [sqlLang({ dialect: StandardSQL }), EditorState.readOnly.of(true), EditorView.lineWrapping, EditorView.contentAttributes.of({ 'aria-label': 'SQL of the query', tabindex: '0' })]
@@ -145,9 +146,10 @@ export function BuilderTab({ sid, info, meta, tabKey, first, initial, onQuery, s
               {pickers(`Column ${i + 1}`, c, (p) => setQ({ ...q, columns: at(q.columns, i, p) }))}
               <span className="text-ink-2">as</span>
               <input className="w-[18ch] min-w-0" aria-label={`Column ${i + 1}: alias`} placeholder="alias" value={c.as} onChange={(e) => setQ({ ...q, columns: at(q.columns, i, { as: e.target.value }) })} />
-              <span className="flex-1" />
-              {arrows(`column ${i + 1}`, i, q.columns.length, (d) => ({ ...q, columns: move(q.columns, i, d) }))}
-              {x(`Remove column ${i + 1}`, () => ({ ...q, columns: without(q.columns, i) }))}
+              <span className={ENDS}>
+                {arrows(`column ${i + 1}`, i, q.columns.length, (d) => ({ ...q, columns: move(q.columns, i, d) }))}
+                {x(`Remove column ${i + 1}`, () => ({ ...q, columns: without(q.columns, i) }))}
+              </span>
             </div>
           ))}
           <div><button data-add onClick={() => { setQ({ ...q, columns: [...q.columns, { table: rowsOf, name: '*', agg: 'count', as: '' }] }); focusRow('columns') }}>Add a function</button></div>
@@ -179,10 +181,11 @@ export function BuilderTab({ sid, info, meta, tabKey, first, initial, onQuery, s
           {q.sort.map((s, i) => (
             <div key={i} data-row className={ROW}>
               {pickers(`Sorting ${i + 1}`, s, (p) => setQ({ ...q, sort: at(q.sort, i, p) }))}
-              <Select className={WELL} aria-label={`Sorting ${i + 1}: direction`} value={s.desc ? 'desc' : 'asc'} onChange={(v) => setQ({ ...q, sort: at(q.sort, i, { desc: v === 'desc' }) })} options={[{ value: 'asc', label: 'ascending' }, { value: 'desc', label: 'descending' }]} />
-              <span className="flex-1" />
-              {arrows(`sorting ${i + 1}`, i, q.sort.length, (d) => ({ ...q, sort: move(q.sort, i, d) }))}
-              {x(`Remove sorting ${i + 1}`, () => ({ ...q, sort: without(q.sort, i) }))}
+              <Select look="choice" aria-label={`Sorting ${i + 1}: direction`} value={s.desc ? 'desc' : 'asc'} onChange={(v) => setQ({ ...q, sort: at(q.sort, i, { desc: v === 'desc' }) })} options={[{ value: 'asc', label: 'ascending' }, { value: 'desc', label: 'descending' }]} />
+              <span className={ENDS}>
+                {arrows(`sorting ${i + 1}`, i, q.sort.length, (d) => ({ ...q, sort: move(q.sort, i, d) }))}
+                {x(`Remove sorting ${i + 1}`, () => ({ ...q, sort: without(q.sort, i) }))}
+              </span>
             </div>
           ))}
           <div><button data-add onClick={() => { setQ({ ...q, sort: [...q.sort, { table: '', name: '', agg: '', desc: false }] }); focusRow('sorting') }}>Add a sorting</button></div>

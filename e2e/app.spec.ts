@@ -950,6 +950,8 @@ test.describe('layout', () => {
     await page.setViewportSize({ width: 1280, height: 800 })
     const bar = page.getByRole('toolbar').filter({ has: page.getByRole('button', { name: 'Query builder' }) })
     expect((await bar.boundingBox())!.height).toBeLessThan(50) // one line
+    await page.setViewportSize({ width: 770, height: 800 }) // the width of a pane with two tabs side by side: what runs, then the tools
+    expect((await bar.boundingBox())!.height).toBeLessThan(80)
     await item(page, 'customers').click()
     await page.getByRole('grid', { name: 'Table data' }).getByRole('gridcell', { name: 'Bob', exact: true }).dblclick()
     await page.getByRole('textbox', { name: 'Value of name' }).fill('Bo')

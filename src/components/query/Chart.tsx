@@ -28,7 +28,7 @@ export function ChartView({ stmt, columns, cells, notify }: { stmt: string; colu
       if (svg) {
         const img = new Image(), url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg).replace(/var\((--[\w-]+)\)/g, (_, n) => css(n))], { type: 'image/svg+xml' }))
         await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url })
-        c.width = svg.width.baseVal.value * 2; c.height = H * 2; x.fillStyle = css('--canvas'); x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height)
+        c.width = svg.width.baseVal.value * 2; c.height = svg.height.baseVal.value * 2; x.fillStyle = css('--canvas'); x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height)
         URL.revokeObjectURL(url)
       } else {
         const max = Math.max(...s.values, 1), total = s.values.reduce((a, b) => a + Math.max(b, 0), 0) || 1
@@ -39,33 +39,36 @@ export function ChartView({ stmt, columns, cells, notify }: { stmt: string; colu
     } catch (e) { notify?.(msg(e)) }
   }
   return (
-    <div className="flex-1 min-h-0 overflow-auto px-2.5 py-2" ref={box}>
-      <div className="flex flex-wrap items-center gap-2 mb-5" role="group" aria-label="Chart type"><div className="seg">{kinds.map((k) => <button key={k} aria-pressed={(kind || s?.kind) === k} onClick={() => setKind(k)}>{k}</button>)}</div>
+    <div className="flex-1 min-h-0 flex flex-col overflow-auto px-2.5 py-2" ref={box}>
+      <div className="flex-none flex flex-wrap items-center gap-2 mb-5" role="group" aria-label="Chart type"><div className="seg">{kinds.map((k) => <button key={k} aria-pressed={(kind || s?.kind) === k} onClick={() => setKind(k)}>{k}</button>)}</div>
         {s && s.values.length > 0 && <><button className="ml-auto" onClick={savePng}>Save as PNG</button><button onClick={addToBoard}>Add to Metrics Board</button></>}</div>
       {q.error && <div className="text-del text-body">{q.error.message}</div>}
       {s && s.values.length === 0 && <div className="text-ink-2 text-body">Nothing to draw: the result has no numeric column.</div>}
-      {s && s.values.length > 0 && <Plot s={s} />}
+      {s && s.values.length > 0 && <Plot s={s} fill />}
     </div>
   )
 }
 
 // Plot draws the chart as wide as its place, one unit per pixel: a chart scaled to a narrow panel would scale its labels too.
-export function Plot({ s }: { s: Series }) {
-  const [w, setW] = useState(0), [ch, setCh] = useState(CH)
+// fill: it also takes the height of its place (the chart of a result); without it the height is fixed (a panel of a board).
+export function Plot({ s, fill }: { s: Series; fill?: boolean }) {
+  const [w, setW] = useState(0), [h, setH] = useState(H), [ch, setCh] = useState(CH)
+  const legend = many(s).length > 1 ? 22 : 0 // its line above the chart
   const place = useCallback((el: HTMLDivElement | null) => {
     if (!el) return
     // the labels follow the font size setting, so the room a character takes does too
-    const on = () => { setW(Math.max(200, Math.min(760, Math.floor(el.clientWidth)))); setCh(Math.round((parseFloat(getComputedStyle(el).fontSize) / FONT) * CH * 10) / 10 || CH) }
+    const on = () => { setW(Math.max(200, Math.floor(el.clientWidth))); if (fill) setH(Math.max(H, Math.min(480, Math.floor(el.clientHeight) - legend))); setCh(Math.round((parseFloat(getComputedStyle(el).fontSize) / FONT) * CH * 10) / 10 || CH) }
     on()
     const o = new ResizeObserver(on); o.observe(el)
     return () => o.disconnect()
-  }, [])
-  return <div ref={place} className="text-caption">{w > 0 && (s.kind === 'pie' ? <Bars s={s} /> : s.kind === 'line' ? <Line s={s} W={w} ch={ch} /> : <Columns s={s} W={w} ch={ch} />)}</div>
+  }, [fill, legend])
+  const W = Math.min(w, fill ? Math.max(760, LEFT + 60 * s.values.length) : 760) // many points take the room they need, a few do not become slabs
+  return <div ref={place} className={`text-caption ${fill ? 'flex-1 min-h-[240px]' : ''}`}>{w > 0 && (s.kind === 'pie' ? <Bars s={s} /> : s.kind === 'line' ? <Line s={s} W={W} H={h} ch={ch} /> : <Columns s={s} W={W} H={h} ch={ch} />)}</div>
 }
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
 const cut = (l: string, n = 12) => (l.length > n ? l.slice(0, n - 1) + '…' : l)
-const H = 240, PAD = 40, FONT = 11, CH = 7 // CH: the width of one character of a label at FONT
+const H = 240, PAD = 40, LEFT = 18, FONT = 11, CH = 7 // H: the least height. PAD: the room under the baseline, and left of a line for its scale. LEFT: left of the bars, which carry their values. CH: the width of one character of a label at FONT
 // a label on the chart. The class sizes it on the page; the fontSize attribute it outranks is for the saved PNG, which has no stylesheet
 const LABEL = { className: 'font-mono text-caption', fontSize: FONT, fill: 'var(--ink-2)' }
 // a bar: its top corners are rounded, its foot stands square on the baseline
@@ -79,29 +82,29 @@ function Legend({ list }: { list: { name: string }[] }) {
   return <div className="flex flex-wrap gap-x-4 gap-y-1 mb-1.5 text-caption font-mono text-ink-2" aria-label="Legend">{list.map((x, i) => <span key={i} className="flex items-center gap-1.5"><span className="inline-block w-2.5 h-2.5 rounded-[2px]" style={{ background: hueOf(i) }} />{x.name}</span>)}</div>
 }
 
-function Columns({ s, W, ch }: { s: Series; W: number; ch: number }) {
+function Columns({ s, W, H, ch }: { s: Series; W: number; H: number; ch: number }) {
   const list = many(s), n = s.labels.length || s.values.length
-  const max = Math.max(...list.flatMap((x) => x.values), 0) || 1, gw = (W - PAD) / n, gap = Math.min(14, gw * 0.23), bw = Math.max((gw - gap) / list.length, 1), axis = axisLabels(s.labels, gw / ch)
+  const max = Math.max(...list.flatMap((x) => x.values), 0) || 1, gw = (W - LEFT) / n, gap = Math.min(14, gw * 0.23), bw = Math.max((gw - gap) / list.length, 1), axis = axisLabels(s.labels, gw / ch)
   return (
     <div><Legend list={list} />
     <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block overflow-visible" role="img" aria-label="Bar chart">
       {s.labels.map((label, i) => (
         <g key={i}>
           {list.map((ser, k) => {
-            const v = ser.values[i] ?? 0, h = (Math.max(v, 0) / max) * (H - PAD - 14), x = PAD + i * gw + gap / 2 + k * bw
+            const v = ser.values[i] ?? 0, h = (Math.max(v, 0) / max) * (H - PAD - 14), x = LEFT + i * gw + gap / 2 + k * bw
             return <g key={k}><title>{`${label}${ser.name ? ' / ' + ser.name : ''}: ${fmt(v)}`}</title>
               <path d={bar(x, H - PAD - h, bw, h)} fill={hueOf(k)} />
               {list.length === 1 && fmt(v).length * ch <= gw && <text x={x + bw / 2} y={H - PAD - h - 5} textAnchor="middle" {...LABEL}>{fmt(v)}</text>}</g>
           })}
-          <text x={PAD + i * gw + gw / 2} y={H - 20} textAnchor="middle" {...LABEL}>{axis[i]}</text>
+          <text x={LEFT + i * gw + gw / 2} y={H - 20} textAnchor="middle" {...LABEL}>{axis[i]}</text>
         </g>
       ))}
-      <line x1={PAD} x2={W} y1={H - PAD} y2={H - PAD} stroke="var(--rule-2)" />
+      <line x1={LEFT} x2={W} y1={H - PAD} y2={H - PAD} stroke="var(--rule-2)" />
     </svg></div>
   )
 }
 
-function Line({ s, W, ch }: { s: Series; W: number; ch: number }) {
+function Line({ s, W, H, ch }: { s: Series; W: number; H: number; ch: number }) {
   const list = many(s), all = list.flatMap((x) => x.values), n = s.labels.length || s.values.length
   const max = Math.max(...all, 0) || 1, min = Math.min(...all, 0), span = max - min || 1
   const step = n > 1 ? (W - PAD - 10) / (n - 1) : 0, axis = axisLabels(s.labels, (step || W) / ch)
@@ -126,7 +129,7 @@ function Bars({ s }: { s: Series }) {
     <div className="font-mono text-caption text-ink-2 max-w-[760px]">
       {s.values.map((v, i) => (
         <div key={i} className="flex items-center gap-2.5 py-1">
-          <span className="w-40 truncate" title={s.labels[i]}>{s.labels[i]}</span>
+          <span className="w-40 max-w-[26%] truncate" title={s.labels[i]}>{s.labels[i]}</span>
           <span className="flex-1 h-3 rounded-[2px] bg-soft"><span className="block h-full rounded-[2px] bg-accent" style={{ width: `${(Math.max(v, 0) / max) * 100}%` }} /></span>
           <span className="w-28 text-right">{fmt(v)} ({((Math.max(v, 0) / total) * 100).toFixed(1)}%)</span>
         </div>
