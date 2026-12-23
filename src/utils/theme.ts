@@ -61,6 +61,18 @@ export function applyTheme(t: Meta['theme'] | undefined, web?: Meta['web']) {
   root.classList.toggle('scrollbars-auto', !!web?.autoHideScrollbars)
   web?.fontSize ? root.style.setProperty('--fs', web.fontSize + 'px') : root.style.removeProperty('--fs')
   web?.lineHeight ? root.style.setProperty('--lh', web.lineHeight) : root.style.removeProperty('--lh')
+  try { const look = lookOf(root); if (look !== localStorage.getItem(LOOK)) localStorage.setItem(LOOK, look) } catch { /* storage blocked: the next visit starts in the system's light or dark */ }
+}
+
+// The theme comes with /api/meta, after the first paint. What is worn now is kept for the script in index.html, which puts it on
+// before that paint, so a reload does not show the other theme first. That script reads the key and the shape written here.
+const LOOK = 'manydb-look'
+const LOOK_VARS = [...Object.values(VARS).flat(), ...PRESETS.map(([n]) => '--c-' + n), '--cell-selection-fg', '--fs', '--lh']
+// data-theme and the variables applyTheme sets, not the pane sizes that are on the root too
+function lookOf(el: HTMLElement) {
+  const vars: Record<string, string> = {}
+  for (const n of LOOK_VARS) { const v = el.style.getPropertyValue(n); if (v) vars[n] = v }
+  return JSON.stringify({ theme: el.dataset.theme, vars })
 }
 
 const OWN = new Set(['--editor-bg', '--window-bg', '--sidebar-bg', '--tabs-bg', '--tab-active-bg', '--notification-bg', '--grid-line', '--cell-selection'])
