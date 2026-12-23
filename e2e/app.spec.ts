@@ -613,6 +613,8 @@ test.describe('editing', () => {
     await expect(dlg.getByText('Done. 1 row in 1 batch.')).toBeVisible()
     await dlg.getByRole('button', { name: 'Close' }).last().click()
     await expect(item(page, 'parts_in')).toBeVisible()
+    await runSQL(page, 'drop table parts_in') // the schema diff test counts the tables
+    await expect(page.getByRole('tab', { name: 'ok 1 drop table parts_in' })).toBeVisible()
   })
 
   test('rows are read only while the primary key column is hidden, and the page says why', async ({ page }) => {
