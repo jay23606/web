@@ -5,6 +5,7 @@ import { markOrder } from '../../utils/visible'
 import { clip, type ResultCol, type Sort, type Val } from '../../utils/api'
 import type { CellTarget } from './CellEditor'
 import { cellWkt } from '../../utils/wkb'
+import { rowOrder } from '../../utils/results'
 
 export type GridRow = { key: string; cells: (string | null)[]; state: 'clean' | 'new' | 'deleted' }
 
@@ -156,7 +157,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
   const rangeKey = range ? `${range.r0},${range.r1},${range.c0},${range.c1}` : ''
   useEffect(() => { onCursor?.(col, range) }, [col, rangeKey]) // eslint-disable-line react-hooks/exhaustive-deps
   // a sort, filter or refresh re-orders the rows under the anchor's index, so the range would cover other rows
-  const order = rows.map((r) => r.key).join('\x00')
+  const order = rowOrder(rows)
   useEffect(() => { setAnchor(null) }, [order, columns.length])
   const reveal = (cc: number) => { // keep column cc in view (the sticky row-number column covers the first lnW px)
     const el = scroller.current

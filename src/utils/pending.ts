@@ -8,6 +8,11 @@ export type Pend = { edits: Edits; deletes: Set<string>; inserts: Insert[] }
 type Col = { name: string; pk?: boolean; auto?: boolean }
 
 export const emptyPend = (): Pend => ({ edits: {}, deletes: new Set(), inserts: [] })
+// pendOf is the pending state of result id: its own, or the one empty state all unchanged results share. It has to be
+// the same object from render to render: the rows of a query result are worked out from it, and with a fresh one
+// every cursor key and every typed character built all rows of the result again. A state is never changed in place.
+const noPend: Pend = Object.freeze(emptyPend())
+export const pendOf = (m: Record<string, Pend>, id: string): Pend => m[id] ?? noPend
 export const pendCount = (p: Pend | undefined) => (p ? Object.keys(p.edits).length + p.deletes.size + p.inserts.length : 0)
 // what to ask before discarding (undo cannot bring the edits back); '' for a single row, which goes without a question
 export const discardQuestion = (n: number) => (n > 1 ? `Discard the changes in ${n} rows?` : '')

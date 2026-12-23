@@ -32,3 +32,14 @@ export function compareValues(x: string | null, y: string | null): number {
 // so the name carries a part made once per page: otherwise they would share one connection, and a COMMIT in one would commit the other's work.
 const PAGE = Math.random().toString(36).slice(2, 10)
 export const pinIdOf = (tabKey: string, page = PAGE) => `${tabKey.replace(/[^A-Za-z0-9_-]/g, '_')}_${page}`
+
+// rowOrder is the keys of rows in their order as one string, worked out once per array. The grid asks for it on every
+// render (each cursor key and scroll step) to notice re-ordered rows; rows arrays are replaced, never changed in
+// place, so the array itself tells whether the answer is still good. Building it anew each time made a key press in
+// a 100,000-row result cost twenty times what it costs in a small one.
+const orders = new WeakMap<object, string>()
+export function rowOrder(rows: readonly { key: string }[]): string {
+  let o = orders.get(rows)
+  if (o === undefined) { o = rows.map((r) => r.key).join('\x00'); orders.set(rows, o) }
+  return o
+}
