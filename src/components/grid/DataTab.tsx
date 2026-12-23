@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { liveSort, tableStateBody } from '../../utils/tablestate'
 import { api, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { PlanDialog, confirm } from '../shell/Dialogs'
+import { SENDING, WAITING, useSend } from '../../hooks/useSend'
 import { Select } from '../shell/Select'
 import { FilterBar } from './FilterBar'
 import { Grid, show, type GridRow, type Range } from './Grid'
@@ -198,6 +199,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const clearPending = () => { hist.current = []; undone.current = []; setPend(emptyPend()); setSelected(null) }
   const discard = async () => {
+    if (busy.current) return notify(SENDING) // they would be saved all the same
     const q = discardQuestion(pending)
     if (!q || (await confirm(q, undefined, 'Discard'))) clearPending()
   }
@@ -365,7 +367,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     }
     notify(pending > 0 ? 'Change applied. Your staged changes were kept; review them, they were made against the earlier data' : 'Change applied')
   }
-  const previewSql = async () => { const p = await makePlan(); if (p) ownPlan(p) }
+  const previewSql = async () => { if (busy.current) return notify(SENDING); const p = await makePlan(); if (p) ownPlan(p) }
+  const { send: apply, stop, sending } = useSend(sid, notify)
   const busy = useRef(false) // a second click while the first is still planning or sending would duplicate inserts
   const commit = async () => {
     if (busy.current) return
@@ -375,7 +378,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const send = async () => {
     const p = await makePlan(); if (!p) return
     if (p.gate.confirm || p.gate.password) { ownPlan(p); return }
-    try { await api('POST', `${base}/apply`, { planId: p.planId, confirmed: true }); applied(true) } catch (e) { failed(e, true, p.statements) }
+    try { await apply(p.planId) } catch (e) { return failed(e, true, p.statements) }
+    applied(true)
   }
   // after a save that may have arrived the rows are read again, with the changes still staged: the two can be compared. What is known to be saved is not staged any more.
   const failed = (e: unknown, own: boolean, stmts?: Plan['statements']) => {
@@ -660,15 +664,17 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
                   {/* the count and the list's toggle are one item, the three actions the other: in a narrow pane the actions go to a line of their own, together */}
                   <div className="flex flex-auto items-center gap-2">
                   <strong className="flex-none flex items-center gap-2 font-semibold"><b className="inline-grid place-items-center min-w-5 h-5 px-1.5 rounded-[5px] bg-edit text-on-edit font-mono font-bold text-caption">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
-                  <span className="min-w-0 text-ink-2 truncate hidden @min-[850px]:block">Nothing is sent until you choose Send changes.</span>
+                  <span className="min-w-0 text-ink-2 truncate hidden @min-[850px]:block">{sending || plan ? '' : 'Nothing is sent until you choose Send changes.'}</span>
                   <button className="btn-ghost ml-auto" onClick={() => setTrayOpen(!trayOpen)} aria-expanded={trayOpen}>{trayOpen ? 'Hide list' : 'Show list'}</button>
                   </div>
                   <div className="flex flex-wrap justify-end gap-1.5 ml-auto">
+                    {sending ? <button disabled={sending.stopping} onClick={stop}>{sending.stopping ? 'Cancelling…' : 'Cancel'}</button> : <>
                     <button onClick={previewSql}>Preview SQL</button>
-                    <button onClick={discard}>Discard all</button>
-                    <button className="btn-primary" onClick={commit}>Send changes</button>
+                    <button onClick={discard}>Discard all</button></>}
+                    <button className="btn-primary" disabled={!!sending} onClick={commit}>{sending ? 'Sending…' : 'Send changes'}</button>
                   </div>
-                </div></div>
+                </div>
+                <div role="status">{sending?.slow && <div className="px-2.5 pb-1.5 text-ink-2">{WAITING}</div>}</div></div>
                 {trayOpen && (
                   <div className="flex-1 min-h-0 overflow-auto font-mono text-small">
                     {marks.map((m) => (
