@@ -5,10 +5,12 @@ import type { Val } from './api'
 export type Edits = Record<string, Record<string, Val>>
 export type Insert = { id: number; vals: Record<string, Val> }
 export type Pend = { edits: Edits; deletes: Set<string>; inserts: Insert[] }
-type Col = { name: string; pk?: boolean }
+type Col = { name: string; pk?: boolean; auto?: boolean }
 
 export const emptyPend = (): Pend => ({ edits: {}, deletes: new Set(), inserts: [] })
 export const pendCount = (p: Pend | undefined) => (p ? Object.keys(p.edits).length + p.deletes.size + p.inserts.length : 0)
+// what to ask before discarding (undo cannot bring the edits back); '' for a single row, which goes without a question
+export const discardQuestion = (n: number) => (n > 1 ? `Discard the changes in ${n} rows?` : '')
 export const rowsText = (n: number) => (n > 1 ? `${n} rows` : 'row') // for "Delete row", "Delete 3 rows"
 export const rowNo = (key: string) => Number(key.slice(1))
 
@@ -78,11 +80,12 @@ export function onNewRows(p: Pend, columns: Col[], old: (string | null)[][], nex
   }
 }
 
-// dupVals: the values of a duplicated row. The primary key is left out so the database picks it; a NULL stays NULL.
+// dupVals: the values of a duplicated row. What the server fills by itself (an auto increment key) is left out;
+// any other key is copied, so sending fails until the user has changed it. A NULL stays NULL.
 export function dupVals(columns: Col[], cells: (string | null)[], edited: Record<string, Val> | undefined, shown: (v: Val | undefined, server: string | null) => string | null): Record<string, Val> {
   const vals: Record<string, Val> = {}
   columns.forEach((c, i) => {
-    if (c.pk) return
+    if (c.auto) return
     const v = shown(edited?.[c.name], cells[i] ?? null)
     vals[c.name] = v === null ? { $: 'null' } : v
   })

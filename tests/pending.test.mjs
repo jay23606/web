@@ -1,7 +1,7 @@
 // Run: node --test tests/pending.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyPend, pendCount, setEdit, editedMap, leftOver, onNewRows, toggleDelete, dupVals, planBody, selectedRows, takeStep } from '../src/utils/pending.ts'
+import { emptyPend, pendCount, setEdit, editedMap, leftOver, onNewRows, toggleDelete, dupVals, planBody, selectedRows, takeStep, discardQuestion } from '../src/utils/pending.ts'
 
 const cols = [{ name: 'id', pk: true }, { name: 'name' }]
 const cells = [['1', 'a'], ['2', null]]
@@ -26,9 +26,11 @@ test('a deleted row drops its edits; deleting twice restores; new rows are remov
   p = { ...emptyPend(), inserts: [{ id: 2, vals: {} }] }
   assert.equal(toggleDelete(p, 'n2').inserts.length, 0)
 })
-test('dupVals skips the key and keeps NULL', () => {
-  assert.deepEqual(dupVals(cols, cells[1], undefined, show), { name: { $: 'null' } })
-  assert.deepEqual(dupVals(cols, cells[0], { name: 'z' }, show), { name: 'z' })
+test('dupVals skips a key the server fills, copies any other and keeps NULL', () => {
+  const auto = [{ ...cols[0], auto: true }, cols[1]]
+  assert.deepEqual(dupVals(auto, cells[1], undefined, show), { name: { $: 'null' } })
+  assert.deepEqual(dupVals(auto, cells[0], { name: 'z' }, show), { name: 'z' })
+  assert.deepEqual(dupVals(cols, cells[0], undefined, show), { id: '1', name: 'a' })
 })
 test('setEdit does not mutate', () => {
   const p = emptyPend(); setEdit(p, 'r0', 'name', 'x'); assert.equal(pendCount(p), 0)
@@ -79,4 +81,9 @@ test('#28: pending changes follow their rows into the reloaded result', () => {
   assert.deepEqual(onNewRows(p, cols, cells, [['2', null], ['1', 'a']]), { p: { edits: { r0: { name: 'x' } }, deletes: new Set(['r1']), inserts: [] }, lost: 0 })
   assert.deepEqual(onNewRows(p, cols, cells, [['1', 'a']]), { p: { edits: {}, deletes: new Set(['r0']), inserts: [] }, lost: 1 })
   assert.equal(onNewRows(p, [{ name: 'id' }, { name: 'name' }], cells, cells).lost, 2) // no key: nothing says which row is which
+})
+
+test('discarding asks only when several rows would lose their edits', () => {
+  assert.equal(discardQuestion(1), '')
+  assert.equal(discardQuestion(3), 'Discard the changes in 3 rows?')
 })

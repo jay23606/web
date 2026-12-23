@@ -80,4 +80,9 @@ export function newDef(schema: string, d: Draft, d0?: Draft): TableDef {
 }
 
 // dirty: the draft differs from the loaded one (a column renamed keeps its OrigName, so the planner renames instead of dropping and adding)
+// changeCount: how many columns, indexes and keys Discard would put back (a moved column counts with the ones it passed)
+export const changeCount = (a: Draft, b: Draft) => Number(a.name !== b.name) + (['cols', 'idx', 'fks'] as const).reduce((n, k) => {
+  for (let i = 0; i < Math.max(a[k].length, b[k].length); i++) if (JSON.stringify(a[k][i]) !== JSON.stringify(b[k][i])) n++
+  return n
+}, 0)
 export const dirty = (a: Draft, b: Draft) => JSON.stringify(a) !== JSON.stringify(b)
