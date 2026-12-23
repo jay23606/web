@@ -154,6 +154,19 @@ test.describe('browsing', () => {
     await expect(value).toHaveValue('')
   })
 
+  test('Recent forgets a table that was dropped', async ({ page }) => {
+    await connect(page, 'shop')
+    const name = `short_lived_${Date.now()}` // Recent is kept on the server: a name of its own does not meet an earlier run
+    const listed = page.getByRole('tree', { name: 'Objects' }).getByText(name, { exact: true }) // the text: the row under the pointer has its buttons in its name
+    await runSQL(page, `create table ${name} (id integer primary key)`)
+    await page.getByRole('button', { name: 'Refresh the list' }).click()
+    await listed.click()
+    await expect(listed).toHaveCount(2) // under Recent and under Tables
+    await runSQL(page, `drop table ${name}`)
+    await page.getByRole('button', { name: 'Refresh the list' }).click()
+    await expect(listed).toHaveCount(0)
+  })
+
   test('a masked connection hides the column everywhere it is read', async ({ page }) => {
     await connect(page, 'masked')
     await item(page, 'customers').click()
