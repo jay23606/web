@@ -1172,3 +1172,17 @@ test('Enter in the editor keeps the word just typed; an arrow key or Tab takes a
   await page.keyboard.press('Enter')
   expect((await text()).split('\n')[2].trim()).toBe('customers')
 })
+
+test.describe('structure', () => {
+  test('Delete on a column works with the first click', async ({ page }) => {
+    await connect(page, 'locked')
+    await item(page, 'orders').click()
+    await expect(page.getByRole('grid', { name: 'Table data' })).toBeVisible()
+    await page.getByLabel('View', { exact: true }).click()
+    await page.getByText('Structure', { exact: true }).last().click()
+    await page.getByRole('button', { name: 'Delete column placed' }).click()
+    await expect(page.getByRole('button', { name: 'Keep column placed' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Preview changes' })).toBeEnabled()
+    await page.getByRole('button', { name: 'Discard', exact: true }).click()
+  })
+})
