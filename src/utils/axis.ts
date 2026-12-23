@@ -16,3 +16,9 @@ export function axisLabels(labels: string[], room: number, most = 12): string[] 
   const whole = l.map((x) => cut(x, most)), step = Math.ceil((Math.max(...whole.map((x) => x.length)) + 1) / room)
   return whole.map((x, i) => (i % step === 0 ? x : ''))
 }
+
+// valueScale gives the height of a value on a chart drawn between top and foot (both in pixels, down the page). Zero is always on it.
+export function valueScale(values: number[], top: number, foot: number): { min: number; max: number; y: (v: number) => number } {
+  const min = values.reduce((a, b) => Math.min(a, b), 0), max = values.reduce((a, b) => Math.max(a, b), 0) || (min < 0 ? 0 : 1) // nothing but zeros stands on the foot
+  return { min, max, y: (v) => foot - ((v - min) / (max - min)) * (foot - top) }
+}

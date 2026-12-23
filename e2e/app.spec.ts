@@ -414,6 +414,18 @@ test.describe('SQL editor', () => {
     await expect(page.getByRole('grid', { name: 'Query result' })).toBeVisible()
   })
 
+  test('negative values have bars that hang from the zero line', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, "-- barchart x: m, y: profit, loss\nselect 'a' as m, 10 as profit, -5 as loss union all select 'b', -20, -10")
+    await page.getByRole('button', { name: 'Chart', exact: true }).click()
+    const chart = page.getByRole('img', { name: 'Bar chart' })
+    await expect(chart).toBeVisible()
+    const bars = await chart.evaluate((svg) => { const zero = Number(svg.querySelector('line')!.getAttribute('y1')); return [...svg.querySelectorAll('path')].map((p) => { const b = p.getBBox(); return { h: b.height, above: Math.abs(b.y + b.height - zero) < 0.5, below: Math.abs(b.y - zero) < 0.5 } }) })
+    expect(bars.map((b) => (b.above ? 'up' : b.below ? 'down' : '?'))).toEqual(['up', 'down', 'down', 'down'])
+    const unit = bars[0].h / 10
+    expect(bars.map((b) => Math.round(b.h / unit))).toEqual([10, 5, 20, 10])
+  })
+
   test('a saved query opened again keeps its name and is written back, and the open history shows a run', async ({ page }) => {
     await connect(page, 'frozen')
     await runSQL(page, 'select 41 as before')
