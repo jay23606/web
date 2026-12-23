@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, keyOf, qs, recentKey, switchSchema, type Column, type DbObject, type ItemGroup, type Meta, type ObjRef, type Plan, type SessionInfo } from '../../utils/api'
+import { api, keyOf, qs, recentKey, switchSchema, type DbObject, type ItemGroup, type Meta, type ObjRef, type Plan, type SessionInfo } from '../../utils/api'
 import { Dialog, PlanDialog, ask, askMatch, confirm } from '../shell/Dialogs'
 import { TabMenu } from '../shell/TabMenu'
 import { MultiExportDialog } from '../tools/MultiExportDialog'
@@ -8,7 +8,7 @@ import { Select } from '../shell/Select'
 import { ExportDialog } from '../tools/ExportDialog'
 import { ImportDialog } from '../tools/ImportDialog'
 import { StructureEditor } from '../grid/StructureEditor'
-import { buildKeyTree, flattenKeys, isFuzzy, matchName } from '../../utils/matchname'
+import { buildKeyTree, flattenKeys, isFuzzy, matchName, type KeyRow } from '../../utils/matchname'
 import { useCutList } from '../../hooks/useCutList'
 import { copyText } from '../../utils/copy'
 import { refOfKey } from '../../utils/links'
@@ -18,6 +18,7 @@ import { onPlace, whereIs } from '../../utils/showing'
 import { createTemplate } from '../../utils/templates'
 import { Icon } from '../shell/Icon'
 import { Splitter } from '../shell/Splitter'
+import { ObjectTree, type TreeAria, type TreeRow } from './ObjectTree'
 import { presetName, themed } from '../../utils/theme'
 
 const TITLE = 'flex items-baseline gap-1.5 px-3 pt-3.5 pb-1 text-[11.5px] text-ink-2 select-none'
@@ -258,10 +259,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
     if (e.target !== e.currentTarget) return // Pin, Actions and the column arrow in the row answer their own keys
     if (e.key === 'Enter') { e.preventDefault(); if (o) last.current = o; open() }
     else if (o && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) { e.preventDefault(); last.current = o; const r = e.currentTarget.getBoundingClientRect(); setMenu(o, { x: r.left + 24, y: r.bottom }) }
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const rows = [...(e.currentTarget.closest('[data-ctx=sidebar]')?.querySelectorAll<HTMLElement>('[data-sb-item]') ?? [])], i = rows.indexOf(e.currentTarget)
-      rows[i + (e.key === 'ArrowDown' ? 1 : -1)]?.focus(); e.preventDefault()
-    } else return
+    else return // the arrows are the list's (ObjectTree)
     e.stopPropagation()
   }
 
@@ -269,8 +267,8 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
   const toggle = (k: string) => setExpanded((x) => { const n = new Set(x); n.has(k) ? n.delete(k) : n.add(k); return n })
   const withCols = (o: ObjRef) => sb.ShowColumns && ['table', 'view', 'matview'].includes(o.Kind)
   // qualify: Pinned and Recent mix schemas, so an item from a schema other than the one shown carries its schema
-  const item = (o: DbObject, qualify = false) => (<div key={o.Schema + '.' + o.Name + o.Kind + (o.Args ?? '')}>
-    <div className={`group flex items-center gap-2 h-[26px] pl-3 pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW} ${marked.has(markKey(o)) ? 'bg-raised shadow-[inset_3px_0_0_var(--accent)]' : isCur(o) ? SB_OPEN : ''} ${over === keyOf(o) ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} data-sb-item tabIndex={0} role="treeitem" aria-selected={marked.has(markKey(o)) || undefined} aria-current={isCur(o) || undefined}
+  const item = (o: DbObject, aria: TreeAria, qualify = false) => (
+    <div {...aria} aria-expanded={withCols(o) ? expanded.has(keyOf(o)) : undefined} className={`group flex items-center gap-2 h-[26px] pl-3 pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW} ${marked.has(markKey(o)) ? 'bg-raised shadow-[inset_3px_0_0_var(--accent)]' : isCur(o) ? SB_OPEN : ''} ${over === keyOf(o) ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} data-sb-item tabIndex={0} role="treeitem" aria-selected={marked.has(markKey(o)) || undefined} aria-current={isCur(o) || undefined}
       onClick={() => { last.current = o; clearTimeout(click.current); click.current = setTimeout(() => onOpen(o), 200) }}
       onDoubleClick={() => { clearTimeout(click.current); last.current = o; fireOpen(o, { newTab: true }) }}
       onKeyDown={(e) => rowKey(o, e)} onContextMenu={(e) => { e.preventDefault(); last.current = o; setMenu(o, { x: e.clientX, y: e.clientY }) }}
@@ -283,13 +281,33 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
         <button className={`btn-ghost btn-icon ${isPinned(o) ? 'text-accent-ink' : ''}`} title={isPinned(o) ? 'Unpin' : 'Pin'} aria-label={isPinned(o) ? `Unpin ${o.Name}` : `Pin ${o.Name}`} onClick={(e) => { e.stopPropagation(); pin.mutate(o) }}><Icon n="star" className={isPinned(o) ? 'fill-current' : ''} /></button>
         <button className="btn-ghost btn-icon" title="Actions" aria-label={`Actions for ${o.Name}`} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu(o, { x: r.left, y: r.bottom }) }}><Icon n="more" /></button>
       </span>
-    </div>
-    {withCols(o) && expanded.has(keyOf(o)) && <ColumnList sid={sid} obj={o} sort={!!sb.SortColumns} />}
-  </div>)
+    </div>)
+  // the rows of the list, from the top down
+  const rows: TreeRow[] = []
+  const section = (id: string, title: string, list: DbObject[], qualify = false) => {
+    rows.push({ key: id, h: 40, measure: true, draw: () => head(id, title, list.length) })
+    if (isOpen(id)) for (const o of list) rows.push({ key: `${id}/${o.Schema}.${o.Name}${o.Kind}`, h: 26, level: 1, stop: true, current: isCur(o), moves: id === 'recent', cols: withCols(o) && expanded.has(keyOf(o)) ? o : undefined, draw: (aria) => item(o, aria, qualify) })
+  }
+  const keyRow = (r: KeyRow<DbObject>, aria: TreeAria) => r.folder
+    ? <div {...aria} className={`flex items-center gap-1.5 h-[26px] pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW}`} style={{ paddingLeft: 12 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" aria-expanded={r.open}
+        onClick={() => foldKeys(r.path)} onKeyDown={(e) => rowKey(null, e, () => foldKeys(r.path))}>
+        <span aria-hidden>{r.open ? '▾' : '▸'}</span><span className="flex-1 truncate">{r.seg}</span><span className="text-ink-3 text-[11px]" title={more.cut ? 'There may be more: not every key is listed' : undefined}>{r.count}{more.cut ? '+' : ''}</span></div>
+    : <div {...aria} className={`flex items-center gap-2 h-[26px] pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW} ${isCur(r.obj!) ? SB_OPEN : ''}`} style={{ paddingLeft: 12 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" title={r.obj!.Name} aria-current={isCur(r.obj!) || undefined}
+        onClick={() => { last.current = r.obj!; onOpen(r.obj!) }} onKeyDown={(e) => rowKey(r.obj!, e)} onContextMenu={(e) => { e.preventDefault(); last.current = r.obj!; setMenu(r.obj!, { x: e.clientX, y: e.clientY }) }}>
+        <span className="flex-1 truncate">{r.seg}</span>{r.obj!.Detail && <span className="font-mono text-[11px] text-ink-3 max-w-[7em] truncate">{r.obj!.Detail}</span>}</div>
 
   // nothing to list: the filter matches no object, or the schema (or key space) is empty
-  const kindCount = KINDS.filter(([k]) => !hide(k)).reduce((n, [k]) => n + found(all.filter((o) => o.Kind === k)).length, 0)
+  const kinds = KINDS.filter(([k]) => !hide(k)).map(([k, label]) => ({ k, label, list: found(all.filter((o) => o.Kind === k)) }))
+  const kindCount = kinds.reduce((n, x) => n + x.list.length, 0)
   const empty = objects.isSuccess && !more.busy && kindCount === 0 && !groups.some((g) => found(g.items.map(lookup).filter((o): o is DbObject => !!o)).length) && !(info.caps.Editor === 'redis' && !filter && all.length > 0)
+
+  if (!filter && pinned.length > 0) section('pinned', 'Pinned', pinned, true)
+  if (!filter && sb.ShowRecent !== false && recent.length > 0) section('recent', 'Recent', recent, true)
+  for (const g of groups) { const its = found(g.items.map(lookup).filter((o): o is DbObject => !!o)); if (its.length) section('group:' + g.name, g.name, its) }
+  if (info.caps.Editor === 'redis' && !filter) {
+    rows.push({ key: 'keys', h: 36, measure: true, draw: () => <div className={TITLE}>Keys<span className="text-ink-3 text-[11px]">{more.cut ? all.length.toLocaleString() + (more.total === undefined ? '+' : ' of ' + more.total.toLocaleString()) : all.length}</span></div> })
+    for (const r of flattenKeys(buildKeyTree(all), folders)) rows.push({ key: (r.folder ? 'f' : 'k') + r.path, h: 26, level: r.depth + 1, stop: true, current: !r.folder && isCur(r.obj!), draw: (aria) => keyRow(r, aria) })
+  } else for (const { k, label, list } of kinds) if (list.length) section('kind:' + k, k === 'table' && info.caps.Editor === 'mongo' ? 'Collections' : label, list)
 
   return (
     <div className={`relative w-[clamp(180px,var(--sb-w,260px),30vw)] flex-none border-r border-rule flex-col min-h-0 bg-canvas font-mono max-[760px]:fixed max-[760px]:z-30 max-[760px]:inset-y-0 max-[760px]:left-0 max-[760px]:w-[min(86vw,320px)] max-[760px]:motion-safe:transition-transform max-[760px]:duration-150 max-[760px]:ease-out ${open ? 'max-[760px]:translate-none max-[760px]:shadow-pop' : 'max-[760px]:-translate-x-[102%]'} ${collapsed ? 'hidden max-[760px]:flex' : 'flex'}`} data-ctx="sidebar">
@@ -308,7 +326,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
         )}
       </div>
       {(more.note || more.cut && !filter) && <div className="px-3 py-1.5 border-b border-rule text-[11.5px] leading-normal text-edit font-sans" role="status">{more.note || <>{more.total === undefined ? `Only the first ${all.length.toLocaleString()} keys` : `${all.length.toLocaleString()} of ${more.total.toLocaleString()} keys`} are listed. The filter searches all of them.</>}</div>}
-      <div className="overflow-auto flex-1 pt-1 pb-3" role="tree" aria-label="Objects">
+      <ObjectTree sid={sid} sort={!!sb.SortColumns} rows={rows} top={filter}>
         {objects.isFetching && <div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-accent/20 after:absolute after:inset-0 after:w-2/5 after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Loading objects" />}
         {objects.isLoading && <div className="p-2.5 text-[12.5px] text-ink-2">Loading objects…</div>}
         {objects.error && <div className="px-3 py-2.5 text-[12.5px] text-del wrap-anywhere">{objects.error.message} <button className="btn-ghost" onClick={() => objects.refetch()}>Retry</button></div>}
@@ -316,27 +334,7 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
         {marked.size > 0 && <div className="flex flex-wrap items-center gap-1 px-3 py-1.5 text-[12px] text-ink-2 border-b border-rule bg-panel shadow-[inset_3px_0_0_var(--accent)]" role="toolbar" aria-label="Marked items"><span className="flex-1 text-ink"><b className="font-semibold">{marked.size}</b> marked</span>
           <button className="btn-ghost" onClick={() => setMany(marks.filter((o) => o.Kind === 'table'))}>Export…</button><button className="btn-ghost" onClick={() => setAddTo(marks)}>Group…</button>
           {!info.readOnly && !info.caps.NoDrop && <><button className="btn-ghost btn-danger" onClick={() => bulk('truncate')}>Truncate…</button><button className="btn-ghost btn-danger" onClick={() => bulk('drop')}>Drop…</button></>}<button className="btn-ghost" onClick={() => setMarked(new Map())}>Clear</button></div>}
-        {!filter && pinned.length > 0 && <>{head('pinned', 'Pinned', pinned.length)}{isOpen('pinned') && pinned.map((o) => item(o, true))}</>}
-        {!filter && sb.ShowRecent !== false && recent.length > 0 && <>{head('recent', 'Recent', recent.length)}{isOpen('recent') && recent.map((o) => item(o, true))}</>}
-        {groups.map((g) => {
-          const its = found(g.items.map(lookup).filter((o): o is DbObject => !!o))
-          return its.length ? <div key={g.name}>{head('group:' + g.name, g.name, its.length)}{isOpen('group:' + g.name) && its.map((o) => item(o))}</div> : null
-        })}
-        {info.caps.Editor === 'redis' && !filter && (() => {
-          const rows = flattenKeys(buildKeyTree(all), folders)
-          return <><div className={TITLE}>Keys<span className="text-ink-3 text-[11px]">{more.cut ? all.length.toLocaleString() + (more.total === undefined ? '+' : ' of ' + more.total.toLocaleString()) : all.length}</span></div>{rows.map((r) => r.folder
-            ? <div key={'f' + r.path} className={`flex items-center gap-1.5 h-[26px] pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW}`} style={{ paddingLeft: 12 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" aria-expanded={r.open}
-                onClick={() => foldKeys(r.path)} onKeyDown={(e) => rowKey(null, e, () => foldKeys(r.path))}>
-                <span aria-hidden>{r.open ? '▾' : '▸'}</span><span className="flex-1 truncate">{r.seg}</span><span className="text-ink-3 text-[11px]" title={more.cut ? 'There may be more: not every key is listed' : undefined}>{r.count}{more.cut ? '+' : ''}</span></div>
-            : <div key={'k' + r.path} className={`flex items-center gap-2 h-[26px] pr-2.5 cursor-pointer text-[12.5px] ${SB_ROW} ${isCur(r.obj!) ? SB_OPEN : ''}`} style={{ paddingLeft: 12 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" title={r.obj!.Name} aria-current={isCur(r.obj!) || undefined}
-                onClick={() => { last.current = r.obj!; onOpen(r.obj!) }} onKeyDown={(e) => rowKey(r.obj!, e)} onContextMenu={(e) => { e.preventDefault(); last.current = r.obj!; setMenu(r.obj!, { x: e.clientX, y: e.clientY }) }}>
-                <span className="flex-1 truncate">{r.seg}</span>{r.obj!.Detail && <span className="font-mono text-[11px] text-ink-3 max-w-[7em] truncate">{r.obj!.Detail}</span>}</div>)}</>
-        })()}
-        {(info.caps.Editor !== 'redis' || filter) && KINDS.filter(([k]) => !hide(k)).map(([k, label]) => {
-          const list = found(all.filter((o) => o.Kind === k))
-          return list.length ? <div key={k}>{head('kind:' + k, k === 'table' && info.caps.Editor === 'mongo' ? 'Collections' : label, list.length)}{isOpen('kind:' + k) && list.map((o) => item(o))}</div> : null
-        })}
-      </div>
+      </ObjectTree>
       {tool?.kind === 'export' && <ExportDialog sid={sid} notify={notify} onClose={() => setTool(null)} source={{ mode: 'table', ref: tool.obj, filters: { Filters: [], Or: false }, sort: [], columns: [], limit: 0, offset: 0 }} />}
       {tool?.kind === 'import' && <ImportDialog sid={sid} table={tool.obj} file={tool.file} notify={notify} onClose={() => setTool(null)} onDone={() => qc.invalidateQueries({ queryKey: ['objects', sid] })} />}
       {create === 'menu' && <TabMenu x={createAt.x} y={createAt.y} label="Create" items={newItems()} onClose={() => setCreate('')} />}
@@ -361,16 +359,6 @@ export function Sidebar({ open, collapsed, sid, info, meta, onOpen, onQueryText,
       </Dialog>}
     </div>
   )
-}
-
-// Columns under a table (sidebar show_columns), loaded when the table is expanded.
-function ColumnList({ sid, obj, sort }: { sid: string; obj: ObjRef; sort: boolean }) {
-  const q = useQuery({ queryKey: ['sidecols', sid, obj], queryFn: () => api<Column[]>('GET', `/sessions/${sid}/object/columns` + qs({ schema: obj.Schema, name: obj.Name, kind: obj.Kind })), gcTime: 0 })
-  const cols = sort ? [...(q.data ?? [])].sort((a, b) => a.Name.localeCompare(b.Name)) : q.data ?? []
-  return <div className="pl-8 pr-2.5 text-[11.5px] text-ink-2">
-    {q.isLoading && <div>Loading…</div>}{q.error && <div className="text-del">{q.error.message}</div>}
-    {cols.map((c) => <div key={c.Name} className="flex gap-2 h-[20px] items-center"><span className="flex-1 truncate">{c.PK ? '◆ ' : ''}{c.Name}</span><span className="text-ink-3 truncate max-w-[7em]">{c.Type}</span></div>)}
-  </div>
 }
 
 // New database: a name, and the options the engine takes (the terminal's New database form): encoding and collation on PostgreSQL / MySQL,
