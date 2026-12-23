@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { markOrder } from '../../utils/visible'
@@ -130,7 +130,7 @@ const specialOf = (v: Val | undefined, shown: string | null, isNew: boolean): ''
   shown === null ? 'null' : v !== undefined && typeof v === 'object' && v !== null && '$' in v ? (v.$ === 'default' ? 'default' : v.$ === 'empty' ? 'empty' : '') : isNew && v === undefined ? 'default' : shown === '' && !isNew ? 'empty' : ''
 
 export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, selected, onSelect, marked, onMark, onSpace, ctx = 'grid', colRef, onHeaderMenu, pretty, widths, onResize, focusCell, onCursor, onFind, zebra, spatial, colTips, onCellMenu, onAddRow, onAddColumn, empty }: Props) {
-  const scroller = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLDivElement>(null), uid = useId() // two grids can be on the page
   const [col, setColState] = useState(0) // the cursor column; the cursor row is `selected`
   const setCol = (c: number) => { setColState(c); if (colRef) colRef.current = c }
   // hiding the cursor column leaves the cursor past the end: pull it back so reads of columns[col] stay valid
@@ -252,13 +252,17 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
   }
 
   const heads = table.getHeaderGroups()[0]?.headers ?? []
+  const items = virt.getVirtualItems()
+  // the focus stays on the grid: this names the cursor's cell to a screen reader. A row that is scrolled away is not in the page
+  const active = curRow >= 0 && col < columns.length && items.some((v) => v.index === curRow) ? `${uid}-${curRow}-${col}` : undefined
   return (
-    <div className="flex-1 min-h-30 overflow-auto relative text-small bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-multiselectable={onMark ? true : undefined} aria-rowcount={rows.length} aria-colcount={columns.length}>
-      <div className="sticky top-0 z-[3] flex min-w-full bg-panel border-b border-rule" style={{ width }} data-fill="1" onFocus={(e) => setHeld(Number((e.target as HTMLElement).closest<HTMLElement>('[data-h]')?.dataset.h ?? -1))}>
+    <div className="flex-1 min-h-30 overflow-auto relative text-small bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-multiselectable={onMark ? true : undefined} aria-activedescendant={active} aria-rowcount={rows.length + 1} aria-colcount={columns.length}>
+      <div className="sticky top-0 z-[3] flex min-w-full bg-panel border-b border-rule" style={{ width }} data-fill="1" role="row" aria-rowindex={1} onFocus={(e) => setHeld(Number((e.target as HTMLElement).closest<HTMLElement>('[data-h]')?.dataset.h ?? -1))}>
+        {/* a cell over the row numbers, or every header would be read for the column beside it */}
         {onMark
-          ? <div className={`${CELL} ${HEAD} ${LN} flex items-center justify-between text-ink-3 bg-panel cursor-default`} style={{ width: lnW }}>
+          ? <div className={`${CELL} ${HEAD} ${LN} flex items-center justify-between text-ink-3 bg-panel cursor-default`} style={{ width: lnW }} role="cell">
             <input type="checkbox" tabIndex={-1} className={BOX} aria-label="Mark all rows on this page" title="Mark all rows on this page" checked={allMarked} ref={(el) => { if (el) el.indeterminate = anyMarked && !allMarked }} onChange={(e) => onMark(rows.map((r) => r.key), e.target.checked)} /><span aria-hidden>#</span></div>
-          : <div className={`${CELL} ${HEAD} ${LN} text-ink-3 bg-panel`} style={{ width: lnW }} aria-hidden>#</div>}
+          : <div className={`${CELL} ${HEAD} ${LN} text-ink-3 bg-panel`} style={{ width: lnW }} role="cell"><span aria-hidden>#</span></div>}
         {drawn.map((c, n) => {
           const h = heads[c]
           const i = sortOf(h.column.id)
@@ -275,14 +279,14 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
         })}
       </div>
       <div className="relative min-w-full" style={{ height: virt.getTotalSize(), width }}>
-        {virt.getVirtualItems().map((v) => {
+        {items.map((v) => {
           const row = rows[v.index]
           const sel = selected === row.key, mk = !!marked?.has(row.key)
           const del = row.state === 'deleted', isNew = row.state === 'new'
           const band = zebra && v.index % 2 === 1 ? ZEBRA : ''
           return (
             <div key={row.key} data-rk={row.key} data-fill="1" className={`group flex absolute left-0 w-full ${FILL} ${sel || mk ? SEL_FILL : band ? ZEBRA_FILL : 'hover:after:bg-hover'}`}
-              style={{ top: v.start, height: ROW_H }} role="row" aria-selected={sel || mk}>
+              style={{ top: v.start, height: ROW_H }} role="row" aria-rowindex={v.index + 2} aria-selected={sel || mk}>
               <div className={`${CELL} ${ROW} ${LN} ${onMark ? 'flex items-center justify-between' : ''} ${del ? 'line-through decoration-1' : ''} ${sel || mk ? SEL_LN : 'bg-canvas group-hover:bg-[color-mix(in_srgb,var(--ink)_6%,var(--canvas))]'} ${isNew ? 'text-new' : sel ? 'text-accent-ink' : del ? 'text-del' : 'text-ink-3'} ${
                 sel ? 'font-semibold shadow-[inset_2px_0_0_var(--accent)]' : isNew ? 'font-semibold shadow-[inset_2px_0_0_var(--new)]' : ''}`} style={{ width: lnW }} role="rowheader" aria-label={row.state === 'new' ? 'New row, select' : `Row ${v.index + 1}, select`} onClick={() => onSelect?.(row.key)}>
                 {onMark && <input type="checkbox" tabIndex={-1} className={`${BOX} ${mk || anyMarked ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'}`} aria-label={row.state === 'new' ? 'Mark the new row' : `Mark row ${v.index + 1}`} title="Mark this row (x). Shift-click marks every row from the last one marked." checked={mk}
@@ -296,7 +300,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
                 const wkt = spatial && val ? rowWkt(row.cells, i, val) : null
                 const cur = sel && col === i, picked = ed === undefined && (sel || mk || inRange(v.index, i)) // picked: styles.css puts the theme's cell_selection on it
                 return (
-                  <div key={idOf(c)} data-c={i} role="gridcell" aria-colindex={i + 1} aria-selected={sel && col === i} data-selected={picked ? '' : undefined} className={`${CELL} ${ROW} ${numeric[i] ? 'text-right' : ''} ${kind ? 'italic' : ''} ${
+                  <div key={idOf(c)} id={`${uid}-${v.index}-${i}`} data-c={i} role="gridcell" aria-colindex={i + 1} aria-selected={sel && col === i} data-selected={picked ? '' : undefined} className={`${CELL} ${ROW} ${numeric[i] ? 'text-right' : ''} ${kind ? 'italic' : ''} ${
                       del ? 'text-del line-through decoration-1' : ed !== undefined ? 'text-edit' : kind ? (picked ? 'text-ink-2' : 'text-ink-3') : ''} ${
                       ed !== undefined ? MOD_BG : cur ? CUR_BG : picked ? SEL_BG : del ? DEL_BG : isNew ? NEW_BG : band || 'group-hover:bg-hover'} ${
                       cur ? CUR : ed !== undefined ? 'shadow-[inset_0_-2px_0_var(--edit)]' : ''}`} style={{ width: colW[i], marginLeft: gap(n) }}
