@@ -406,3 +406,21 @@ test('a screen reader is told the cell of the cursor, its row and its column', a
   await page.keyboard.press('ArrowDown')
   await expect.poll(named).toMatchObject({ text: `3_${N - 1}`, row: '4' })
 })
+
+test('rows copied as CSV with Header are pasted without the line of names', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await connect(page)
+  await item(page, 'customers').click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), staged = page.getByRole('region', { name: 'Staged changes' })
+  await grid.getByRole('gridcell', { name: 'Ann', exact: true }).click()
+  await grid.getByRole('gridcell', { name: 'Bob', exact: true }).click({ modifiers: ['Shift'] })
+  await page.keyboard.press('Control+d'); await page.keyboard.press('Alt+c') // copy rows as…
+  await page.getByRole('dialog', { name: 'Copy as' }).getByRole('button', { name: 'CSV with Header', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^id,name,email,city\n1,Ann/)
+  await expect(grid).toBeFocused()
+  await page.keyboard.press('Control+d'); await page.keyboard.press('v') // paste rows
+  await expect(staged).toBeVisible()
+  await expect(grid.getByRole('gridcell', { name: 'Ann', exact: true })).toHaveCount(2)
+  await expect(grid.getByRole('gridcell', { name: 'Bob', exact: true })).toHaveCount(2)
+  await expect(grid.getByRole('gridcell', { name: 'name', exact: true })).toHaveCount(0)
+})
