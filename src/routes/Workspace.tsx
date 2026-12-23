@@ -14,6 +14,7 @@ import { Palette, type PaletteItem } from '../components/shell/Palette'
 import { RecentDialog } from '../components/shell/RecentDialog'
 import { SafeModeDialog } from '../components/shell/SafeModeDialog'
 import { TabMenu } from '../components/shell/TabMenu'
+import { WhichKey } from '../components/shell/WhichKey'
 import { JobsDrawer, useJobs } from '../components/admin/JobsDrawer'
 import { LOCK_EVENT } from '../components/shell/Lock'
 import { ImportDialog } from '../components/tools/ImportDialog'
@@ -939,14 +940,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {recentDlg && <RecentDialog onClose={() => setRecentDlg(false)} onPick={(e) => openRecentFile(e).then(withFile, (e) => notify(e.message))} />}
       {palette && <PaletteHost sid={sid} info={i} dbs={dbs.data?.databases ?? []} bindings={bindings} onTable={(o, nt) => openObj(o, true, undefined, !!nt)} onSql={newQuery} onDb={switchDb} onAction={(a) => act.current(a)} onNotify={notify} onClose={() => setPalette(false)} />}
       {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => { const closed = afterPlan(plan.then); setPlan(null); objectsChanged(qc, sid); qc.invalidateQueries(); notify(closed ? `Changes sent.${closed}` : 'Changes sent') }} />}
-      {pending && machine.current && (
-        <div className="popover fixed right-3 bottom-3 z-[45] w-[min(900px,calc(100vw-24px))] grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-x-[18px] gap-y-[3px] px-3.5 py-3 max-h-[60vh] overflow-auto text-small" role="status" aria-label="Keys after the prefix">
-          <div className={`${WK_ROW} col-span-full mb-1.5 text-caption font-semibold text-ink-3`}><kbd>{display(km!.prefix)}</kbd> then</div>
-          {[...machine.current.bindings(pending)].sort((a, b) => Number(supported(b.Action)) - Number(supported(a.Action))).map((b) => (
-            <div key={b.Context + b.Key} className={`${WK_ROW} min-w-0 ${supported(b.Action) ? '' : 'text-ink-3'}`} title={b.Desc}><kbd className={`shrink-0 ${supported(b.Action) ? '' : 'text-ink-3'}`}>{display(b.Key)}</kbd><span className="truncate">{b.Desc}</span></div>
-          ))}
-        </div>
-      )}
+      {pending && machine.current && <WhichKey prefix={km!.prefix} ctx={pending} keys={machine.current.bindings(pending)} help={km!.bindings.find((b) => b.Action === 'help' && !b.NoPrefix)?.Key} supported={supported} />}
       {tool === 'search' && <SearchDialog sid={sid} info={i} onClose={() => setTool('')} onOpen={openHit} />}
       {tool === 'users' && <UsersDialog sid={sid} info={i} onPlan={setPlan} onClose={() => setTool('')} />}
       {(tool === 'backup' || tool === 'restore') && <BackupDialog sid={sid} info={i} restore={tool === 'restore'} notify={notify} onClose={() => setTool('')} />}
@@ -1052,7 +1046,6 @@ const SWITCHER = `${MENU} w-max min-w-[240px] max-w-[min(480px,calc(100vw-24px))
 // the top bar's buttons that stay on narrower windows (the rest move into the ⋯ menu below 980px; everything does below 760px)
 const KEEP = new Set(['new_query_tab', 'open_anything', 'help'])
 const SW_ITEM = 'menu-item'
-const WK_ROW = 'flex gap-2 items-center whitespace-nowrap min-w-0' // min-w-0 lets a long description truncate instead of overflowing the column
 const TOAST_GHOST = 'btn-ghost text-inherit! opacity-80 flex-none hover:opacity-100 hover:bg-[rgb(128_128_128/0.25)]!'
 // the menu and close buttons of a tab that is not open show under the pointer; on a phone, where nothing hovers, their room goes to the tab's name
 const TAB_BTN = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 max-[760px]:hidden'

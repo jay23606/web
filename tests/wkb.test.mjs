@@ -1,7 +1,7 @@
 // Run: node --test tests/m15_wkb.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseWkb, wkt, cellWkt, hexBytes, draw } from '../src/utils/wkb.ts'
+import { parseWkb, wkt, cellWkt, rowWkt, hexBytes, draw } from '../src/utils/wkb.ts'
 
 test('little endian point', () => {
   const p = parseWkb(hexBytes('0101000000000000000000F03F0000000000000040'))
@@ -39,4 +39,35 @@ test('draw fits a viewBox', () => {
   const d = draw(parseWkb(hexBytes('010200000002000000000000000000000000000000000000000000000000000040000000000000F03F')).geom)
   assert.equal(d.lines.length, 1)
   assert.ok(d.viewBox.split(' ').length === 4)
+})
+
+// decoded counts the bytes that hex is turned into while f runs
+const decoded = (f) => {
+  const Real = globalThis.Uint8Array
+  let n = 0
+  globalThis.Uint8Array = class extends Real { constructor(...a) { super(...a); n += this.length } }
+  try { return [f(), n] } finally { globalThis.Uint8Array = Real }
+}
+const POINT = '0101000000000000000000F03F0000000000000040'
+
+test('a large binary value that is no geometry is not decoded', () => {
+  const rest = 'ab'.repeat(1_000_000)
+  for (const head of ['ffd8ffe000104a46494600010100', '0000001866747970', '00000100', '0001000000', '0000000000']) // JPEG, MP4, ICO, TrueType, zeros
+    for (const at of ['\\x', '']) assert.deepEqual(decoded(() => cellWkt(at + head + rest)), [null, 0], at + head)
+})
+
+test('a cell of a row is decoded once, and again when its value changed', () => {
+  const row = ['1', '\\x' + POINT]
+  assert.deepEqual(decoded(() => rowWkt(row, 1, row[1])), ['POINT (1 2)', 21])
+  assert.deepEqual(decoded(() => rowWkt(row, 1, row[1])), ['POINT (1 2)', 0])
+  assert.equal(rowWkt(row, 1, 'edited'), null)
+  assert.equal(rowWkt(row, 0, row[0]), null)
+  assert.equal(rowWkt(['1', '\\xE6100000' + POINT], 1, '\\xE6100000' + POINT), 'SRID=4326;POINT (1 2)')
+})
+
+test('hex to bytes', () => {
+  const all = Buffer.from(Array.from({ length: 256 }, (_, i) => i))
+  assert.deepEqual(Buffer.from(hexBytes(all.toString('hex'))), all)
+  assert.deepEqual(Buffer.from(hexBytes(all.toString('hex').toUpperCase())), all)
+  for (const bad of ['0', '0g', 'zz', '0 ']) assert.equal(hexBytes(bad), null)
 })
