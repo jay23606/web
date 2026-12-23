@@ -9,7 +9,7 @@ import { askNotify, desktopNotify } from '../../utils/theme'
 import { commonBackupOptions, extraArgs, extraExample, plainName, type BackupOption } from '../../utils/backup'
 import { enterSubmits } from '../../utils/forms'
 import { ACTIONS, ROW, msg } from '../shell/ui'
-import { whereIs } from '../../utils/showing'
+import { showing, whereIs } from '../../utils/showing'
 import { visible } from '../../utils/visible'
 
 type Review = { display: string; tool: { Name: string; Path?: string; Found: boolean }; gate?: Gate; levelLabel: string; job?: string; exists?: boolean; create?: { Text: string }[] }
@@ -59,6 +59,7 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
   const call = async (run: boolean) => {
     setErr('')
     if (run && !restore && rev?.exists && !(await confirm('That backup file already exists in the backups folder. Overwrite it?', undefined, 'Overwrite'))) return
+    if (run && restore && !(await confirm(`Restore ${showing(sid)?.database ?? info.database} on ${info.name}?`, [...(rev?.create?.length ? [`First creates database ${dbName.trim()}:`, ...rev.create.map((c) => c.Text), ''] : []), rev?.display ?? ''].join('\n'), 'Restore'))) return // it overwrites data: asked like the terminal does, whichever key or button got here
     if (run) askNotify()
     try {
       const r = await api<Review>('POST', path, { ...body, Run: run, Confirmed: run, Password: password })
