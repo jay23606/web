@@ -23,7 +23,7 @@ export type TreeRow = {
 type Cols = { data?: Column[]; error: Error | null; isLoading: boolean }
 // outside the component: with the same function, the result stays the same object until a query changes
 const colsOf = (l: Cols[]) => l.map(({ data, error, isLoading }) => ({ data, error, isLoading }))
-const COLS = 'pl-8 pr-2.5 text-caption text-ink-2'
+const COLS = 'pl-9 pr-2.5 font-mono text-caption text-ink-2'
 
 // top: when it changes (the filter), the list is another one and starts at its first row
 export function ObjectTree({ sid, sort, rows: given, top, children }: { sid: string; sort: boolean; rows: TreeRow[]; top: string; children?: ReactNode }) {
