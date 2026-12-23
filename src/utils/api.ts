@@ -206,7 +206,7 @@ export type SessionInfo = {
   host?: string; port?: number; user?: string; sslMode?: string; ssh?: boolean
   place?: string // a mark of the server, account or file the connection leads to; equal marks = the same place
 }
-export type ObjRef = { Schema: string; Name: string; Kind: string }
+export type ObjRef = { Schema: string; Name: string; Kind: string; Args?: string /* PostgreSQL functions: "(a integer)", which tells overloads apart */ }
 export type DbObject = ObjRef & { Detail: string }
 export type Column = { Name: string; Type: string; Nullable: boolean; Default: string; HasDef: boolean; PK: boolean; Extra: string; FK: { Columns?: string[]; RefSchema: string; RefTable: string; RefColumns: string[] } | null }
 export type Filter = { Column: string; Op: string; Value: string; Enabled: boolean }
@@ -267,7 +267,7 @@ export type Val = string | null | Special
 export const switchSchema = (sid: string, name: string) => api<SessionInfo>('POST', `/sessions/${sid}/schema`, { name }).then((i) => { show(sid, i); return i })
 export const keyOf = (r: ObjRef) => (r.Schema ? r.Schema + '.' + r.Name : r.Name) // sidebar pins, like the TUI
 export const recentKey = (r: ObjRef) => r.Schema + '.' + r.Name // recents and table state, like the TUI
-export const sameRef = (a: ObjRef, b: ObjRef) => a.Schema === b.Schema && a.Name === b.Name && a.Kind === b.Kind
+export const sameRef = (a: ObjRef, b: ObjRef) => a.Schema === b.Schema && a.Name === b.Name && a.Kind === b.Kind && (a.Args ?? '') === (b.Args ?? '')
 
 // clip shortens long values for one-line places (toasts, the changeset, tooltips); the popover shows the whole thing.
 export const clip = (s: string, n = 120) => (s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s)
