@@ -53,6 +53,7 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
   const valsRef = useRef(vals); valsRef.current = vals
   useEffect(() => { if (!name && list.data?.length) setName(list.data.find((b) => !b.error)?.name ?? '') }, [list.data, name])
   useEffect(() => { setPanels([]); setErr(''); if (board) setVals(panelVals(board.vars, board.panels)) }, [board?.name]) // another board starts empty, not with the last one's panels
+  useEffect(() => { if (board) setVals((v) => ({ ...panelVals(board.vars, board.panels), ...v })) }, [board?.panels]) // a panel added to the board brings its variable, and leaves the others as they were set
   useEffect(() => { if (name) setLayoutState(loadLayout(name)) }, [name])
   useEffect(() => { setPanels([]); setErr('') }, [runSid]) // nor with the numbers of another connection
   const setLayout = (l: Layout) => { setLayoutState(l); try { localStorage.setItem(layoutKey(name), JSON.stringify(l)) } catch { /* private mode: the arrangement lasts until reload */ } }
@@ -89,7 +90,7 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
     }
     if (last() && curBoard.current === mine) setOpts(o)
   }
-  useEffect(() => { loadOpts() }, [board?.name, runSid]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadOpts() }, [board?.name, board?.panels, runSid]) // eslint-disable-line react-hooks/exhaustive-deps
   // exporter: the server runs the panel's query as an export job, then the file downloads like any other export
   const exportPanel = async (p: BoardPanel) => {
     try {
@@ -100,14 +101,14 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
       saveBlob(f.blob, f.name); notify('Export saved')
     } catch (e) { notify(msg(e)) }
   }
-  // refresh while the board is open and on screen; the timer dies with the tab
+  // refresh while the board is open and on screen, and at once when its panels change (one was added); the timer dies with the tab
   useEffect(() => {
     if (!board || !shown) return
     runRef.current()
     if (board.refreshSecs <= 0) return
     const t = setInterval(() => runRef.current(), board.refreshSecs * 1000)
     return () => clearInterval(t)
-  }, [board?.name, board?.refreshSecs, shown, runSid])
+  }, [board?.name, board?.panels, board?.refreshSecs, shown, runSid])
   const ro = useRef<ResizeObserver | null>(null)
   const box = useCallback((el: HTMLDivElement | null) => {
     ro.current?.disconnect(); ro.current = null // the callback ref gets null on unmount: the observer goes with the element
