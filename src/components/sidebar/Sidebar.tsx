@@ -66,13 +66,24 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
   const [colors, setColors] = useState<Record<string, string>>(() => loadColors(info.name))
   const [colorFor, setColorFor] = useState<DbObject | null>(null)
   const [over, setOver] = useState('') // the row a file is being dragged over
-  const click = useRef<ReturnType<typeof setTimeout>>(undefined) // a single click opens after a beat, so a double click can open a new tab instead
   const [addTo, setAddTo] = useState<DbObject[] | null>(null) // items about to join a custom group
   const [many, setMany] = useState<DbObject[] | null>(null) // the several-tables export
   const [marked, setMarked] = useState<Map<string, DbObject>>(new Map()) // multi-select: delete, export and truncate act on every marked item
   const onAction = useRef<(a: string) => boolean>(() => false)
   const filterBox = useRef<HTMLInputElement>(null)
   const last = useRef<DbObject | null>(null) // the item last clicked: truncate / delete_item act on it
+  // A click opens its row at once, and the list may move under the pointer as it does (Recent takes the table in). So the second click of a
+  // double click is not asked what it landed on: it belongs to the row the first one opened. That table gets a tab of its own, and the
+  // workspace brings back the tab the first click took (Workspace: ghost). Heard in the capture phase, before any row or title.
+  const opened = useRef<DbObject | null>(null)
+  const secondClick = (e: React.MouseEvent) => {
+    if (!(e.target as Element).closest('[role=tree]')) return
+    if (e.detail < 2) { opened.current = null; return } // a first click: the row it lands on, if any, sets it again
+    const o = opened.current
+    if (!o) return // the double click of a section title or a button
+    e.stopPropagation(); e.preventDefault()
+    if (e.detail === 2) window.dispatchEvent(new CustomEvent('manydb:open', { cancelable: true, detail: { obj: o, newTab: true, second: true } }))
+  }
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [folders, setFolders] = useState<Set<string>>(new Set()) // open Redis key folders
   // sections (Pinned, Recent, each group, each kind) fold like a dropdown; the folded ones are remembered per connection, and a filter opens them all
@@ -273,8 +284,7 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
   // qualify: Pinned and Recent mix schemas, so an item from a schema other than the one shown carries its schema
   const item = (o: DbObject, aria: TreeAria, qualify = false) => (
     <div {...aria} aria-expanded={withCols(o) ? expanded.has(keyOf(o)) : undefined} className={`group flex items-center gap-[7px] h-[26px] pl-1.5 pr-1 cursor-pointer ${SB_ROW} ${marked.has(markKey(o)) ? 'bg-soft-2 hover:bg-soft-2' : isCur(o) ? SB_OPEN : ''} ${over === keyOf(o) ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} data-sb-item tabIndex={0} role="treeitem" aria-selected={marked.has(markKey(o)) || undefined} aria-current={isCur(o) || undefined}
-      onClick={() => { last.current = o; clearTimeout(click.current); click.current = setTimeout(() => onOpen(o), 200) }}
-      onDoubleClick={() => { clearTimeout(click.current); last.current = o; fireOpen(o, { newTab: true }) }}
+      onClick={(e) => { last.current = o; if (e.detail < 2) { opened.current = o; onOpen(o) } }} // at once; the second click of a double click is secondClick's
       onKeyDown={(e) => rowKey(o, e)} onContextMenu={(e) => { e.preventDefault(); last.current = o; setMenu(o, { x: e.clientX, y: e.clientY }) }}
       onDragOver={(e) => { if (o.Kind === 'table' && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(keyOf(o)) } }} onDragLeave={() => setOver('')} onDrop={(e) => dropFile(o, e)}>
       {withCols(o) && <button className="btn-ghost -ml-1 -mr-1 px-0.5" aria-label={expanded.has(keyOf(o)) ? 'Hide columns' : 'Show columns'} aria-expanded={expanded.has(keyOf(o))} onClick={(e) => { e.stopPropagation(); toggle(keyOf(o)) }}><Icon n="caret" size={12} className={expanded.has(keyOf(o)) ? '' : '-rotate-90'} /></button>}
@@ -314,7 +324,7 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
   } else for (const { k, label, list } of kinds) if (list.length) section('kind:' + k, k === 'table' && info.caps.Editor === 'mongo' ? 'Collections' : label, list)
 
   return (
-    <div className={`relative w-[clamp(180px,var(--sb-w,260px),30vw)] flex-none border-r border-rule flex-col min-h-0 bg-[var(--sidebar-bg,var(--panel))] max-[760px]:fixed max-[760px]:z-30 max-[760px]:inset-y-0 max-[760px]:left-0 max-[760px]:w-[min(86vw,320px)] max-[760px]:motion-safe:transition-transform max-[760px]:duration-150 max-[760px]:ease-out ${open ? 'max-[760px]:translate-none max-[760px]:shadow-pop' : 'max-[760px]:-translate-x-[102%]'} ${collapsed ? 'hidden max-[760px]:flex' : 'flex'}`} data-ctx="sidebar">
+    <div className={`relative w-[clamp(180px,var(--sb-w,260px),30vw)] flex-none border-r border-rule flex-col min-h-0 bg-[var(--sidebar-bg,var(--panel))] max-[760px]:fixed max-[760px]:z-30 max-[760px]:inset-y-0 max-[760px]:left-0 max-[760px]:w-[min(86vw,320px)] max-[760px]:motion-safe:transition-transform max-[760px]:duration-150 max-[760px]:ease-out ${open ? 'max-[760px]:translate-none max-[760px]:shadow-pop' : 'max-[760px]:-translate-x-[102%]'} ${collapsed ? 'hidden max-[760px]:flex' : 'flex'}`} data-ctx="sidebar" onClickCapture={secondClick}>
       <Splitter pane="sb" edge="right" label="Resize the sidebar" />
       {top}
       <div className="flex flex-col gap-1.5 flex-none px-2 pt-2 pb-1">

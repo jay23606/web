@@ -147,6 +147,47 @@ test.describe('browsing', () => {
     await expect(page.getByText('1–4 of 4')).toBeVisible()
   })
 
+  test('a click opens a table at once; a double click gives it a tab of its own and brings back the tab the first click took', async ({ page }) => {
+    await connect(page, 'shop')
+    // the table tabs: a query tab that an earlier test left for this connection may be back, and is not counted
+    const names = page.locator('[data-tabbar] [role=tab] > span:first-child').filter({ hasNotText: /^Query/ }), grid = page.getByRole('grid', { name: 'Table data' })
+    await item(page, 'orders').click()
+    await expect(names).toHaveText(['orders'])
+    const picked = grid.getByRole('gridcell', { name: '2026-02-01' }) // which cell is selected: a state that only a tab kept alive still has
+    await picked.click()
+    await expect(picked).toHaveAttribute('aria-selected', 'true')
+    // one click: the table takes the place of the clean table tab, with no wait for a second click
+    await item(page, 'customers').click()
+    await expect(names).toHaveText(['customers'])
+    await expect(grid.getByRole('gridcell', { name: 'ann@x.io' })).toBeVisible()
+    await item(page, 'orders').click()
+    await expect(names).toHaveText(['orders'])
+    await picked.click()
+    await expect(picked).toHaveAttribute('aria-selected', 'true')
+    // a double click: its first click has taken the place of orders, the second gives orders back and customers a tab of its own
+    await item(page, 'customers').dblclick()
+    await expect(names).toHaveText(['orders', 'customers'])
+    await expect(page.locator('[data-tabbar] [role=tab][aria-selected=true] > span:first-child')).toHaveText('customers')
+    await expect(grid.getByRole('gridcell', { name: 'ann@x.io' })).toBeVisible()
+    await page.locator('[data-tabbar] [role=tab]').filter({ hasText: 'orders' }).first().click()
+    await expect(picked).toHaveAttribute('aria-selected', 'true') // as it was: it never went away
+    // a double click on a table that is open already gives a second tab of it, as Open in new tab does
+    await item(page, 'customers').dblclick()
+    await expect(names).toHaveText(['orders', 'customers', 'customers'])
+    // from a query tab there is nothing to take the place of: the first click adds the tab, and the second adds no other.
+    // At a hand's pace: by the second click the list may have moved under the pointer (Recent has taken the table in), and the click is still this row's
+    await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+    const row = (await item(page, 'big_orders').boundingBox())!, at = [row.x + 40, row.y + row.height / 2] as const
+    await page.mouse.click(...at)
+    await expect(names).toHaveText(['orders', 'customers', 'customers', 'big_orders'])
+    await page.waitForTimeout(300)
+    await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }) // the second press of a double click, and only that (mouse.click would press twice)
+    await expect(names).toHaveText(['orders', 'customers', 'customers', 'big_orders'])
+    await expect(item(page, 'big_orders')).toBeVisible() // the second click did not fold the section the row is in
+    await page.waitForTimeout(800) // the tab that waited for a double click is gone by now, and nothing else has moved
+    await expect(names).toHaveText(['orders', 'customers', 'customers', 'big_orders'])
+  })
+
   test('markup in a value is shown as text, never rendered', async ({ page }) => {
     await connect(page, 'shop')
     await item(page, 'customers').click()

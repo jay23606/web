@@ -83,6 +83,13 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const [tabs, setTabs] = useState<Tab[]>([])
   const tabsNow = useRef(tabs); tabsNow.current = tabs
   const [actives, setActives] = useState<[number, number]>([0, 0]) // the shown tab of each pane
+  // A table opens on the first click, in the place of the clean table tab that was showing (openObj). That tab is not dropped at once: it
+  // waits out of sight, still mounted, for as long as a double click takes. If the click was the first of a double click it comes back as it
+  // was (its page, sort and place) and the table gets a tab of its own; if not, it goes. Before, every click waited 200 ms to find out.
+  const [ghost, setGhost] = useState<{ tab: Tab; by: number } | null>(null) // by: the tab that took its place
+  const ghostTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const lastOpen = useRef<{ id: number; how: 'added' } | { id: number; how: 'replaced'; was: Tab } | null>(null) // what the last open of a table did, for the double click that may follow
+  useEffect(() => () => clearTimeout(ghostTimer.current), [])
   const [split, setSplit] = useState(false)
   const [focus, setFocus] = useState(0)
   const trail = useRef<{ list: ObjRef[]; i: number }>({ list: [], i: -1 }) // go back / forward over opened tables
@@ -183,9 +190,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     window.addEventListener('pagehide', flush)
     return () => { window.removeEventListener('pagehide', flush); flush() }
   }, [])
-  const openRef = useRef<(o: ObjRef, record?: boolean, view?: 'structure' | 'ddl', newTab?: boolean) => void>(() => {})
+  const openRef = useRef<(o: ObjRef, record?: boolean, view?: 'structure' | 'ddl', newTab?: boolean, second?: boolean) => void>(() => {})
   useEffect(() => {
-    const h = (e: Event) => { const d = (e as CustomEvent).detail; if (d?.obj) { e.preventDefault(); openRef.current(d.obj, true, d.view, !!d.newTab) } }
+    const h = (e: Event) => { const d = (e as CustomEvent).detail; if (d?.obj) { e.preventDefault(); openRef.current(d.obj, true, d.view, !!d.newTab, !!d.second) } }
     window.addEventListener('manydb:open', h)
     return () => window.removeEventListener('manydb:open', h)
   }, [])
@@ -333,8 +340,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const kick = (action: string) => setTimeout(() => window.dispatchEvent(new CustomEvent('manydb:action', { detail: { action }, cancelable: true })), 50)
   // the same object already open in this pane is shown; otherwise the current table tab is replaced when it has no pending changes.
   // Tabs with changes, editors and other pages are kept, and newTab (sidebar "Open in new tab") always adds.
-  const openObj = (o: ObjRef, record = true, view?: 'structure' | 'ddl', newTab = false) => {
+  const openObj = (o: ObjRef, record = true, view?: 'structure' | 'ddl', newTab = false, second = false) => {
     if (!['table', 'view', 'matview'].includes(o.Kind)) { // functions and procedures open as an edit script, sequences and types as their DDL, like the terminal
+      if (second) return // the first click of the double click has opened it
       const what = o.Kind === 'function' || o.Kind === 'procedure' ? 'definition' : 'ddl'
       api<{ text: string }>('GET', `/sessions/${sid}/object/${what}` + qs({ schema: o.Schema, name: o.Name, kind: o.Kind })).then((r) => newQuery(r.text), (e) => notify(e instanceof Error ? e.message : String(e)))
       return
@@ -343,14 +351,28 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       const t = trail.current
       if (t.list[t.i] === undefined || !sameRef(t.list[t.i], o)) { t.list = [...t.list.slice(0, t.i + 1), o].slice(-50); t.i = t.list.length - 1 }
     }
+    if (second) { // the second click of a double click in the sidebar: the first one has opened the table
+      const l = lastOpen.current, mine = l && tabs.find((t) => t.id === l.id && t.kind === 'table' && sameRef(t.obj, o))
+      if (mine && l.how === 'added') return // in a tab of its own already
+      if (mine && l.how === 'replaced') { // in the place of another table: that one comes back, and this one moves to a tab of its own
+        // still waiting out of sight, it comes back as it was; after a slow double click it is opened again, with the filters it had
+        const back = ghost?.by === mine.id ? ghost.tab : { ...l.was, ...(l.was.kind === 'table' ? { filters: liveFilters.current[l.was.id] ?? l.was.filters } : {}) } as Tab
+        clearTimeout(ghostTimer.current); setGhost(null); lastOpen.current = { id: mine.id, how: 'added' }
+        setTabs((list) => { const k = list.findIndex((t) => t.id === mine.id); if (k < 0 || list.some((t) => t.id === back.id)) return list; const n = [...list]; n[k] = back; return [...n, mine] })
+        return
+      }
+      // it was open before the click: a second tab of it, as Open in new tab gives
+    }
     const ex = newTab ? undefined : tabs.find((t) => t.kind === 'table' && t.pane === p && sameRef(t.obj, o))
-    if (ex) { setActive(p, ex.id); if (view) kick(view === 'ddl' ? 'show_ddl' : 'show_structure'); return }
+    if (ex) { lastOpen.current = null; setActive(p, ex.id); if (view) kick(view === 'ddl' ? 'show_ddl' : 'show_structure'); return }
     const curTab = tabs.find((t) => t.id === actives[p] && t.pane === p)
     if (!newTab && curTab?.kind === 'table' && !dirty.current[curTab.id]) {
       const id = seq.current++ // a new id remounts the DataTab for the new object
       delete dirty.current[curTab.id]
       setTabs((l) => l.map((t) => (t.id === curTab.id ? ({ kind: 'table', obj: o, view, id, pane: p } as Tab) : t))); setActive(p, id); setSide(false)
-    } else addTab({ kind: 'table', obj: o, view })
+      clearTimeout(ghostTimer.current); setGhost({ tab: curTab, by: id }); ghostTimer.current = setTimeout(() => setGhost(null), DOUBLE_CLICK)
+      lastOpen.current = { id, how: 'replaced', was: curTab }
+    } else lastOpen.current = { id: addTab({ kind: 'table', obj: o, view }), how: 'added' }
     api('POST', '/state/touch', { Conn: i.name, Item: recentKey(o) }).then(() => qc.invalidateQueries({ queryKey: ['shortcuts', sid] })).catch(() => {})
   }
   // the sidebar's "Open in new tab" sends this event: detail { obj, newTab, view }
@@ -859,7 +881,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
             <p className="mt-5 mb-0 text-small leading-relaxed text-ink-3"><kbd>{shortcutOf('new_query_tab')}</kbd> for a query, <kbd>{shortcutOf('open_anything')}</kbd> to open anything, <kbd>{shortcutOf('help')}</kbd> for the list.</p>
           </div>}
           {split && !tabs.some((t) => t.pane === 1) && <div className={`${EMPTY} col-start-2 row-start-2 max-[760px]:col-start-1 max-[760px]:row-start-4`} onMouseDownCapture={() => setFocus(1)}>This pane is empty. Open a tab here, or <button className="btn-ghost" onClick={splitRight}>close the split</button>.</div>}
-          {tabs.map((t) => {
+          {(ghost ? [...tabs, ghost.tab] : tabs).map((t) => { // ghost: the table tab a click has just replaced, kept alive out of sight (see ghost)
             const shownHere = t.id === actives[t.pane] && (split || t.pane === 0), live = shownHere && t.pane === p // only the focused pane answers keys
             return (
               <div key={t.id} className={`min-h-0 min-w-0 flex flex-col row-start-2 ${t.pane ? 'col-start-2 border-l border-rule max-[760px]:col-start-1 max-[760px]:row-start-4' : 'col-start-1'}`} hidden={!shownHere} onMouseDownCapture={() => setFocus(t.pane)}
@@ -944,6 +966,8 @@ function ApprovalDialog({ approval, answer }: { approval: { token: string; conne
 
 const PROGRESS = "relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-accent/20 after:absolute after:inset-0 after:w-2/5 after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60"
 // where the sidebar is a drawer (the same width the stylesheet's max-[760px] rules use)
+// how long a double click may take: the table tab a click replaced waits this long
+const DOUBLE_CLICK = 600
 const PHONE = '(max-width: 760px)'
 function usePhone() {
   return useSyncExternalStore((on) => { const m = matchMedia(PHONE); m.addEventListener('change', on); return () => m.removeEventListener('change', on) }, () => matchMedia(PHONE).matches)
