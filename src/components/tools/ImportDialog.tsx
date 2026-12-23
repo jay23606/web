@@ -1,7 +1,7 @@
 // Import a CSV, JSON or SQL file into a table.
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError, api, documentJSON, qs, upload, watchJob, type Column, type Gate, type Job, type ObjRef, type SessionInfo } from '../../utils/api'
+import { ApiError, api, keepsFields, qs, upload, watchJob, type Column, type Gate, type Job, type ObjRef, type SessionInfo } from '../../utils/api'
 import { previewLength } from '../../utils/forms'
 import { CHECK, FIELD, FRAME, HINT, LABEL, TABLE } from './form'
 import { Dialog, GateFields, On } from '../shell/Dialogs'
@@ -58,8 +58,8 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
   const cols = useQuery({ queryKey: ['cols', sid, ref], queryFn: () => api<Column[]>('GET', `${base}/object/columns` + qs({ schema: ref.Schema, name: ref.Name, kind: ref.Kind })), gcTime: 0 })
   // the session asks for itself: a board imports into a connection that is not the one on screen
   const info = useQuery({ queryKey: ['session', sid], queryFn: () => api<SessionInfo>('GET', base) })
-  const documents = !!info.data && documentJSON(info.data.caps)
-  const noKey = info.data?.caps.Dialect === 'partiql' // DynamoDB cannot create a table without its key
+  const documents = !!info.data && keepsFields(info.data.caps, source)
+  const noKey = info.data?.caps.Dialect === 'partiql' || info.data?.caps.Dialect === 'elasticsearch' // DynamoDB cannot create a table without its key, Elasticsearch an index without its mapping
   const tcols = (cols.data ?? []).map((c) => c.Name)
 
   useEffect(() => {
