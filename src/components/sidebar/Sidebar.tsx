@@ -71,7 +71,7 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
   const [marked, setMarked] = useState<Map<string, DbObject>>(new Map()) // multi-select: delete, export and truncate act on every marked item
   const onAction = useRef<(a: string) => boolean>(() => false)
   const filterBox = useRef<HTMLInputElement>(null)
-  const last = useRef<DbObject | null>(null) // the item last clicked: truncate / delete_item act on it
+  const last = useRef<DbObject | null>(null) // the item last focused or clicked: mark / truncate / delete_item act on it
   // A click opens its row at once, and the list may move under the pointer as it does (Recent takes the table in). So the second click of a
   // double click is not asked what it landed on: it belongs to the row the first one opened. That table gets a tab of its own, and the
   // workspace brings back the tab the first click took (Workspace: ghost). Heard in the capture phase, before any row or title.
@@ -153,7 +153,7 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
     admin(op, o, opts)
   }
   const marks = [...marked.values()]
-  // delete / truncate act on every marked item (a truncate only on the tables among them), else on the item last clicked
+  // delete / truncate act on every marked item (a truncate only on the tables among them), else on the item that has the focus (or had it last)
   // like the terminal's form, the number of tables is typed first: a stale mark cannot be confirmed by habit
   const bulk = async (op: 'drop' | 'truncate') => {
     const list = op === 'truncate' ? marks.filter((o) => o.Kind === 'table') : marks
@@ -293,7 +293,7 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
   const item = (o: DbObject, aria: TreeAria, qualify = false) => (
     <div {...aria} aria-expanded={withCols(o) ? expanded.has(keyOf(o)) : undefined} className={`group flex items-center gap-[7px] h-[26px] pl-1.5 pr-1 cursor-pointer ${SB_ROW} ${marked.has(markKey(o)) ? 'bg-soft-2 hover:bg-soft-2' : isCur(o) ? SB_OPEN : ''} ${over === keyOf(o) ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} data-sb-item tabIndex={0} role="treeitem" aria-selected={marked.has(markKey(o)) || undefined} aria-current={isCur(o) || undefined}
       onClick={(e) => { last.current = o; if (e.detail < 2) { opened.current = o; onOpen(o) } }} // at once; the second click of a double click is secondClick's
-      onKeyDown={(e) => rowKey(o, e)} onContextMenu={(e) => { e.preventDefault(); last.current = o; setMenu(o, { x: e.clientX, y: e.clientY }) }}
+      onFocus={() => { last.current = o }} onKeyDown={(e) => rowKey(o, e)} onContextMenu={(e) => { e.preventDefault(); last.current = o; setMenu(o, { x: e.clientX, y: e.clientY }) }}
       onDragOver={(e) => { if (o.Kind === 'table' && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(keyOf(o)) } }} onDragLeave={() => setOver('')} onDrop={(e) => dropFile(o, e)}>
       {withCols(o) && <button className="btn-ghost -ml-1 -mr-1 px-0.5" aria-label={expanded.has(keyOf(o)) ? 'Hide columns' : 'Show columns'} aria-expanded={expanded.has(keyOf(o))} onClick={(e) => { e.stopPropagation(); toggle(keyOf(o)) }}><Icon n="caret" size={12} className={expanded.has(keyOf(o)) ? '' : '-rotate-90'} /></button>}
       <Icon n={KIND_ICON[o.Kind] ?? 'routine'} className={isCur(o) ? 'text-accent-ink' : 'text-ink-3'} />{colors[keyOf(o)] && <span className="w-2 h-2 rounded-full flex-none" style={{ background: themed(colors[keyOf(o)]) }} aria-hidden />}<span className="flex-1 truncate" title={`${o.Name} (${o.Kind})`}>{marked.has(markKey(o)) ? <span className="text-accent-ink">● </span> : ''}{qualify && o.Schema && o.Schema !== schema ? <span className="text-ink-3">{o.Schema}.</span> : null}{o.Name}</span>
@@ -312,10 +312,10 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
   }
   const keyRow = (r: KeyRow<DbObject>, aria: TreeAria) => r.folder
     ? <div {...aria} className={`flex items-center gap-1.5 h-[26px] pr-2 cursor-pointer ${SB_ROW}`} style={{ paddingLeft: 6 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" aria-expanded={r.open}
-        onClick={() => foldKeys(r.path)} onKeyDown={(e) => rowKey(null, e, () => foldKeys(r.path))}>
+        onClick={() => foldKeys(r.path)} onFocus={() => { last.current = null }} onKeyDown={(e) => rowKey(null, e, () => foldKeys(r.path))}>
         <span aria-hidden>{r.open ? '▾' : '▸'}</span><span className="flex-1 truncate">{r.seg}</span><span className="text-ink-3 text-caption" title={more.cut ? 'There may be more: not every key is listed' : undefined}>{r.count}{more.cut ? '+' : ''}</span></div>
     : <div {...aria} className={`flex items-center gap-2 h-[26px] pr-2 cursor-pointer ${SB_ROW} ${isCur(r.obj!) ? SB_OPEN : ''}`} style={{ paddingLeft: 6 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" title={r.obj!.Name} aria-current={isCur(r.obj!) || undefined}
-        onClick={() => { last.current = r.obj!; onOpen(r.obj!) }} onKeyDown={(e) => rowKey(r.obj!, e)} onContextMenu={(e) => { e.preventDefault(); last.current = r.obj!; setMenu(r.obj!, { x: e.clientX, y: e.clientY }) }}>
+        onClick={() => { last.current = r.obj!; onOpen(r.obj!) }} onFocus={() => { last.current = r.obj! }} onKeyDown={(e) => rowKey(r.obj!, e)} onContextMenu={(e) => { e.preventDefault(); last.current = r.obj!; setMenu(r.obj!, { x: e.clientX, y: e.clientY }) }}>
         <span className="flex-1 truncate">{r.seg}</span>{r.obj!.Detail && <span className="font-mono text-caption text-ink-3 max-w-[7em] truncate">{r.obj!.Detail}</span>}</div>
 
   // nothing to list: the filter matches no object, or the schema (or key space) is empty

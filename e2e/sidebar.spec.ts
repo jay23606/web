@@ -292,3 +292,38 @@ test('on Oracle the New schema key says that a schema is a user', async ({ page 
   await expect(page.getByText('an Oracle schema is a user: use CREATE USER / DROP USER in the SQL editor')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
+
+test('Delete, Truncate and Mark by key act on the row with the focus, not on the one clicked before', async ({ page }) => {
+  await open(page, { objects: tables(5) })
+  const press = async (k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }
+  const asked = page.getByRole('dialog')
+  // Recent takes a clicked table in: the rows of the Tables list are the last ones of their name
+  await item(page, name(1)).last().click()
+  await item(page, name(1)).last().focus()
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown')
+  await expect(item(page, name(3)).last()).toBeFocused()
+  await press('Delete')
+  await expect(asked).toContainText(name(3))
+  await expect(asked).not.toContainText(name(1))
+  await page.keyboard.press('Escape')
+  await expect(asked).toHaveCount(0)
+  await item(page, name(3)).last().focus()
+  await press('Alt+Delete')
+  await expect(asked).toContainText(`Truncate ${name(3)}`)
+  await page.keyboard.press('Escape')
+  await expect(asked).toHaveCount(0)
+  await item(page, name(3)).last().focus()
+  await press('Space')
+  await expect(item(page, name(3)).last()).toHaveAttribute('aria-selected', 'true')
+  await expect(item(page, name(1)).last()).not.toHaveAttribute('aria-selected', 'true')
+})
+
+test('a folder of Redis keys with the focus is no target of Delete', async ({ page }) => {
+  await open(page, { objects: ['a:1', 'b:1', 'b:2'].map(table), caps: { Editor: 'redis' } })
+  const folder = tree(page).getByRole('treeitem', { name: /b/ }).first(), press = async (k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }
+  await tree(page).getByRole('treeitem', { name: 'a:1' }).click()
+  await folder.focus()
+  await press('Delete')
+  await expect(page.getByText('Click an item in the list first')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
