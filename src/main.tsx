@@ -9,10 +9,10 @@ import './styles.css'
 import { api, ApiError, initToken, type Meta } from './utils/api'
 import { applyTheme, notifyCfg } from './utils/theme'
 import { Connections } from './routes/Connections'
-import { Workspace } from './routes/Workspace'
+import { SqlViewer, Workspace, viewerCode, workspaceCode } from './components/parts'
+import { Loading, PATIENCE } from './components/shell/Part'
 import { Lock } from './components/shell/Lock'
 import { parseFilter } from './utils/links'
-import { SqlViewer } from './components/query/SqlViewer'
 import { Prompts } from './components/shell/Dialogs'
 import { applyPaneSizes } from './components/shell/Splitter'
 
@@ -62,27 +62,29 @@ function Login({ onDone, again }: { onDone: () => void; again?: boolean }) {
     </form>
   )
 }
+// the pages in a script of their own: the page before stays until the script is there. Workspace and SqlViewer say it when it does not come.
+const after = (code: { get: () => Promise<unknown> }) => ({ loader: () => code.get().then(() => null, () => null), staleTime: Infinity, pendingComponent: Loading, pendingMs: PATIENCE, pendingMinMs: 0 })
 const home = createRoute({ getParentRoute: () => root, path: '/', component: Connections })
 const session = createRoute({
-  getParentRoute: () => root, path: '/s/$sessionId',
+  getParentRoute: () => root, path: '/s/$sessionId', ...after(workspaceCode),
   component: function SessionPage() { return <Workspace sid={session.useParams().sessionId} key={session.useParams().sessionId} /> },
 })
 // deep links: /s/<sid>/t/<schema>/<table>?db=<database>&filter=<json FilterSet> opens a table, /s/<sid>/q/<saved query path> opens a saved query
 const tableLinkRoute = createRoute({
-  getParentRoute: () => root, path: '/s/$sessionId/t/$schema/$table', validateSearch: (s: Record<string, unknown>) => ({ filter: s.filter as unknown, db: s.db === undefined ? undefined : String(s.db) }),
+  getParentRoute: () => root, path: '/s/$sessionId/t/$schema/$table', validateSearch: (s: Record<string, unknown>) => ({ filter: s.filter as unknown, db: s.db === undefined ? undefined : String(s.db) }), ...after(workspaceCode),
   component: function TablePage() {
     const p = tableLinkRoute.useParams(), { filter, db } = tableLinkRoute.useSearch()
     return <Workspace sid={p.sessionId} key={p.sessionId} target={{ kind: 't', schema: p.schema, table: p.table, database: db, filter: parseFilter(filter) }} />
   },
 })
 const queryLinkRoute = createRoute({
-  getParentRoute: () => root, path: '/s/$sessionId/q/$',
+  getParentRoute: () => root, path: '/s/$sessionId/q/$', ...after(workspaceCode),
   component: function QueryPage() {
     const p = queryLinkRoute.useParams() as { sessionId: string; _splat?: string; '*'?: string }
     return <Workspace sid={p.sessionId} key={p.sessionId} target={{ kind: 'q', path: p._splat ?? p['*'] ?? '' }} />
   },
 })
-const viewer = createRoute({ getParentRoute: () => root, path: '/sql', component: SqlViewer })
+const viewer = createRoute({ getParentRoute: () => root, path: '/sql', ...after(viewerCode), component: SqlViewer })
 const router = createRouter({ routeTree: root.addChildren([home, session, tableLinkRoute, queryLinkRoute, viewer]) })
 declare module '@tanstack/react-router' { interface Register { router: typeof router } }
 
