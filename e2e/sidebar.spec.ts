@@ -197,7 +197,7 @@ test('the open table is reached from the grid when the list is scrolled away fro
   await open(page, { objects: [table('customers'), ...tables(2000)] })
   await item(page, 'customers').click()
   const grid = page.getByRole('grid', { name: 'Table data' })
-  await expect(grid).toHaveAttribute('aria-rowcount', '4')
+  await expect(grid).toHaveAttribute('aria-rowcount', '5')
   await scrollTo(page, 26 * 1500)
   await expect(item(page, name(1500))).toBeVisible()
   await grid.focus()
@@ -256,7 +256,7 @@ test('the sidebar hidden right after a scroll of its list, and shown later: the 
   await open(page, { objects: [table('customers'), ...tables(2000)] })
   await item(page, 'customers').click()
   const grid = page.getByRole('grid', { name: 'Table data' })
-  await expect(grid).toHaveAttribute('aria-rowcount', '4')
+  await expect(grid).toHaveAttribute('aria-rowcount', '5')
   await grid.focus()
   for (const at of [1500, 300]) {
     await scrollTo(page, 26 * at)
