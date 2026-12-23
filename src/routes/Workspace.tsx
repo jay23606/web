@@ -307,6 +307,19 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   }, [km])
   // an ended login is asked for over this page (main.tsx), and one failed request does not end a workspace that is up
   const gone = info.error && !(info.error instanceof ApiError && info.error.status === 401 && info.error.body.login) && (!info.data || (info.error instanceof ApiError && info.error.status === 404))
+  // The connection's colour is the accent; without one the tag's colour is. A preset colour is drawn as the theme's colour of that
+  // name, so it changes with the theme (themed). The workspace's own element wears it, and so does the page's body while the
+  // workspace is on it: menus and prompts are put at the end of the page (Layer, Prompts), outside that element, and the dot of
+  // the chosen item or a prompt's filled button was blue on a red connection.
+  const accentColor = info.data ? info.data.color || meta.data?.tags?.find((t) => t.name === info.data.tag)?.color : undefined
+  const accent = accentColor ? ({ '--accent': themed(accentColor), '--accent-ink': `color-mix(in srgb, ${themed(accentColor)} var(--accent-share), var(--ink))`, '--on-accent': onAccent(themedHex(accentColor) ?? '') } as CSSProperties) : undefined
+  const worn = accent ? JSON.stringify(accent) : ''
+  useEffect(() => {
+    if (!worn) return
+    const vars = JSON.parse(worn) as Record<string, string>, body = document.body
+    for (const [name, v] of Object.entries(vars)) body.style.setProperty(name, v)
+    return () => { for (const name of Object.keys(vars)) body.style.removeProperty(name) }
+  }, [worn])
   if (info.error && gone) { ended.current = true; return <Ended sid={sid} message={info.error.message} /> }
   if (!info.data || !meta.data) return <div className="flex flex-col h-full" role="status"><div className={PROGRESS} aria-label="Connecting" /><div className={EMPTY}>Connecting…</div></div>
   const i = info.data
@@ -322,11 +335,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     place: i.place,
   })
   named(sid, i.name); remember(i.name, sid); noteWorkspace(i.name, i.database); markReopened()
-  // the connection's colour is the accent; without one the tag's colour is, and a production / staging tag also gets a thin bar across the top
-  const tagColor = meta.data.tags?.find((t) => t.name === i.tag)?.color
-  // a preset colour is drawn as the theme's colour of that name, so it changes with the theme (themed)
-  const accentColor = i.color || tagColor
-  const accent = accentColor ? ({ '--accent': themed(accentColor), '--accent-ink': `color-mix(in srgb, ${themed(accentColor)} var(--accent-share), var(--ink))`, '--on-accent': onAccent(themedHex(accentColor) ?? '') } as CSSProperties) : undefined
+  // the connection's colour is the accent (worked out above, before the first return); a production / staging tag also gets a thicker bar across the top
   const risky = /^(prod|production|live|staging|stage)/i.test(i.tag || '')
 
   const p = split ? focus : 0 // the focused pane; new tabs open there
@@ -757,7 +766,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       )}
     </>
   )
-  const lostText = (jobs.lost || jobs.away) && <span className="text-del"> · {jobs.away === 'session' ? 'closed' : jobs.away ? 'server stopped' : 'no answer'}</span>
+  const lostText = (jobs.lost || jobs.away) && <span className="text-del">: {jobs.away === 'session' ? 'closed' : jobs.away ? 'server stopped' : 'no answer'}</span>
   const place_ = <span className="font-mono">{i.database}{i.schema && i.caps.Schemas ? `.${i.schema}` : ''}</span>
   // the status line: under the sidebar's list when the sidebar has the connection, across the bottom of the window otherwise
   const status = (
@@ -1194,7 +1203,7 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
         {kind === 'history' && hist.data?.length === 0 && <p className="m-0 px-3 py-3 text-body leading-normal text-ink-2 text-pretty">{q ? 'No statement in the history matches.' : 'Nothing has run on this connection yet. Statements you run and changes you send are kept here.'}</p>}
         {kind === 'queries' && saved.data && list.length === 0 && <p className="m-0 px-3 py-3 text-body leading-normal text-ink-2 text-pretty">No saved queries yet. Use Save query in the editor to keep one, or Import… to add a .sql file.</p>}
         {kind === 'history' && (hist.data ?? []).map((h) => (
-          <div key={h.id} className={HIST} tabIndex={0} onClick={() => onUse(h.sql)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(h.sql); else menuKey(e, { h: { id: h.id, sql: h.sql } }) } }} onContextMenu={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><pre className={HIST_PRE}>{h.sql}</pre><div className="text-ink-3 text-caption tabular-nums">{new Date(h.time).toLocaleString()}{h.db && ` · ${h.db}`}{h.unknown && <span title="The server did not confirm this commit: look at the rows to see whether it was saved"> · may or may not be saved</span>}</div>
+          <div key={h.id} className={HIST} tabIndex={0} onClick={() => onUse(h.sql)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(h.sql); else menuKey(e, { h: { id: h.id, sql: h.sql } }) } }} onContextMenu={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><pre className={HIST_PRE}>{h.sql}</pre><div className="text-ink-3 text-caption tabular-nums">{new Date(h.time).toLocaleString()}{h.db && <>, <span className="font-mono">{h.db}</span></>}{h.unknown && <span title="The server did not confirm this commit: look at the rows to see whether it was saved">, may or may not be saved</span>}</div>
             <div className="flex flex-wrap gap-0.5 mt-1" onClick={(e) => e.stopPropagation()}>
               <button className={ITEM_BTN} onClick={() => rerun(h)}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label="Actions for this statement" onClick={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><Icon n="more" /></button><button className={`${ITEM_BTN} btn-danger`} onClick={() => delHistory(h.id)}>Delete</button>
             </div></div>

@@ -16,8 +16,8 @@
     <script>
       try {
         const look = JSON.parse(localStorage.getItem('manydb-look') || '{}'), root = document.documentElement
-        if (look.theme) root.dataset.theme = look.theme
-        for (const name in look.vars) root.style.setProperty(name, look.vars[name])
+        if (look.theme === 'light' || look.theme === 'dark') root.dataset.theme = look.theme
+        for (const name in look.vars) if (name.startsWith('--')) root.style.setProperty(name, look.vars[name]) // variables only, whatever the entry holds
       } catch { /* storage is blocked, or holds something else: the system's light or dark, as on a first visit */ }
     </script>
   </head>

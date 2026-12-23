@@ -38,7 +38,8 @@ test('the connections page and a query tab load without the parts they do not us
   await page.goto('/')
   await expect(page.getByText('4 connections')).toBeVisible()
   await page.waitForLoadState('networkidle')
-  expect(asked).toEqual(['index']) // no editor, no workspace
+  expect(asked[0]).toBe('index') // the workspace and the editor follow once the list is there (start.spec.ts), nothing else does
+  expect(asked.filter((n) => /Tab$|Dialog$|^(Chart|vimkeys|SqlViewer|LongText)$/.test(n) && n !== 'ImportDialog')).toEqual([]) // ImportDialog: the workspace imports it directly
 
   await connect(page)
   await newQuery(page)
