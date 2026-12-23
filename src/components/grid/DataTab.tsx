@@ -16,6 +16,7 @@ import { CopyAsDialog } from '../query/CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
 import { ImportDialog } from '../tools/ImportDialog'
 import { PageDialog } from './PageDialog'
+import { pageBefore } from '../../utils/paging'
 import { SetValueDialog } from './SetValueDialog'
 import { discardQuestion, dupVals, emptyPend, leftOver, pendCount, rowsText, selectedRows, takeStep, toggleMarks, type Pend, type Step } from '../../utils/pending'
 import { SortDialog } from './SortDialog'
@@ -353,6 +354,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const total = countQ.data
   const from = res && res.cells.length ? offset + 1 : 0
   const to = offset + (res?.cells.length ?? 0)
+  // the last page went away (its rows were deleted here or elsewhere): show the one before instead of "This table has no rows yet"
+  useEffect(() => { if (res && !stale && !res.cells.length && offset > 0 && !inserts.length) setOffset(pageBefore(offset, page, total)) }, [res, stale]) // eslint-disable-line react-hooks/exhaustive-deps
   // a full page has a next one, unless the exact count says it ended here (the TUI's hasNextPage)
   const hasNext = !!res && res.cells.length >= page && !(total?.exact && to >= total.n)
   const ops = meta.operators[info.caps.Dialect] ?? meta.operators.postgres

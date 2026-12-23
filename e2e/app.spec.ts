@@ -475,6 +475,24 @@ test.describe('editing', () => {
     await expect(grid.getByRole('gridcell', { name: 'Ann', exact: true })).toBeVisible()
   })
 
+  test('deleting the last row of the last page shows the page before', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, 'create table if not exists five (id integer primary key); insert or ignore into five values (1), (2), (3), (4), (5)')
+    await page.getByRole('button', { name: 'Refresh the list' }).click()
+    await item(page, 'five').click()
+    await page.getByLabel('Rows per page').fill('2')
+    await page.getByLabel('Rows per page').press('Enter')
+    await expect(page.getByText('1–2 of 5')).toBeVisible()
+    await page.getByRole('button', { name: 'Next page' }).click()
+    await expect(page.getByText('3–4 of 5')).toBeVisible()
+    await page.getByRole('button', { name: 'Next page' }).click()
+    await page.getByRole('grid', { name: 'Table data' }).getByRole('gridcell', { name: '5', exact: true }).click()
+    await page.getByRole('button', { name: 'Delete row' }).click()
+    await page.getByRole('button', { name: 'Send changes' }).click()
+    await expect(page.getByText('3–4 of 4')).toBeVisible()
+    await runSQL(page, 'drop table five') // the schema diff specs list the tables of this file
+  })
+
   test('discarding staged changes restores the grid', async ({ page }) => {
     await connect(page, 'locked')
     await item(page, 'customers').click()
