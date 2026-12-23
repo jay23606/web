@@ -16,7 +16,7 @@ export function SortDialog({ columns, sort, onApply, onClose }: { columns: strin
         <div key={i} className="flex items-center gap-2 my-1.5">
           <span className="w-5 font-mono text-small text-ink-3 text-right">{i + 1}</span>
           <Select className={`${PICK} min-w-[168px]`} aria-label={`Column ${i + 1}`} value={r.Column} onChange={(v) => set(i, { Column: v })} options={columns} />
-          <Select aria-label={`Direction ${i + 1}`} value={r.Desc ? 'desc' : 'asc'} onChange={(v) => set(i, { Desc: v === 'desc' })} options={[{ value: 'asc', label: 'Ascending' }, { value: 'desc', label: 'Descending' }]} />
+          <Select look="choice" aria-label={`Direction ${i + 1}`} value={r.Desc ? 'desc' : 'asc'} onChange={(v) => set(i, { Desc: v === 'desc' })} options={[{ value: 'asc', label: 'Ascending' }, { value: 'desc', label: 'Descending' }]} />
           <button className="btn-ghost" aria-label={`Remove column ${i + 1}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>
         </div>
       ))}

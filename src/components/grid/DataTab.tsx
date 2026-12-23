@@ -41,6 +41,8 @@ import { CENTER, FACT, FACTS, FRAME, H, NONE, TABLE } from './ledger'
 
 type Edits = Record<string, Record<string, Val>>
 const NO_COLUMNS: Column[] = [] // one array for all renders: the structure draft starts again with a new one
+// one half of the table toolbar: its groups are apart as a toolbar's are
+const HALF = 'flex flex-wrap items-center gap-x-4 gap-y-1.5 max-[760px]:gap-x-1.5'
 type View = 'data' | 'structure' | 'json' | 'tree' | 'ddl'
 
 export function DataTab({ sid, info, meta, obj, notify, active, initFilters, initView, carry, onHold, onFollow, onDirty, onFilters, onSql, onRenamed }: { carry?: string; onHold?: (get: () => Carried | null) => void; onSql?: (sql: string) => void; onRenamed?: (name: string) => void; sid: string; info: SessionInfo; meta: Meta; obj: ObjRef; notify: (m: string) => void; active?: boolean; initFilters?: FilterSet; initView?: View; onFollow?: (ref: ObjRef, f: FilterSet) => void; onDirty?: (dirty: boolean, lost?: number) => void; onFilters?: (f: FilterSet) => void }) {
@@ -560,16 +562,21 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
 
   return (
     <div className="flex-1 min-h-0 flex flex-col" ref={root}>
-      <div className="toolbar bg-canvas" role="toolbar" aria-label="Table toolbar">
+      {/* two halves, and each stays whole: where they do not fit side by side (a side panel is open, the pane is split) the second goes under the
+          first with the row actions still at its right end, so no group ends up on a line by itself */}
+      <div className="toolbar gap-x-4 bg-canvas" role="toolbar" aria-label="Table toolbar">
+        <div className={HALF}>
         <div className="tool-group">
           <button onClick={reload} title="Reload the rows">Reload</button>
         </div>
         <div className="tool-group">
           {view === 'data' && <button className={showBar ? 'btn-on' : ''} aria-pressed={showBar} onClick={() => setShowBar(!showBar)} title={showBar ? 'Hide the filter bar' : 'Show the filter bar'}>Filters{nActive > 0 && <span className="ml-1.5 inline-block min-w-[16px] px-1 rounded-sm bg-accent text-on-accent font-mono text-caption leading-[15px] text-center font-semibold align-[1px]">{nActive}</span>}</button>}
           {view === 'data' && <ColumnsMenu all={colNames} hidden={hidden} onChange={change<string[]>(setHidden)} ref={colsMenu} />}
-          <Select aria-label="View" value={view} onChange={(v) => setView(v as View)} options={[{ value: 'data', label: 'Data' }, { value: 'structure', label: 'Structure' }, { value: 'ddl', label: 'DDL' }, ...(info.caps.Document ? [{ value: 'json', label: 'JSON' }, { value: 'tree', label: 'Tree' }] : [])]} />
+          <Select look="bar" aria-label="View" value={view} onChange={(v) => setView(v as View)} options={[{ value: 'data', label: 'Data' }, { value: 'structure', label: 'Structure' }, { value: 'ddl', label: 'DDL' }, ...(info.caps.Document ? [{ value: 'json', label: 'JSON' }, { value: 'tree', label: 'Tree' }] : [])]} />
           {view === 'data' && <button onClick={openFind} title="Find in the loaded rows (/)">Find</button>}
         </div>
+        </div>
+        <div className={`${HALF} flex-auto`}>
         <div className="tool-group">
           <button onClick={() => openExport()} title="Export this table">Export</button>
           <button className="btn-icon" aria-label="More actions" aria-haspopup="menu" title="Import, bulk update, sorting, paging, copying" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 2 }) }}><Icon n="more" /></button>
@@ -581,6 +588,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
           <button onClick={del} disabled={!picked.length} className={keepRows ? '' : 'hover:text-del'} title={keepRows ? 'Keep the selected rows' : 'Mark the selected rows for deletion'}>{keepRows ? 'Keep' : 'Delete'} {rowsText(picked.length)}</button>
         </div>}
         {view === 'data' && res && !res.editable && <div className="tool-group"><span className="chip" title={readOnlyWhy}>read only</span></div>}
+        </div>
       </div>
       {more && <TabMenu x={more.x} y={more.y} onClose={() => setMore(null)} items={([
         view === 'data' && rowsQ.data?.editable && !info.caps.NoBulkUpdate ? ['Bulk update…', keyActions.bulk_update] : null,
@@ -616,16 +624,19 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
             {marks.length > 0 && (
               <div className="relative flex-none border-t border-rule bg-panel flex flex-col max-h-[clamp(96px,var(--tray-h,182px),70%)] motion-safe:animate-rise" role="region" aria-label="Staged changes">
                 {trayOpen && <Splitter pane="tray" edge="top" label="Resize staged changes" />}
-                <div className="flex flex-none flex-wrap items-center gap-2 px-2.5 py-1.5">
+                <div className="@container flex-none"><div className="flex flex-wrap items-center gap-2 px-2.5 py-1.5">
+                  {/* the count and the list's toggle are one item, the three actions the other: in a narrow pane the actions go to a line of their own, together */}
+                  <div className="flex flex-auto items-center gap-2">
                   <strong className="flex-none flex items-center gap-2 font-semibold"><b className="inline-grid place-items-center min-w-5 h-5 px-1.5 rounded-[5px] bg-edit text-on-edit font-mono font-bold text-caption">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
-                  <span className="flex-1 min-w-0 text-ink-2 truncate max-[760px]:hidden">Nothing is sent until you choose Send changes.</span>
-                  <div className="tool-group">
-                    <button className="btn-ghost" onClick={() => setTrayOpen(!trayOpen)} aria-expanded={trayOpen}>{trayOpen ? 'Hide list' : 'Show list'}</button>
+                  <span className="min-w-0 text-ink-2 truncate hidden @min-[850px]:block">Nothing is sent until you choose Send changes.</span>
+                  <button className="btn-ghost ml-auto" onClick={() => setTrayOpen(!trayOpen)} aria-expanded={trayOpen}>{trayOpen ? 'Hide list' : 'Show list'}</button>
+                  </div>
+                  <div className="flex flex-wrap justify-end gap-1.5 ml-auto">
                     <button onClick={previewSql}>Preview SQL</button>
                     <button onClick={discard}>Discard all</button>
                     <button className="btn-primary" onClick={commit}>Send changes</button>
                   </div>
-                </div>
+                </div></div>
                 {trayOpen && (
                   <div className="flex-1 min-h-0 overflow-auto font-mono text-small">
                     {marks.map((m) => (
@@ -642,7 +653,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
                 )}
               </div>
             )}
-            <div className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 min-h-8 px-2.5 py-[3px] border-t border-rule text-small text-ink-2">
+            <div className="@container flex-none"><div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-8 px-2.5 py-[3px] border-t border-rule text-small text-ink-2">
               <button className="btn-ghost btn-icon" disabled={offset === 0} onClick={() => change<number>(setOffset)(Math.max(0, offset - page))} aria-label="Previous page" title="Previous page"><Icon n="left" /></button>
               <span className="font-mono">{res && !res.cells.length ? <span className="text-ink font-semibold">No rows</span> : <span className="text-ink font-semibold">{from.toLocaleString()}–{to.toLocaleString()}</span>}{total && !(res && !res.cells.length) ? <> of <span className="text-ink font-semibold" title={total.exact ? 'Exact count' : 'Estimated from the table statistics'}>{total.exact ? '' : '≈'}{total.n.toLocaleString()}</span></> : ''}</span>
               <button className="btn-ghost btn-icon" disabled={!hasNext} onClick={() => change<number>(setOffset)(offset + page)} aria-label="Next page" title="Next page"><Icon n="right" /></button>
@@ -650,17 +661,17 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
               {total && page > 0 && total.n > page && <span>Page {Math.floor(offset / page) + 1}{total.exact ? ` of ${Math.max(1, Math.ceil(total.n / page)).toLocaleString()}` : ''}</span>}
               {limit > page && <span className="text-ink-3" title="Set by [general] row_limit in the config">capped at {page.toLocaleString()} per page by row_limit</span>}
               <span className="flex-1 min-w-0" />
-              {res?.editable && !stale && marks.length === 0 && !!res.cells.length && <span className="mr-3 max-[900px]:hidden" title="Double-click a cell, or select it and press Enter, to change its value. Changes are staged until you send them.">Double-click a cell to edit it</span>}
+              {res?.editable && !stale && !!res.cells.length && <span className="mr-3 hidden @min-[640px]:inline" title="Double-click a cell, or select it and press Enter, to change its value. Changes are staged until you send them.">Double-click a cell to edit it</span>}
               {res?.unordered && <span className="chip border-edit text-edit" title={res.unordered}>no fixed order</span>}
               {res?.truncated && <span className="chip border-edit text-edit">stopped at the row limit</span>}
               {rowsQ.isFetching && <span className="text-ink-3">Loading…</span>}
-              <label className="flex items-center gap-2">Rows per page <input className="w-[62px] py-px text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" type="number" min={1} aria-label="Rows per page" defaultValue={limit} key={limit}
+              <label className="flex items-center gap-2 ml-auto">Rows per page <input className="w-[62px] py-px text-right text-ink [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" type="number" min={1} aria-label="Rows per page" defaultValue={limit} key={limit}
                 onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} onBlur={(e) => {
                   const n = Number(e.target.value)
                   if (!Number.isInteger(n) || n < 1) { notify('Rows per page must be a whole number of 1 or more.'); e.target.value = String(limit); return }
                   if (n !== limit) change<number>(setLimit)(n)
                 }} /></label>
-            </div>
+            </div></div>
           </div>
           {detail && res && <RowDetail columns={res.columns} cells={selRow?.cells ?? []} edited={selRow ? editedAll[selRow.key] : undefined} rows={selRows.length} editable={!!res.editable && !stale && !!selRow && selRow.state !== 'deleted'}
             cursorCol={cc()} fieldQ={fieldQ} onFieldQ={setFieldQ} best={best} pretty={!!meta.config.table.AutoPrettyJSON} hasRow={!!selRow}

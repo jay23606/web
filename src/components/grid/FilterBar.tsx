@@ -65,25 +65,31 @@ export function FilterBar({ sid, obj, value, columns, operators, onApply, onExpo
       {draft.Filters.map((f, i) => (
         <div className="flex items-center gap-1.5 max-[760px]:flex-wrap" key={i} onFocusCapture={() => { row.current = i }}>
           <input type="checkbox" checked={f.Enabled} onChange={(e) => set(i, { Enabled: e.target.checked })} title="Enable or disable this filter" aria-label={`Filter ${i + 1} enabled`} />
-          <Select className={`${PICK} w-[168px]`} aria-label="Column" value={f.Column} onChange={(v) => set(i, { Column: v })} options={[{ value: ANY, label: 'Any column' }, { value: RAW, label: 'Raw condition' }, ...columns]} />
+          <Select className={`${PICK} w-[148px] max-[760px]:flex-1`} aria-label="Column" value={f.Column} onChange={(v) => set(i, { Column: v })} options={[{ value: ANY, label: 'Any column' }, { value: RAW, label: 'Raw condition' }, ...columns]} />
           {f.Column !== RAW && (
             <Select className={`${PICK} min-w-[112px]`} aria-label="Operator" value={f.Op} onChange={(v) => set(i, { Op: v })} options={operators} />
           )}
           {!noValue(f.Op) || f.Column === RAW ? (
-            <input className="fb-value flex-1 min-w-0 max-w-[420px]" aria-label="Filter value" value={f.Value} placeholder={f.Column === RAW ? 'e.g. age > 30 AND active' : 'value'} onChange={(e) => set(i, { Value: e.target.value, Enabled: true })} />
-          ) : <span className="flex-1 min-w-0 max-w-[420px]" />}
+            // on a phone the value has a line of its own, under the column and the operator
+            <input className={`fb-value flex-1 min-w-0 ${f.Column === RAW ? 'max-w-[420px]' : 'max-w-[260px]'} max-[760px]:ml-5 max-[760px]:max-w-none max-[760px]:basis-[calc(100%-56px)]`} aria-label="Filter value" value={f.Value} placeholder={f.Column === RAW ? 'e.g. age > 30 AND active' : 'value'} onChange={(e) => set(i, { Value: e.target.value, Enabled: true })} />
+          ) : <span className="flex-1 min-w-0 max-w-[260px] max-[760px]:hidden" />}
           <button className="btn-ghost btn-icon hover:text-del" aria-label="Remove this filter" title="Remove this filter" onClick={() => setDraft({ ...draft, Filters: draft.Filters.filter((_, j) => j !== i) })}><Icon n="x" /></button>
         </div>
       ))}
-      <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+      <div className="flex items-center gap-x-3.5 gap-y-1.5 flex-wrap mt-0.5">
+        <div className="flex flex-wrap items-center gap-1.5">
         <button className="btn-primary" onClick={apply} title="Apply the filters (Enter)">{L('apply_filters', 'Apply')}</button>
         <button onClick={() => setDraft({ ...draft, Filters: [...draft.Filters, fresh()] })}>{L('filter_add', 'Add filter')}</button>
         <button className="btn-ghost" onClick={addCopy} title="Add a filter as a copy of the current one (Alt+N)">{L('filter_add_copy', 'Add a filter as a copy')}</button>
-        <label className="flex items-center gap-1.5 text-ink-2 whitespace-nowrap px-2"><input type="checkbox" checked={draft.Or} onChange={(e) => setDraft({ ...draft, Or: e.target.checked })} />Match any</label>
-        <span className="flex-1 min-w-2" />
+        </div>
+        {/* the rest of the row is one item, so it wraps as one and leaves no single button on a line */}
+        <div className="flex flex-auto flex-wrap items-center gap-1.5">
+        <label className="flex items-center gap-1.5 text-ink-2 whitespace-nowrap pr-2"><input type="checkbox" checked={draft.Or} onChange={(e) => setDraft({ ...draft, Or: e.target.checked })} />Match any</label>
+        <span className="flex-1" />
         <button className="btn-ghost" onClick={showSql} title="Show the WHERE clause these filters make">{L('filter_sql', 'Show SQL')}</button>
         <button className="btn-ghost" onClick={clearAll} title="Remove every filter and show all rows (Alt+C)">{L('filter_clear_all', 'Clear all')}</button>
         {onExport && <button className="btn-ghost" onClick={exportRows} title="Export the rows these filters match (Alt+E)">{L('filter_export', 'Export filtered rows')}</button>}
+        </div>
       </div>
       {sql && <div className="flex items-start gap-2 border border-rule bg-canvas p-2 rounded-md motion-safe:animate-rise" role="status" aria-label="Generated WHERE clause">
         <pre className={`flex-1 min-w-0 m-0 py-1 whitespace-pre-wrap wrap-anywhere text-small ${sql.err ? 'text-del' : ''}`}>{sql.err ? sql.text : sql.text ? 'WHERE ' + sql.text : 'No active filters: no WHERE clause.'}</pre>

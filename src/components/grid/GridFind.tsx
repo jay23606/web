@@ -19,7 +19,7 @@ export function FindBar({ value, columns, editable, onChange, onStep, onReplace,
     <div className="flex flex-col gap-1.5 px-2.5 py-2 border-b border-rule bg-panel" data-ctx="find" role="search" aria-label="Find in the loaded rows"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
       <div className="flex items-center gap-1.5 flex-wrap">
-        <Select className={`${PICK} w-[168px]`} aria-label="Column" value={value.col} onChange={(v) => set({ col: v })} options={[{ value: '', label: 'Any column' }, ...columns]} />
+        <Select className={`${PICK} w-[148px]`} aria-label="Column" value={value.col} onChange={(v) => set({ col: v })} options={[{ value: '', label: 'Any column' }, ...columns]} />
         <Select className={`${PICK} min-w-[112px]`} aria-label="Operator" value={value.op} onChange={(v) => set({ op: v as FindOp })} options={[...FIND_OPS]} />
         <input autoFocus className="flex-1 min-w-[10ch]" aria-label="Find" placeholder="Find" value={value.text} onChange={(e) => set({ text: e.target.value })}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onStep(e.shiftKey ? -1 : 1) } }} />

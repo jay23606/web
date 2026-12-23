@@ -78,6 +78,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
   const coloured = mode === 'text' && jsonLike && shown.length < 200000 // JSON is drawn in colour behind the text box, which keeps the typing
   const readOnlyView = !!readOnly || mode === 'base64' || mode === 'wkt' || (mode === 'text' && preview)
   const long = useMemo(() => mode === 'text' && manyLines(preview ? shown : base), [mode, preview, preview ? shown : base]) // decided by what was opened, so the box does not change while it is typed in
+  const [tall] = useState(() => start.length > 700 || start.split('\n').length > 10) // decided on open too: a short value gets a low box, a document a high one
   const keys = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !readOnly && !badHex) { e.preventDefault(); save() }
     // shortcut: Tab always moves to the neighbouring cell, so a literal tab is typed by pasting it
@@ -100,7 +101,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
     if (n) saveBlob(new Blob([bytes as BlobPart]), n)
   }
   return (
-    <Dialog title={readOnly ? col : `Edit ${col}`} onClose={() => onDone(undefined)}>
+    <Dialog wide="mid" title={readOnly ? col : `Edit ${col}`} onClose={() => onDone(undefined)}>
       {value === null && <p className="m-0 mb-2 text-ink-2">This cell is NULL.</p>}
       <div className="flex items-center gap-2 mb-2.5 flex-wrap">
         <div role="group" aria-label="View" className="seg">
@@ -130,28 +131,26 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
             : long ? <div className="bg-canvas min-h-[50vh] rounded-lg" onKeyDownCapture={keys}><LongText label={`Value of ${col}`} value={shown} readOnly={readOnlyView} onChange={setText} /></div>
             : <div className="relative bg-canvas rounded-lg">
               {coloured && <div ref={layer} aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none font-mono text-body leading-[1.6] px-3 pt-2.5 pb-[26px] border border-transparent whitespace-pre" dangerouslySetInnerHTML={{ __html: colour(shown, null) + '\n' }} />}
-              <textarea className={`block font-mono w-full rounded-lg min-h-[40vh] max-h-[60vh] resize-y text-body leading-[1.6] px-3 py-2.5 bg-canvas${coloured ? ' relative !bg-transparent text-transparent caret-ink whitespace-pre overflow-auto' : ''}`} aria-label={`Value of ${col}`} value={shown} readOnly={readOnlyView} autoFocus spellCheck={false} wrap={coloured ? 'off' : undefined} onScroll={(e) => { const l = layer.current; if (l) { l.scrollTop = e.currentTarget.scrollTop; l.scrollLeft = e.currentTarget.scrollLeft } }}
+              <textarea className={`block font-mono w-full rounded-lg ${tall ? 'min-h-[40vh]' : 'min-h-[min(250px,40vh)]'} max-h-[60vh] resize-y text-body leading-[1.6] px-3 py-2.5 bg-canvas${coloured ? ' relative !bg-transparent text-transparent caret-ink whitespace-pre overflow-auto' : ''}`} aria-label={`Value of ${col}`} value={shown} readOnly={readOnlyView} autoFocus spellCheck={false} wrap={coloured ? 'off' : undefined} onScroll={(e) => { const l = layer.current; if (l) { l.scrollTop = e.currentTarget.scrollTop; l.scrollLeft = e.currentTarget.scrollLeft } }}
               onChange={(e) => (mode === 'hex' ? setHex(e.target.value) : setText(e.target.value))}
               onKeyDown={keys} />
             </div>}
       {badHex && <div role="alert" className="mt-2 text-del">{badHex}</div>}
-      <div>
-        <div className="flex items-center gap-1.5 flex-wrap mt-3 mb-3.5">
-          <button className="btn-ghost" onClick={saveFile}>Save to file…</button>
-          <button className="btn-ghost" onClick={() => openInWindow(col, mode === 'tree' ? text : shown)} title="Show this value in a window of its own">Open in window</button>
-          {!readOnly && <label className="inline-flex"><input type="file" className="sr-only peer" aria-label="Load from file" onChange={(e) => { load(e.target.files?.[0]); e.target.value = '' }} /><span className="btn-ghost border border-transparent rounded-md font-medium leading-5 cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-accent">Load from file…</span></label>}
-          {!readOnly && <span className="ml-auto whitespace-nowrap text-ink-2 font-mono text-small">{mode === 'hex' || bin ? `${hexBytes?.length ?? 0} bytes` : `${shown.length} characters`}</span>}
-        </div>
-        <div className={`${ACTIONS} -mx-[18px] px-[18px] border-t border-rule max-[760px]:-mx-4 max-[760px]:px-4`}>
-          {!readOnly && <>
-            <button onClick={() => onDone({ $: 'null' })}>Set NULL</button>
-            <button onClick={() => onDone({ $: 'default' })}>Set DEFAULT</button>
-            <button onClick={() => onDone({ $: 'empty' })}>Set empty</button>
-          </>}
-          <span className="flex-1" />
-          <button onClick={() => onDone(undefined)}>{readOnly ? 'Close' : 'Cancel'}</button>
-          {!readOnly && <button className="btn-primary" disabled={!!badHex} onClick={() => save()} title="Ctrl+Enter, Tab saves and moves to the next cell">Save</button>}
-        </div>
+      <div className="flex items-center gap-1.5 flex-wrap mt-3">
+        <button className="btn-ghost" onClick={saveFile}>Save to file…</button>
+        <button className="btn-ghost" onClick={() => openInWindow(col, mode === 'tree' ? text : shown)} title="Show this value in a window of its own">Open in window</button>
+        {!readOnly && <label className="inline-flex"><input type="file" className="sr-only peer" aria-label="Load from file" onChange={(e) => { load(e.target.files?.[0]); e.target.value = '' }} /><span className="btn-ghost border border-transparent rounded-md font-medium leading-5 cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-accent">Load from file…</span></label>}
+        {!readOnly && <span className="ml-auto whitespace-nowrap text-ink-2 font-mono text-small">{mode === 'hex' || bin ? `${hexBytes?.length ?? 0} bytes` : `${shown.length} characters`}</span>}
+      </div>
+      <div className={ACTIONS}>
+        {!readOnly && <>
+          <button onClick={() => onDone({ $: 'null' })}>Set NULL</button>
+          <button onClick={() => onDone({ $: 'default' })}>Set DEFAULT</button>
+          <button onClick={() => onDone({ $: 'empty' })}>Set empty</button>
+        </>}
+        <span className="flex-1" />
+        <button onClick={() => onDone(undefined)}>{readOnly ? 'Close' : 'Cancel'}</button>
+        {!readOnly && <button className="btn-primary" disabled={!!badHex} onClick={() => save()} title="Ctrl+Enter, Tab saves and moves to the next cell">Save</button>}
       </div>
     </Dialog>
   )

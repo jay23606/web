@@ -233,3 +233,19 @@ test('a wide table: widths, hidden columns, the cell editor and the marks of sta
   await expect(grid).toHaveAttribute('aria-colcount', '200')
   await runSQL(page, 'drop table wide')
 })
+
+test('the table toolbar wraps in two halves: the row actions share their line with Export and stay inside the pane', async ({ page }) => {
+  await connect(page)
+  await item(page, 'customers').click()
+  await page.getByRole('gridcell').first().waitFor()
+  const bar = page.getByRole('toolbar', { name: 'Table toolbar' }), box = async (name: string) => (await bar.getByRole('button', { name, exact: true }).boundingBox())!
+  for (const [width, lines] of [[1280, 1], [900, 2], [600, 2], [390, 2]] as const) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect.poll(async () => (await box('Export')).y - (await box('Filters')).y > 10, { message: `${width}px wide` }).toBe(lines === 2)
+    const [exp, add, del, all] = [await box('Export'), await box('Add row'), await box('Delete row'), (await bar.boundingBox())!]
+    expect(add.y, `${width}px wide`).toBe(exp.y)
+    expect(del.y, `${width}px wide`).toBe(exp.y)
+    expect(Math.round(all.x + all.width - del.x - del.width), `${width}px wide`).toBe(10) // at the right end, inside the bar's padding
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+  }
+})
