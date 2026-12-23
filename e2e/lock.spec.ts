@@ -69,7 +69,7 @@ test('nothing that is open can be read or used while the page is locked', async 
   })
   const pass = page.getByLabel('Passcode')
   const lock = async () => { await page.evaluate(() => window.dispatchEvent(new Event('manydb:lock'))); await expect(pass).toBeFocused() } // as the idle timer and a refused request do
-  const unlock = async () => { await pass.fill('1234'); await page.getByRole('button', { name: 'Unlock' }).click(); await expect(pass).toBeHidden() }
+  const unlock = async () => { await pass.click(); await pass.fill('1234'); await page.getByRole('button', { name: 'Unlock' }).click(); await expect(pass).toBeHidden() }
   await page.goto('/')
   await unlock()
   await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
@@ -100,10 +100,10 @@ test('nothing that is open can be read or used while the page is locked', async 
     for (let y = at.y + 8; y < at.y + at.height; y += 24) await page.mouse.click(at.x + 20, y)
     await pass.focus()
     for (const k of ['Escape', 'ArrowDown', 'Enter', 'Control+c', 'Tab', 'Enter', 'Escape']) await page.keyboard.press(k)
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('untouched')
     expect(sent).toEqual([])
     await unlock()
     await expect(it.seen).toBeVisible() // it waited behind the lock
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('untouched')
     if (it.seen === editor) { await expect(editor).toHaveValue('typed before the lock'); await expect(editor).toBeFocused() }
     await page.keyboard.press('Escape')
     await expect(it.seen).toBeHidden()
