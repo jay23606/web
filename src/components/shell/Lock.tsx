@@ -51,7 +51,7 @@ export function Lock({ on, afterMins, ready = true, children }: { on: boolean; a
       {built.current && <div className="h-full" hidden={locked} {...(locked ? { inert: true } : {})}>{children}</div>}
       {locked && (
         <form className="max-w-[360px] mx-auto mt-[18vh] px-4 flex flex-col gap-3" role="dialog" aria-modal="true" aria-label="Locked" onSubmit={(e) => { e.preventDefault(); if (pw) unlock() }}>
-          <h1 className="m-0 text-display font-medium font-mono">Locked</h1>
+          <h1 className="m-0 text-display leading-[1.1] tracking-[-.02em] font-semibold">Locked</h1>
           <input ref={input} type="password" autoFocus autoComplete="off" aria-label="Passcode" placeholder="Passcode" value={pw} onChange={(e) => setPw(e.target.value)} />
           {err && <div className="text-del" role="alert">{err}</div>}
           <button className="btn-primary" type="submit" disabled={!pw || busy}>Unlock</button>
