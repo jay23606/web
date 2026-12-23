@@ -44,7 +44,8 @@ export const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), 
 const stack: object[] = [] // the open dialogs, the top-most last: Escape closes only that one
 
 // wide: 960px for tables and side-by-side panes; 'mid' is 800px, for a form with a list of its sections beside it; otherwise 680px
-export function Dialog({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean | 'mid' }) {
+// onOutside: what a click beside the dialog does, where that is not the same as closing it
+export function Dialog({ title, children, onClose, onOutside = onClose, wide }: { title: string; children: ReactNode; onClose: () => void; onOutside?: () => void; wide?: boolean | 'mid' }) {
   const box = useRef<HTMLDivElement>(null)
   const close = useRef(onClose); close.current = onClose
   useReturnFocus()
@@ -80,7 +81,7 @@ export function Dialog({ title, children, onClose, wide }: { title: string; chil
     if (e.shiftKey && (at === first || at === e.currentTarget)) { e.preventDefault(); last.focus() } else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus() }
   }
   return (
-    <div className="fixed inset-0 bg-backdrop flex items-center justify-center z-50 motion-safe:animate-fade max-[760px]:items-stretch" onMouseDown={(e) => { downOut.current = e.target === e.currentTarget }} onClick={(e) => { if (downOut.current && e.target === e.currentTarget) onClose(); downOut.current = false }}>
+    <div className="fixed inset-0 bg-backdrop flex items-center justify-center z-50 motion-safe:animate-fade max-[760px]:items-stretch" onMouseDown={(e) => { downOut.current = e.target === e.currentTarget }} onClick={(e) => { if (downOut.current && e.target === e.currentTarget) onOutside(); downOut.current = false }}>
       <div className={`popover rounded-xl motion-safe:animate-rise flex flex-col focus:outline-none font-sans [font-stretch:normal] [font-variant-numeric:normal] text-body font-normal text-ink text-left whitespace-normal ${wide === 'mid' ? 'w-[min(800px,94vw)]' : wide ? 'w-[min(960px,94vw)]' : 'w-[min(680px,94vw)]'} max-h-[88vh] overflow-hidden overscroll-contain max-[760px]:w-full max-[760px]:max-h-none max-[760px]:h-full max-[760px]:rounded-none max-[760px]:border-0 [&_input]:bg-canvas [&_select]:bg-canvas [&_pre]:m-0 [&_pre]:bg-canvas [&_pre]:border [&_pre]:border-rule [&_pre]:rounded-md [&_pre]:px-3 [&_pre]:py-[10px] [&_pre]:max-h-[40vh] [&_pre]:overflow-auto [&_pre]:text-small [&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere`} role="dialog" aria-modal="true" aria-label={title} ref={box} tabIndex={-1} onKeyDown={trap}>
         {/* the title and the close button stay put; only the body scrolls, so a long form never loses its way out */}
         <div className="flex-none flex items-start gap-3 pl-[18px] pr-3 pt-[14px] pb-[10px] max-[760px]:pl-4">
