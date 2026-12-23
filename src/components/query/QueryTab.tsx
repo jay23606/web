@@ -19,6 +19,7 @@ import { ExportDialog } from '../tools/ExportDialog'
 import { VariablesDialog } from './VariablesDialog'
 import { Dialog, GateFields, On, PlanDialog, ask, confirm } from '../shell/Dialogs'
 import { Icon } from '../shell/Icon'
+import { ACTIONS } from '../shell/ui'
 import { Select, type SelectHandle } from '../shell/Select'
 import { Grid, show, type GridRow, type Range } from '../grid/Grid'
 import { FindBar, newFind, type FindState } from '../grid/GridFind'
@@ -57,9 +58,14 @@ const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator
 
 // the quiet buttons at the end of a toolbar, as tall as the filled ones beside them; the builder's tools use it too
 export const QUIET = 'btn-ghost px-2.5! py-[3px]!'
+// the editor's height until it is dragged: a statement of a few lines, and the rest of the window for its rows
+const ED_H = 150
 const RUN = 'inline-flex items-center gap-1.5'
 // a quiet button in a bar of small text: beside the result tabs, over an editable result, in the footer
 const SMALL = 'btn-ghost text-small px-2!'
+// in a pane of two tabs side by side the toolbar takes two rows: what runs, and the tools (an open transaction, whose chip needs
+// the room, gives each group a row). In a pane too narrow for the first row the groups dissolve, as at phone width
+const TIGHT = { bar: '@max-[490px]:gap-x-1.5!', group: '@max-[490px]:contents', space: '@max-[490px]:hidden' }
 // the one line under a result, as under a table
 const FOOT = 'flex flex-none flex-wrap items-center gap-x-2 gap-y-1 min-h-8 px-2.5 border-t border-rule text-small text-ink-2'
 
@@ -76,7 +82,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const vimWait = vimOn && !vim // what is typed before the keys are there would land in the text
   const [invis, setInvis] = useState(() => flag('manydb-invisibles'))
   const ed = meta.config.editor
-  const [edH, setEdH] = useState(() => { try { return Math.max(80, Math.min(900, Number(localStorage.getItem('manydb-editor-h')) || 220)) } catch { return 220 } })
+  const [edH, setEdH] = useState(() => { try { return Math.max(80, Math.min(900, Number(localStorage.getItem('manydb-editor-h')) || ED_H)) } catch { return ED_H } })
   const dragH = (e: React.MouseEvent) => {
     e.preventDefault()
     const y0 = e.clientY, h0 = edH
@@ -825,32 +831,34 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const staged = canEdit && !chart && !msgView && pendCount(P) > 0
   return (
     <div className="flex-1 min-h-0 flex flex-col" ref={root}>
-      <div className="toolbar bg-canvas" role="toolbar" aria-label="Query toolbar">
+      <div className="@container flex-none">
+      <div className={`toolbar bg-canvas ${TIGHT.bar}`} role="toolbar" aria-label="Query toolbar">
         {/* [editor] run_default decides what the primary button runs */}
-        <div className="tool-group">
+        <div className={`tool-group ${TIGHT.group}`}>
         {built ? <button className={`${RUN} ${staged ? '' : 'btn-primary'}`} disabled={running || !built.sql} onClick={() => run(true)} title="Run the query (Ctrl/Cmd+Enter)"><Icon n="play" />Run</button> : <>
         <button className={`${RUN} ${staged ? '' : 'btn-primary'}`} disabled={running} onClick={() => run(ed.RunDefault === 'all')} title={ed.RunDefault === 'all' ? 'Run all (Ctrl/Cmd+Shift+Enter)' : 'Run the current statement (Ctrl/Cmd+Enter)'}><Icon n="play" />Run{ed.RunDefault === 'all' ? ' all' : ''}</button>
         <button disabled={running} onClick={() => run(ed.RunDefault !== 'all')} title={ed.RunDefault === 'all' ? 'Run the current statement (Ctrl/Cmd+Enter)' : 'Run all (Ctrl/Cmd+Shift+Enter)'}>{ed.RunDefault === 'all' ? 'Run current' : 'Run all'}</button></>}
         <button disabled={!running} onClick={cancel}>Cancel</button>
         </div>
-        <div className="tool-group">
-        {info.caps.Editor === 'mongo' && <Select className="px-2.5" title="What the editor holds" aria-label="Mongo syntax" value={syntax} onChange={setSyntax} options={[{ value: 'shell', label: 'Shell JavaScript' }, { value: 'command', label: 'Command document' }]} />}
+        <div className={`tool-group ${TIGHT.group}`}>
+        {info.caps.Editor === 'mongo' && <Select look="bar" className="px-2.5" title="What the editor holds" aria-label="Mongo syntax" value={syntax} onChange={setSyntax} options={[{ value: 'shell', label: 'Shell JavaScript' }, { value: 'command', label: 'Command document' }]} />}
         {info.caps.Editor === 'sql' && info.caps.Explain !== 'none' && !built && <button onClick={explainNow} title="Explain the statement at the cursor (or the selection) as a tree">Explain</button>}
         {info.pinnable && <button className={pinned ? 'btn-on' : ''} aria-pressed={pinned} onClick={togglePin} title="Keep one connection for this tab, so BEGIN, SET and temp tables carry over">{pinned ? 'Pinned' : 'Pin'}</button>}
         {inTx && <span className="chip self-center" role="status" title="BEGIN without COMMIT or ROLLBACK yet: closing or unpinning the tab rolls it back">transaction open</span>}
-        <Select ref={limitBox} className="px-2.5" title={info.rowLimit > 0 ? `Row limit. ${info.rowLimit} is the most the settings allow` : 'Row limit'} aria-label="Row limit" value={String(limit)} onChange={(v) => setLimit(Number(v))}
+        <Select ref={limitBox} look="bar" className="px-2.5" title={info.rowLimit > 0 ? `Row limit. ${info.rowLimit} is the most the settings allow` : 'Row limit'} aria-label="Row limit" value={String(limit)} onChange={(v) => setLimit(Number(v))}
           options={info.rowLimit > 0 // the server caps every run at [general] row_limit, so larger choices would not take effect
             ? [{ value: '0', label: `Limit ${info.rowLimit}` }, ...['100', '1000', '10000'].filter((n) => Number(n) < info.rowLimit)]
             : [{ value: '0', label: 'No limit' }, '100', '1000', '10000']} />
         </div>
-        <span className="flex-1 min-w-0" />
-        {built ? built.tools : <div className="tool-group">
+        <span className={`flex-1 min-w-0 ${TIGHT.space}`} />
+        {built ? built.tools : <div className={`tool-group ${TIGHT.group}`}>
         {info.caps.QueryBuilder && <button className={QUIET} onClick={onBuild} aria-label="Query builder" title="Query builder: pick tables, columns and filters without writing SQL">Builder</button>}
         <button className={QUIET} onClick={() => reformat('beautify')} title="Beautify SQL (the selection, else the statement at the cursor)">Beautify</button>
         <button className={QUIET} onClick={() => reformat('uglify')} title="Uglify SQL (the selection, else the statement at the cursor)">Uglify</button>
         <button onClick={toggleSecond} className={`${QUIET} ${second !== null ? 'btn-on' : ''}`} aria-pressed={second !== null} title="Stack a second editor under this one">Split down</button>
         <button onClick={save} disabled={!text.trim()}>Save query</button>
         </div>}
+      </div>
       </div>
       {built ? <div data-ctx="editor" onKeyDown={(e) => { if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || !e.currentTarget.contains(e.target as Node)) return; e.preventDefault(); setTimeout(() => runRef.current(true)) /* after the field has taken its text */ }}
         className={showRes && (results.length > 0 || running || error) ? 'h-1/2 flex-none border-b border-rule' : 'flex-1 min-h-0'}>{built.above}</div> : <div className={`relative border-b border-rule ${second === null && pane === 0 ? '' : ''}`} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
@@ -859,7 +867,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         <CodeMirror value={text} height={second === null ? `${edH}px` : `${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={(t) => { setText(t); syncFolds() }} onCreateEditor={(v) => { views.current[0] = v; view.current = v; restoreFolds(v); if (fresh && !matchMedia('(pointer: coarse)').matches) setTimeout(() => v.focus()) }} basicSetup={setup} readOnly={vimWait} />
         {second === null && <div role="separator" aria-orientation="horizontal" aria-label="Resize the editor" aria-valuenow={edH} aria-valuemin={80} aria-valuemax={900} tabIndex={0} title="Drag to resize the editor (or focus it and use the up and down arrows)"
           onKeyDown={(e) => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); e.stopPropagation(); const h = Math.max(80, Math.min(900, edH + (e.key === 'ArrowDown' ? 20 : -20))); setEdH(h); try { localStorage.setItem('manydb-editor-h', String(h)) } catch { /* private mode */ } }}
-          className="absolute left-0 right-0 -bottom-[3px] h-[6px] z-[3] cursor-row-resize hover:bg-accent/40 active:bg-accent/60" onMouseDown={dragH} onDoubleClick={() => { setEdH(220); try { localStorage.removeItem('manydb-editor-h') } catch { /* private mode */ } }} />}
+          className="absolute left-0 right-0 -bottom-[3px] h-[6px] z-[3] cursor-row-resize hover:bg-accent/40 active:bg-accent/60" onMouseDown={dragH} onDoubleClick={() => { setEdH(ED_H); try { localStorage.removeItem('manydb-editor-h') } catch { /* private mode */ } }} />}
       </div>}
       {second !== null && (
         <div className="border-b border-rule" data-ctx="editor" onFocusCapture={() => { if (views.current[1]) { view.current = views.current[1]; setPane(1) } }}>
@@ -877,7 +885,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
           </div>
         ))}
       </div>
-      <div className="flex flex-none flex-wrap items-center gap-0.5 px-1.5 border-l border-rule empty:hidden @max-[640px]:border-l-0 @max-[640px]:border-t @max-[640px]:py-1">
+      <div className={`flex flex-none flex-wrap items-center gap-0.5 px-1.5 ${results.length > 1 ? 'border-l' : ''} border-rule empty:hidden @max-[640px]:border-l-0 @max-[640px]:border-t @max-[640px]:py-1`}>
         {cur && <button className={`${SMALL} ${cur.pinned ? 'btn-on' : ''}`} aria-pressed={!!cur.pinned} title="A pinned result tab stays when you run again" onClick={() => setResults((all) => all.map((x, i) => (i === active ? { ...x, pinned: !x.pinned } : x)))}>{cur.pinned ? 'Unpin result' : 'Pin result'}</button>}
         {cur && !cur.error && <div className="flex flex-wrap items-center gap-0.5">
           {cur.docs?.length ? <button className={`${SMALL} ${json ? 'btn-on' : ''}`} aria-pressed={json} onClick={() => setJson(!json)}>{json ? 'Rows' : 'JSON'}</button> : null}
@@ -932,7 +940,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       {slow && (
         <Dialog title={`The server is taking too long (over ${timeoutSecs}s)`} onClose={() => { setSlow(false); setSlowTick((n) => n + 1) }}>
           <div className="text-ink-2">The query is still running.</div>
-          <div className="flex justify-end gap-2 mt-[18px]">
+          <div className={ACTIONS}>
             <button onClick={() => { setSlow(false); cancel() }}>Cancel the query</button>
             <button className="btn-primary" autoFocus onClick={() => { setSlow(false); setSlowTick((n) => n + 1) }}>Keep waiting</button>
           </div>
@@ -945,7 +953,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
           <pre>{visible(gate.statements.join('\n'))}</pre>
           <GateFields gate={gate.gate} label={gate.label} password={password} setPassword={setPassword} onEnter={() => send({ ...gate.body, confirmed: true, password })} />
           {gate.error && <div className="text-del" style={{ marginTop: 8 }}>{gate.error}</div>}
-          <div className="flex justify-end gap-2 mt-[18px]">
+          <div className={ACTIONS}>
             <button type="button" onClick={closeGate}>Cancel</button>
             <button type="submit" className="btn-primary" disabled={gate.gate.password && !password}>Run</button>
           </div>

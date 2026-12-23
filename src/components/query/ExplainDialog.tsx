@@ -19,7 +19,7 @@ export function ExplainDialog({ sid, body, onClose, onSql, notify }: { sid: stri
         <pre>{q.data.statement}</pre>
         <div className="font-mono text-small mt-3 max-h-[50vh] overflow-auto overscroll-contain" role="tree" aria-label="Query plan">
           {q.data.nodes.map((n, i) => (
-            <div key={i} role="treeitem" aria-level={n.depth + 1} className="flex gap-3 py-1 border-b border-hair" style={{ paddingLeft: n.depth * 18 }}>
+            <div key={i} role="treeitem" aria-level={n.depth + 1} className="flex gap-3 py-1 border-b border-hair last:border-b-0" style={{ paddingLeft: n.depth * 18 }}>
               <span className="flex-1 min-w-0 wrap-anywhere"><span className="text-ink-3">{n.depth ? '└ ' : ''}</span>{n.label}</span>
               {n.cost && <span className="text-ink-2 whitespace-nowrap">cost {n.cost}</span>}
               {n.rows && <span className="text-ink-2 whitespace-nowrap">rows {n.rows}</span>}
