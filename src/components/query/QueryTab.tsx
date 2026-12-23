@@ -9,11 +9,11 @@ import { EditorView as View, crosshairCursor, highlightWhitespace, keymap, recta
 import { SearchQuery, findNext, findPrevious, getSearchQuery, openSearchPanel, selectNextOccurrence, selectSelectionMatches, setSearchQuery } from '@codemirror/search'
 import { autocompletion, closeCompletion } from '@codemirror/autocomplete'
 import { selectAll, toggleBlockComment, toggleComment } from '@codemirror/commands'
-import { Vim, vim } from '@replit/codemirror-vim'
 import { api, ApiError, beacon, download, encPath, findObjects, postQuery, qs, saveBlob, stream, troubled, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type SavedRef, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { contextOf } from '../../utils/keys'
 import { copyText, formatRows, plainText, type CopyFormat } from '../../utils/copy'
-import { ChartView } from './Chart'
+import { ChartView } from '../parts'
+import { useVim } from './useVim'
 import { CopyAsDialog } from './CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
 import { VariablesDialog } from './VariablesDialog'
@@ -48,19 +48,6 @@ const savedVars: Record<string, Record<string, string>> = {}
 type Pending = { body: Record<string, unknown>; gate: Gate; statements: string[]; label: string; error?: string; on?: Place } // on: where the tab's own connection is
 
 // editor toggles are remembered for the browser, not per tab
-// vim ex commands: the engine ships :<n> (go to line), :noh and visual mode / counts; :w :wq :q :q! are ours and reach the visible query tab through this event.
-// shortcut: the ex commands are global to the vim engine, so they are registered once and the tab that is shown answers.
-let vimEx = false
-function defineVimEx() {
-  if (vimEx) return
-  vimEx = true
-  const go = (name: string) => window.dispatchEvent(new CustomEvent('manydb:vim-ex', { detail: { name } }))
-  Vim.defineEx('write', 'w', () => go('w'))
-  Vim.defineEx('wq', undefined, () => go('wq'))
-  Vim.defineEx('xit', 'x', () => go('wq'))
-  Vim.defineEx('quit', 'q', (_cm, p) => go(String(p?.argString ?? '').trim().startsWith('!') ? 'q!' : 'q'))
-}
-
 const flag = (k: string) => { try { return localStorage.getItem(k) === '1' } catch { return false } }
 const setFlag = (k: string, v: boolean) => { try { localStorage.setItem(k, v ? '1' : '0') } catch { /* private mode */ } }
 
@@ -76,6 +63,8 @@ export type Built = { sql: string; write: () => Promise<string>; above: ReactNod
 
 export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, shown, autorun, fresh, tabKey, saved: savedTo, onText, onCancel, onDirty, onTx, onClose, onSaved, onSql }: { built?: Built; onBuild?: () => void; sid: string; info: SessionInfo; meta: Meta; initial: string; tabKey: string; notify: (m: string) => void; shown?: boolean; autorun?: boolean; fresh?: boolean; saved?: SavedRef; onText?: (t: string) => void; onCancel?: () => void; onDirty?: (dirty: boolean, lost?: number) => void; onTx?: (open: boolean) => void; onClose?: () => void; onSaved?: (q?: SavedRef) => void; onSql?: (text: string) => void }) {
   const [vimOn, setVimOn] = useState(() => flag('manydb-vim'))
+  const vim = useVim(vimOn, () => { setVimOn(false); notify('The Vim keys could not be loaded, so this editor works without them. Check that manydb is running and switch them on again, or reload the page.') })
+  const vimWait = vimOn && !vim // what is typed before the keys are there would land in the text
   const [invis, setInvis] = useState(() => flag('manydb-invisibles'))
   const ed = meta.config.editor
   const [edH, setEdH] = useState(() => { try { return Math.max(80, Math.min(900, Number(localStorage.getItem('manydb-editor-h')) || 220)) } catch { return 220 } })
@@ -644,7 +633,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   // the extension list is memoised: a new array makes the editor reconfigure itself, which on every keystroke is what made typing lag
   const blockStepRef = useRef(blockStep); blockStepRef.current = blockStep
   const ext = useMemo(() => [
-    ...(vimOn ? (defineVimEx(), [Prec.high(vim())]) : []),
+    ...(vim ? [Prec.high(vim.vim())] : []),
     EditorState.allowMultipleSelections.of(true), // select_next_occurrence adds carets
     ...(invis ? [highlightWhitespace()] : []),
     Prec.highest(keymap.of([
@@ -659,7 +648,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     rectangularSelection(), crosshairCursor(), // Alt-drag with the mouse
     ...(wrap ? [View.lineWrapping] : []),
     completion,
-  ], [vimOn, invis, wrap, completion]) // eslint-disable-line react-hooks/exhaustive-deps
+  ], [vim, invis, wrap, completion]) // eslint-disable-line react-hooks/exhaustive-deps
   const setup = useMemo(() => ({ lineNumbers: true, foldGutter: true, autocompletion: false, closeBrackets: cfg<boolean>(meta, 'editor', 'closeBraces', true) !== false, highlightActiveLine: cfg<boolean>(meta, 'editor', 'highlightCurrent', true) !== false, highlightActiveLineGutter: cfg<boolean>(meta, 'editor', 'highlightCurrent', true) !== false }), [meta])
   // a result of the database before a switch stays to read: an edit or the next rows would come from the table of the same name here
   const cur = useMemo(() => {
@@ -855,14 +844,14 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         className={showRes && (results.length > 0 || running || error) ? 'h-1/2 flex-none border-b border-rule' : 'flex-1 min-h-0'}>{built.above}</div> : <div className={`relative border-b border-rule ${second === null && pane === 0 ? '' : ''}`} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
         {/* over the editor, not in the toolbar: a chip there pushes the buttons into a second line */}
         {blockOn && <span className="absolute right-2 top-1 z-[3] px-2 border border-rule-2 rounded-[2px] bg-panel text-[11.5px] text-ink-2 pointer-events-none" role="status">Block selection</span>}
-        <CodeMirror value={text} height={second === null ? `${edH}px` : `${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={(t) => { setText(t); syncFolds() }} onCreateEditor={(v) => { views.current[0] = v; view.current = v; restoreFolds(v); if (fresh && !matchMedia('(pointer: coarse)').matches) setTimeout(() => v.focus()) }} basicSetup={setup} />
+        <CodeMirror value={text} height={second === null ? `${edH}px` : `${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={(t) => { setText(t); syncFolds() }} onCreateEditor={(v) => { views.current[0] = v; view.current = v; restoreFolds(v); if (fresh && !matchMedia('(pointer: coarse)').matches) setTimeout(() => v.focus()) }} basicSetup={setup} readOnly={vimWait} />
         {second === null && <div role="separator" aria-orientation="horizontal" aria-label="Resize the editor" aria-valuenow={edH} aria-valuemin={80} aria-valuemax={900} tabIndex={0} title="Drag to resize the editor (or focus it and use the up and down arrows)"
           onKeyDown={(e) => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); e.stopPropagation(); const h = Math.max(80, Math.min(900, edH + (e.key === 'ArrowDown' ? 20 : -20))); setEdH(h); try { localStorage.setItem('manydb-editor-h', String(h)) } catch { /* private mode */ } }}
           className="absolute left-0 right-0 -bottom-[3px] h-[6px] z-[3] cursor-row-resize hover:bg-accent/40 active:bg-accent/60" onMouseDown={dragH} onDoubleClick={() => { setEdH(220); try { localStorage.removeItem('manydb-editor-h') } catch { /* private mode */ } }} />}
       </div>}
       {second !== null && (
         <div className="border-b border-rule" data-ctx="editor" onFocusCapture={() => { if (views.current[1]) { view.current = views.current[1]; setPane(1) } }}>
-          <CodeMirror value={second} height={`${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={setSecond} onCreateEditor={(v) => { views.current[1] = v }} basicSetup={setup} />
+          <CodeMirror value={second} height={`${Math.max(100, Math.round(edH * 0.64))}px`} theme={cmTheme} extensions={ext} onChange={setSecond} onCreateEditor={(v) => { views.current[1] = v }} basicSetup={setup} readOnly={vimWait} />
         </div>
       )}
       {showRes && (!built || results.length > 0 || running || error) && <>

@@ -5,8 +5,7 @@ import { ApiError, api, download, etags, saveBlob, signOut, type Connection, typ
 import { Dialog, ask, askMatch, askSecret, confirm, openSession } from '../components/shell/Dialogs'
 import { RecentDialog } from '../components/shell/RecentDialog'
 import { TabMenu } from '../components/shell/TabMenu'
-import { SettingsDialog } from '../components/admin/SettingsDialog'
-import { addViewerFile } from '../components/query/SqlViewer'
+import { Help, SettingsDialog, viewerCode, workspaceCode } from '../components/parts'
 import { openRecentFile, openSqlFile } from '../utils/files'
 import { useKeymap } from '../hooks/useKeymap'
 import { Select } from '../components/shell/Select'
@@ -17,7 +16,6 @@ import { forget, lastWorkspaces, markReopened, openSessions, remember, reopenDue
 import { ago, recentRank } from '../utils/ago'
 import { whyNot } from '../utils/menus'
 import { hint } from '../utils/hint'
-import { Help } from './Workspace'
 import { Icon } from '../components/shell/Icon'
 import { themed } from '../utils/theme'
 
@@ -91,7 +89,7 @@ export function Connections() {
     onError: (e) => { if (e instanceof ApiError && e.status === 409) { qc.invalidateQueries({ queryKey: ['conns'] }); setEdit(null); setMsg('The connection list changed elsewhere. It was reloaded: make your change again.') } else if (edit) setSaveErr(e.message); else setMsg(`The change was not saved: ${e.message}`) },
   })
   const connect = useMutation({
-    mutationFn: (name: string) => openSession(name),
+    mutationFn: (name: string) => { workspaceCode.get().catch(() => {}); return openSession(name) }, // the page it opens loads meanwhile
     onMutate: (name) => { setMsg(`Connecting to ${name}…`); setFail(null) },
     onSuccess: (r) => nav({ to: '/s/$sessionId', params: { sessionId: r.id } }),
     onError: (e, name) => { setMsg(''); if (e.message === 'Cancelled') return; setFail({ head: `Could not connect to ${name}`, detail: e.message, c: conns.data?.find((c) => c.Name === name) }) },
@@ -117,7 +115,7 @@ export function Connections() {
       if (to) nav({ to: '/s/$sessionId', params: { sessionId: to } })
     })()
   }, [meta.data, conns.data])
-  const viewFile = (f: { name: string; text: string } | null) => { if (f) { addViewerFile(f); nav({ to: '/sql' }) } }
+  const viewFile = (f: { name: string; text: string } | null) => { if (f) viewerCode.get().then((m) => { m.addViewerFile(f); nav({ to: '/sql' }) }, () => setMsg('The SQL viewer could not be loaded. Check that manydb is running, then try again, or reload the page.')) }
   useKeymap(meta.data?.keymap, ['open_file', 'open_recent', 'settings', 'help'], (a) => { if (a === 'open_file') openSqlFile().then(viewFile); else if (a === 'open_recent') setDlg('recent'); else if (a === 'help') setDlg('help'); else setDlg('settings') })
   // Sort By: the order inside each group; `idx` stays the connection's place in the saved list, which Edit and Delete use
   // tag order is the tag list's, untagged last, like the terminal UI

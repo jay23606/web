@@ -1,6 +1,7 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { type Val, saveBlob } from '../../utils/api'
 import { Dialog, ask } from '../shell/Dialogs'
+import { LongText } from '../parts'
 import { Tree } from './Tree'
 import { colour } from './JsonView'
 import { base64Of, openInWindow, sniff } from '../../utils/binary'
@@ -8,8 +9,6 @@ import { reformat } from '../../utils/jsonText'
 import { keepBreaks } from '../../utils/lineBreaks'
 import { draw, geomOf, wkt } from '../../utils/wkb'
 import { manyLines } from '../../utils/failure'
-
-const LongText = lazy(() => import('./LongText'))
 
 export type CellTarget = { row: string; col: string; readOnly?: boolean }
 
@@ -127,7 +126,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
                 {drawing.lines.map((d, i) => <path key={'l' + i} d={d} fill="none" stroke="var(--accent)" strokeWidth={2} vectorEffect="non-scaling-stroke" />)}
                 {drawing.points.map(([x, y], i) => <circle key={'c' + i} cx={x} cy={y} r={drawing.r} fill="var(--accent)" />)}
               </svg></div>
-            : long ? <div className="bg-canvas min-h-[50vh]" onKeyDownCapture={keys}><Suspense fallback={null}><LongText label={`Value of ${col}`} value={shown} readOnly={readOnlyView} onChange={setText} /></Suspense></div>
+            : long ? <div className="bg-canvas min-h-[50vh]" onKeyDownCapture={keys}><LongText label={`Value of ${col}`} value={shown} readOnly={readOnlyView} onChange={setText} /></div>
             : <div className="relative bg-canvas">
               {coloured && <div ref={layer} aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none font-mono text-[12.5px] leading-[1.45] px-3 pt-2.5 pb-[26px] border border-transparent whitespace-pre" dangerouslySetInnerHTML={{ __html: colour(shown, null) + '\n' }} />}
               <textarea className={`font-mono w-full min-h-[40vh] max-h-[60vh] resize-y text-[12.5px] leading-[1.45] px-3 py-2.5 bg-canvas${coloured ? ' relative !bg-transparent text-transparent caret-ink whitespace-pre overflow-auto' : ''}`} aria-label={`Value of ${col}`} value={shown} readOnly={readOnlyView} autoFocus spellCheck={false} wrap={coloured ? 'off' : undefined} onScroll={(e) => { const l = layer.current; if (l) { l.scrollTop = e.currentTarget.scrollTop; l.scrollLeft = e.currentTarget.scrollLeft } }}
