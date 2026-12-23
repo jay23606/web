@@ -1401,6 +1401,30 @@ test.describe('tools added with the new engines', () => {
   })
 
 
+  test('a board bound to a connection runs there, and nowhere while that connection is not open', async ({ page }) => {
+    const boards = (method: string, path: string, body?: object) => page.evaluate(async ([method, path, body]) => {
+      const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') }
+      return (await fetch('/api/boards' + path, { method: method as string, headers, body: body && JSON.stringify(body) })).status
+    }, [method, path, body] as const)
+    await connect(page, 'shop')
+    const panel = { Title: 'file', Kind: 'table', Query: 'SELECT file FROM pragma_database_list' }
+    expect(await boards('PUT', '/Bound', { Name: 'Bound', RefreshSecs: 0, Connection: 'masked', Vars: [], Panels: [panel] })).toBe(200)
+    try {
+      await anything(page, 'Metrics')
+      await expect(page.getByText('connection "masked" is not open: connect to it first (this board runs there)')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeDisabled()
+      await expect(page.getByRole('cell', { name: /\.db$/ })).toHaveCount(0)
+      await page.getByRole('button', { name: 'Connect to masked' }).click()
+      await expect(page.getByRole('cell', { name: /masked\.db$/ })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Run on connection' })).toHaveText('masked')
+
+      await page.getByRole('button', { name: 'Run on connection' }).click() // elsewhere only when asked, and the page says so
+      await page.getByRole('menuitemradio', { name: 'shop' }).click()
+      await expect(page.getByRole('cell', { name: /shop\.db$/ })).toBeVisible()
+      await expect(page.getByText('This board belongs to masked')).toBeVisible()
+    } finally { await boards('DELETE', '/Bound') }
+  })
+
   test('a query and a board are published into a shared folder, and pushed only after a look at what goes', async ({ page }) => {
     await connect(page, 'shop')
     await runSQL(page, '-- the weekly count\nSELECT count(*) AS n FROM customers')
