@@ -253,7 +253,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
 
   const heads = table.getHeaderGroups()[0]?.headers ?? []
   return (
-    <div className="flex-1 min-h-0 overflow-auto relative text-small bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-multiselectable={onMark ? true : undefined} aria-rowcount={rows.length} aria-colcount={columns.length}>
+    <div className="flex-1 min-h-30 overflow-auto relative text-small bg-canvas font-mono outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" ref={scroller} data-ctx={ctx} tabIndex={0} onKeyDown={onKey} onDoubleClick={emptyDbl} role="grid" aria-label={ctx === 'results' ? 'Query result' : 'Table data'} aria-multiselectable={onMark ? true : undefined} aria-rowcount={rows.length} aria-colcount={columns.length}>
       <div className="sticky top-0 z-[3] flex min-w-full bg-panel border-b border-rule" style={{ width }} data-fill="1" onFocus={(e) => setHeld(Number((e.target as HTMLElement).closest<HTMLElement>('[data-h]')?.dataset.h ?? -1))}>
         {onMark
           ? <div className={`${CELL} ${HEAD} ${LN} flex items-center justify-between text-ink-3 bg-panel cursor-default`} style={{ width: lnW }}>

@@ -577,7 +577,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   })
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col" ref={root}>
+    // the grid keeps room for its header and three rows; in a window too low for that and the bars (a page zoomed to 200%) the tab scrolls
+    <div className="flex-1 min-h-0 flex flex-col overflow-x-hidden overflow-y-auto" ref={root}>
       {/* two halves, and each stays whole: where they do not fit side by side (a side panel is open, the pane is split) the second goes under the
           first with the row actions still at its right end, so no group ends up on a line by itself */}
       <div className="toolbar gap-x-4 bg-canvas" role="toolbar" aria-label="Table toolbar">
@@ -630,7 +631,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         <button className="mt-2.5" onClick={reload}>Try again</button>
       </div>}
       {view === 'data' && (
-        <div className="flex-1 min-h-0 flex">
+        <div className="flex-1 min-h-38 flex">
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
             {res ? <Grid colRef={colRef} columns={res.columns} rows={rows} sort={sort} onSort={onSort} edited={editedAll} editable={res.editable && !stale} onOpen={openCell} pretty={!!meta.config.table.AutoPrettyJSON}
               empty={<div className="sticky left-0 py-14 px-8 max-w-[46ch] text-ink-2 text-title leading-normal font-sans">
