@@ -743,7 +743,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     try {
       const p = await makePlan(); if (!p) return
       if (p.gate.confirm || p.gate.password) return setPlan(p)
-      try { await api('POST', `/sessions/${sid}/apply`, { planId: p.planId, confirmed: true }); applied() } catch (e) { txLost(e); notify(saveFailed(e)) }
+      try { await api('POST', `/sessions/${sid}/apply`, { planId: p.planId, confirmed: true }); applied() } catch (e) { txLost(e); notify(saveFailed(e, p.statements)) }
     } finally { busy.current = false }
   }
   // find / replace over the result's rows; replace edits through the pending changes, so it is offered only when the result is editable

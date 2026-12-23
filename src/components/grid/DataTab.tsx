@@ -341,10 +341,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const send = async () => {
     const p = await makePlan(); if (!p) return
     if (p.gate.confirm || p.gate.password) { ownPlan(p); return }
-    try { await api('POST', `${base}/apply`, { planId: p.planId, confirmed: true }); applied(true) } catch (e) { failed(e, true) }
+    try { await api('POST', `${base}/apply`, { planId: p.planId, confirmed: true }); applied(true) } catch (e) { failed(e, p.statements) }
   }
   // after a save that may have arrived the rows are read again, with the changes still staged: the two can be compared
-  const failed = (e: unknown, tell: boolean) => { if (mayHaveSaved(e)) setNonce((n) => n + 1); if (tell) notify(saveFailed(e)) }
+  const failed = (e: unknown, sent?: Plan['statements']) => { if (mayHaveSaved(e)) setNonce((n) => n + 1); if (sent) notify(saveFailed(e, sent)) }
 
   const total = countQ.data
   const from = res && res.cells.length ? offset + 1 : 0
@@ -661,7 +661,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
             }} /></label>
         </div>
       )}
-      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => applied(planOwn)} onFailed={(e) => failed(e, false)} />}
+      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => applied(planOwn)} onFailed={(e) => failed(e)} />}
       {dlg === 'export' && <ExportDialog sid={sid} notify={notify} onClose={() => setDlg('')} source={{ mode: 'table', ref: obj, filters: expFilters ?? filters, sort, columns: hidden.length ? visible : [], limit: expFilters ? 0 : limit, offset: expFilters ? 0 : offset }} />}
       {dlg === 'import' && <ImportDialog sid={sid} table={obj} notify={notify} onClose={() => setDlg('')} onDone={() => setNonce((n) => n + 1)} />}
       {hmenu && <ItemMenu x={hmenu.x} y={hmenu.y} label={`Column ${hmenu.col}`} onClose={() => setHmenu(null)} items={menuItems(listOf(meta.menus, 'header'), {}).filter((it) => it.action !== 'show_all_columns' || hidden.length > 0)} onPick={(it) => colAct(it.action, hmenu.col)} />}
