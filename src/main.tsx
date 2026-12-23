@@ -19,7 +19,8 @@ import { applyPaneSizes } from './components/shell/Splitter'
 applyPaneSizes() // the pane sizes dragged in an earlier visit
 initToken() // must run before the router reads the URL, so the token never stays in the address bar
 
-const qc = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false } } })
+// networkMode: manydb and the database are often on this machine, so a laptop without a network must not put requests on hold
+const qc = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false, networkMode: 'always' }, mutations: { networkMode: 'always' } } })
 
 const root = createRootRoute({ component: function Root() {
   const meta = useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('GET', '/meta'), staleTime: Infinity })

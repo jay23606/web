@@ -120,3 +120,64 @@ test('a workspace whose database cannot be opened again is reported, not opened 
   await expect(second.getByText(/it was on gone/)).toBeAttached() // under Details
   await expect(second).toHaveURL(/\/$/)
 })
+
+test('a server that stops, and a session it no longer has, are said; the way back keeps the tabs and the unsent change', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect', exact: true }).nth(1).click()
+  await item(page, 'customers').click()
+  await page.getByRole('gridcell', { name: 'Bob', exact: true }).dblclick()
+  const edit = page.getByRole('dialog', { name: 'Edit name' })
+  await edit.getByRole('textbox', { name: 'Value of name' }).fill('Bobby')
+  await edit.getByRole('button', { name: 'Save', exact: true }).click()
+
+  await page.route('**/api/**', (r) => r.abort('connectionrefused'))
+  await expect(page.getByText('server stopped')).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByText('The manydb server does not answer')).toBeVisible()
+  await page.unroute('**/api/**')
+  await expect(page.getByText('server stopped')).toHaveCount(0, { timeout: 10_000 })
+
+  const end = () => page.evaluate((sid) => fetch('/api/sessions/' + sid, { method: 'DELETE', headers: { Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') } }).then(() => {}), page.url().split('/s/')[1].split('/')[0])
+  const old = page.url()
+  await end() // what a restart leaves behind
+  await expect(page.getByText('This connection was closed on the server')).toBeVisible({ timeout: 10_000 })
+  await page.getByTitle(/^Reconnect/).click()
+  const ask = page.getByRole('dialog', { name: /^Reconnect to/ })
+  await expect(ask).toContainText('1 unsent change in table tabs is kept')
+  await ask.getByRole('button', { name: 'Reconnect', exact: true }).click()
+  await expect(page).not.toHaveURL(old)
+  await expect(page.getByRole('gridcell', { name: 'Bobby', exact: true })).toBeVisible()
+
+  await end()
+  page.on('dialog', (d) => d.accept()) // the browser's own question about unsent changes
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'This session has ended' })).toBeVisible()
+  await page.getByRole('button', { name: /^Connect to .* again$/ }).click()
+  await expect(page.getByRole('tab', { name: /^customers/ })).toBeVisible()
+  await expect(page.getByRole('gridcell', { name: 'Bob', exact: true })).toBeVisible()
+})
+
+test('a browser without a network still reaches a server on this machine', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect', exact: true }).nth(1).click()
+  await expect(item(page, 'customers')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('offline'))) // setOffline would cut the local server off too
+  await item(page, 'customers').click()
+  await expect(page.getByRole('gridcell', { name: 'Bob', exact: true })).toBeVisible()
+})
+
+test('disconnecting while a statement runs asks first', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect', exact: true }).nth(1).click()
+  await expect(item(page, 'customers')).toBeVisible()
+  await page.route('**/exec/stream', () => {}) // never answered
+  await page.route(/\/exec$/, () => {})
+  await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+  await page.locator('.cm-content:visible').last().click()
+  await page.keyboard.insertText('select 1')
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await page.getByRole('button', { name: 'Disconnect', exact: true }).first().click()
+  const ask = page.getByRole('dialog', { name: /^Disconnect/ })
+  await expect(ask).toContainText('The running statement is cancelled.')
+  await ask.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(item(page, 'customers')).toBeVisible()
+})

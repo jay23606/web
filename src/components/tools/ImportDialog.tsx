@@ -157,7 +157,7 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
         {noRows && <div className="text-edit text-[12px] mt-1.5" role="status">The file has column names but no rows.</div>}
       </>}
       {gate && <On sid={sid} />}
-      {gate && <GateFields gate={gate} label="Safe mode" password={password} setPassword={setPassword} onEnter={() => { if (!running && ready) start(true) }} />}
+      {gate && <GateFields gate={gate} label="Safe mode" what="the rows and the table" password={password} setPassword={setPassword} onEnter={() => { if (!running && ready) start(true) }} />}
       {job && <div className="mt-3 text-[12.5px]" role="status">{job.done ? (job.error ? 'Not finished.' : 'Done. ') : 'Importing. '}{!job.error && <>{count(job.rows, source === 'sql' ? 'statement' : 'row')} in {count(job.batches, 'batch')}.</>}</div>}
       {job?.error && <div role="alert" className="text-del mt-1 whitespace-pre-wrap">{/^stopped/.test(job.error) ? 'S' + job.error.slice(1) : `Stopped: ${job.error}`}</div>}
       {err && <div role="alert" className="text-del mt-2 whitespace-pre-wrap">{err}</div>}

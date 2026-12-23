@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBlocker, useNavigate } from '@tanstack/react-router'
 import { saver } from '../utils/draft'
 import { named, onPlace, show, showing, type Place } from '../utils/showing'
-import { api, ApiError, cancelInflight, clip, download, encPath, inflightCount, openWindow, signOut, postQuery, qs, RAN, recentKey, sameRef, saveBlob, switchSchema, type Connection, type FilterSet, type Meta, type ObjRef, type Plan, type SavedRef, type SessionInfo } from '../utils/api'
+import { api, ApiError, cancelInflight, clip, download, encPath, inflightCount, openWindow, signOut, postQuery, qs, RAN, recentKey, sameRef, saveBlob, statementRuns, switchSchema, type Connection, type FilterSet, type Meta, type ObjRef, type Plan, type SavedRef, type SessionInfo } from '../utils/api'
 import { DataTab } from '../components/grid/DataTab'
 import { Dialog, PlanDialog, ask, askMatch, confirm, openAgain, openSession } from '../components/shell/Dialogs'
 import { DataDiffDialog } from '../components/tools/DataDiffDialog'
@@ -45,7 +45,7 @@ import { Layer, MENU, at as place, menuKeys } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
 import { Machine, canon, contextOf, display, inTextField, keysLocked, moveFocus } from '../utils/keys'
-import { hold, otherServer, reconnectText, type Carried } from '../utils/carry'
+import { hold, otherServer, reconnectText, stopsText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
 import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessions, remember, saveTabs, tabsFor } from '../utils/workspaces'
 import { objectsChanged } from '../utils/objects'
@@ -166,7 +166,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   // auto_save_tabs: the open tabs are saved (debounced) and restored once per workspace; texts holds each editor's current content
   const texts = useRef<Record<number, string>>({})
   const built = useRef<Record<number, Query>>({}) // what the query builder tabs hold, so a reload of the page brings it back
-  const saveReady = useRef(false), saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined), saveNow = useRef<() => void>(() => {})
+  const saveReady = useRef(false), saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined), saveNow = useRef<() => void>(() => {}), tabsUnsaved = useRef(false)
   const autoSave: string = meta.data?.config.editor.AutoSaveTabs || 'none'
   const schedule = () => { if (!saveReady.current || autoSave === 'none') return; clearTimeout(saveTimer.current); saveTimer.current = setTimeout(() => saveNow.current(), 800) }
   // a reload comes back to the tabs this browser tab had open (per session, editor text included); only a fresh session reads auto_save_tabs
@@ -247,7 +247,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   // every way out of the workspace inside the app (another workspace, All connections, the browser's Back) takes the tabs down, so it asks first
   useBlocker({ enableBeforeUnload: false, shouldBlockFn: async () => !ended.current && !(await okToDrop(tabs, true)) })
   useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if ([...Object.values(dirty.current), ...Object.values(txOpen.current)].some(Boolean)) e.preventDefault() }
+    const warn = (e: BeforeUnloadEvent) => { if ([...Object.values(dirty.current), ...Object.values(txOpen.current)].some(Boolean) || statementRuns()) e.preventDefault() }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [])
@@ -265,6 +265,11 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
 
   // A toast is one short line; a server error can run to pages, so the rest waits behind "Details" and the toast stays until dismissed.
   const notify = useCallback((m: string) => { setToast(m); setDetails(''); if (m.length <= 140 && !m.includes('\n')) setTimeout(() => setToast((t) => (t === m ? '' : t)), 3500) }, [])
+  useEffect(() => { // joined to the message that is there ("saved"), and stays until it is dismissed
+    const h = (e: Event) => { const m = 'It ran, but was ' + (e as CustomEvent<string>).detail; setToast((t) => (t ? `${t} · ${m}` : m)); setDetails('') }
+    window.addEventListener('manydb:trouble', h)
+    return () => window.removeEventListener('manydb:trouble', h)
+  }, [])
   useEffect(() => { const a = schedAlerts.data?.alerts ?? []; if (a.length) notify(a.map((x) => x.message).join('\n')) }, [schedAlerts.data, notify])
   const wasLost = useRef(false) // the server pings the database every 30 seconds ([general] keep_alive); like the terminal, say when it stops and starts answering
   useEffect(() => {
@@ -272,6 +277,14 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     wasLost.current = !!jobs.lost
     notify(jobs.lost ? `${info.data?.name} stopped answering. Check that the database is running. What you have not sent is still here.\n${jobs.lost}` : `${info.data?.name} answers again`)
   }, [jobs.lost, notify, info.data?.name])
+  const wasAway = useRef('') // the same for manydb itself: it was stopped, or it closed the session (a restart, an hour without this page: a laptop asleep)
+  useEffect(() => {
+    if (jobs.away === wasAway.current) return
+    const before = wasAway.current; wasAway.current = jobs.away
+    if (jobs.away === 'server') notify('The manydb server does not answer: it was stopped, or the network is down.\nWhat you have not sent is still here, as long as this page stays open.')
+    else if (jobs.away === 'session') notify('This connection was closed on the server. Reconnect to go on.\nThe server was restarted, or this page did not ask for an hour (a laptop asleep). The tabs and the unsent changes in tables stay; an open transaction was rolled back.')
+    else if (before === 'server') notify('The manydb server answers again')
+  }, [jobs.away, notify])
   const km = meta.data?.keymap
   useEffect(() => {
     if (!km) return
@@ -295,12 +308,13 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   }, [km])
   // an ended login is asked for over this page (main.tsx), and one failed request does not end a workspace that is up
   const gone = info.error && !(info.error instanceof ApiError && info.error.status === 401 && info.error.body.login) && (!info.data || (info.error instanceof ApiError && info.error.status === 404))
-  if (info.error && gone) { ended.current = true; forget(sid); return <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto px-7 pt-10 pb-20 max-[760px]:px-4 max-[760px]:pt-7 max-[760px]:pb-12"><header className="flex items-baseline gap-4"><h1 className={START_H1}>This session has ended</h1></header><p className="mt-2.5 max-w-[56ch] text-[15px] text-ink-2">{/no such session/i.test(info.error.message) ? 'It was closed, or the server restarted.' : `${info.error.message.replace(/^./, (c) => c.toUpperCase()).replace(/\.$/, '')}.`} Connect again from the connections list.</p><p className="my-[1em]"><button className="btn-primary" onClick={() => nav({ to: '/' })}>Back to connections</button></p></div></div> }
+  if (info.error && gone) { ended.current = true; return <Ended sid={sid} message={info.error.message} /> }
   if (!info.data || !meta.data) return <div className="flex flex-col h-full" role="status"><div className={PROGRESS} aria-label="Connecting" /><div className={EMPTY}>Connecting…</div></div>
   const i = info.data
   saveNow.current = () => {
     const list = tabs.flatMap((t): { kind: string; name?: string; text?: string; database?: string }[] => (t.kind === 'query' ? [{ kind: 'sql', text: texts.current[t.id] ?? t.text }] : t.kind === 'table' ? [{ kind: 'table', name: recentKey(t.obj), database: showing(sid)?.database ?? i.database }] : []))
-    api('PUT', '/state/tabs' + qs({ conn: i.name }), autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list).catch(() => {})
+    api('PUT', '/state/tabs' + qs({ conn: i.name }), autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list).then(() => { tabsUnsaved.current = false },
+      (e) => { if (e instanceof ApiError && !tabsUnsaved.current) { tabsUnsaved.current = true; notify(`Could not remember the open tabs: ${e.message}`) } }) // once until it works again; no answer at all is said elsewhere
   }
   persistTabs.current = (carry = {}) => saveTabs(sid, {
     tabs: tabs.map((t) => ({ ...t, id: undefined, carry: carry[t.id], ...(t.kind === 'query' ? { text: texts.current[t.id] ?? t.text, autorun: false } : t.kind === 'builder' ? { query: built.current[t.id] ?? t.query } : {}) })),
@@ -564,6 +578,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   }
   const disconnect = async () => {
     if (!(await okToDrop(tabs))) return // unsent changes are asked about first, as they are when a tab closes
+    const stops = stopsText(statementRuns(), jobs.running)
+    if (stops && !(await confirm(`Disconnect ${i.name}?`, stops, 'Disconnect'))) return
     try { await api('DELETE', `/sessions/${sid}`) } catch (e) { if (!(e instanceof ApiError && e.status === 404)) return notify(`Could not disconnect: ${e instanceof Error ? e.message : e}. Try again.`) }
     ended.current = true; dropWorkspace(i.name); forget(sid); qc.clear(); nav({ to: '/' }) }
   // Switching keeps this session open on the server, so coming back is instant; Disconnect closes it.
@@ -613,7 +629,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (action.startsWith('plugin:')) return pluginRun.current(action.slice(7))
     switch (action) {
       case 'help': return setHelp(true)
-      case 'reconnect': return void confirm(`Reconnect to ${i.name}?`, reconnectText(tabs.reduce((n, t) => n + pendCount(holds.current[t.id]?.()?.pend), 0), tabs.reduce((n, t) => n + (lost.current[t.id] ?? 0), 0), tabs.some((t) => txOpen.current[t.id])), 'Reconnect').then((ok) => { if (ok) reconnect() })
+      case 'reconnect': return void confirm(`Reconnect to ${i.name}?`, reconnectText(tabs.reduce((n, t) => n + pendCount(holds.current[t.id]?.()?.pend), 0), tabs.reduce((n, t) => n + (lost.current[t.id] ?? 0), 0), tabs.some((t) => txOpen.current[t.id]), stopsText(statementRuns(), jobs.running)), 'Reconnect').then((ok) => { if (ok) reconnect() })
       case 'safe_mode': return setSafeDlg(true)
       case 'toggle_console': return zen ? notify(`The panels are hidden: ${shortcutOf('toggle_panels')} brings them back`) : setConsoleOn((c) => !c)
       case 'open_anything': return setPalette(true)
@@ -814,7 +830,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {consoleOn && !zen && <ConsolePane conn={i.name} items={meta.data.menus?.console} notify={notify} onClose={() => setConsoleOn(false)} />}
       {!zen && (
         <div className="flex items-center gap-3 h-6 flex-none px-3 border-t border-rule bg-panel font-mono text-[11.5px] text-ink-2" role="contentinfo" aria-label="Status">
-          <button className="btn-ghost px-1.5 py-0 leading-5 text-inherit min-w-0 truncate" title="Reconnect: closes this connection and opens it again, keeping the tabs" onClick={() => act.current('reconnect')}><span className={jobs.lost ? 'text-del' : 'text-new'} aria-hidden>●</span> {i.name}{jobs.lost && <span className="text-del"> · no answer</span>}</button>
+          <button className="btn-ghost px-1.5 py-0 leading-5 text-inherit min-w-0 truncate" title="Reconnect: closes this connection and opens it again, keeping the tabs" onClick={() => act.current('reconnect')}><span className={jobs.lost || jobs.away ? 'text-del' : 'text-new'} aria-hidden>●</span> {i.name}{(jobs.lost || jobs.away) && <span className="text-del"> · {jobs.away === 'session' ? 'closed' : jobs.away ? 'server stopped' : 'no answer'}</span>}</button>
           <button className="btn-ghost flex-none px-1.5 py-0 leading-5 text-inherit" onClick={() => setInfoDlg(true)} title="Connection details">details</button>
           <span className="truncate max-[760px]:hidden">{i.database}{i.schema && i.caps.Schemas ? `.${i.schema}` : ''}</span>
           <span className="flex-1" />
@@ -884,6 +900,35 @@ function ApprovalDialog({ approval, answer }: { approval: { token: string; conne
 const PROGRESS = "relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-accent/20 after:absolute after:inset-0 after:w-2/5 after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60"
 const EMPTY = 'px-8 py-14 max-w-[46ch] text-ink-2 text-[15px] leading-normal'
 const START_H1 = "m-0 text-[36px] leading-none tracking-[-.03em] font-medium font-mono max-[760px]:text-[32px] after:inline-block after:w-[.5em] after:h-[.85em] after:ml-[.12em] after:align-[-.08em] after:bg-accent after:animate-blink motion-reduce:after:animate-none"
+
+// Ended is what a reload finds when the server no longer has the session. The tabs this browser tab had are still in its storage, SQL
+// included, so it can connect again with them; they are dropped on the way back to the list.
+function Ended({ sid, message }: { sid: string; message: string }) {
+  const nav = useNavigate()
+  const [{ name, tabs }] = useState(() => ({ name: Object.entries(openSessions()).find(([, s]) => s === sid)?.[0], tabs: loadTabs(sid) }))
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const again = async () => {
+    setBusy(true); setError('')
+    try {
+      let at = await openSession(name!)
+      // not there any more: the tables of the other database stay closed, and the workspace says so (tabsFor)
+      if (tabs?.database && at.database !== tabs.database) at = await api<SessionInfo>('POST', `/sessions/${at.id}/database`, { Name: tabs.database }).catch(() => at)
+      if (tabs) saveTabs(at.id, tabs)
+      forget(sid); nav({ to: '/s/$sessionId', params: { sessionId: at.id } })
+    } catch (e) { setBusy(false); setError(e instanceof Error ? e.message : String(e)) }
+  }
+  return (
+    <div className="min-h-full bg-[radial-gradient(var(--rule)_1px,transparent_1px)] bg-[size:22px_22px]"><div className="max-w-[920px] mx-auto px-7 pt-10 pb-20 max-[760px]:px-4 max-[760px]:pt-7 max-[760px]:pb-12">
+      <header className="flex items-baseline gap-4"><h1 className={START_H1}>This session has ended</h1></header>
+      <p className="mt-2.5 max-w-[56ch] text-[15px] text-ink-2">{/no such session/i.test(message) ? 'It was closed, or the server restarted.' : `${message.replace(/^./, (c) => c.toUpperCase()).replace(/\.$/, '')}.`} {name ? (tabs?.tabs.length ? 'Connecting again brings back the open tabs and their SQL.' : '') : 'Connect again from the connections list.'}</p>
+      {error && <p role="alert" className="max-w-[56ch] text-del">{error}</p>}
+      <p className="my-[1em] flex flex-wrap gap-2">
+        {name && <button className="btn-primary" disabled={busy} onClick={again}>{busy ? 'Connecting…' : `Connect to ${name} again`}</button>}
+        <button className={name ? '' : 'btn-primary'} onClick={() => { forget(sid); nav({ to: '/' }) }}>Back to connections</button>
+      </p>
+    </div></div>
+  )
+}
 const BADGE_GHOST = 'btn-ghost text-inherit! hover:border-transparent!'
 const SWITCHER = `${MENU} w-max min-w-[240px] max-w-[min(480px,calc(100vw-24px))] m-0`
 // the top bar's buttons that stay on narrower windows (the rest move into the ⋯ menu below 980px; everything does below 760px)
