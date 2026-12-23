@@ -8,7 +8,7 @@ import { ACTIONS } from './ui'
 
 export const PATIENCE = 200 // ms before "Loading…" shows: a shorter wait would only flash it
 
-export const Loading = () => <p className="m-0 px-8 py-14 text-ink-2 text-title" role="status">Loading…</p>
+export const Loading = () => <p className="m-0 px-8 py-14 text-ink-2" role="status">Loading…</p>
 
 // part makes the component name (as a message calls it) out of what load answers. dialog: it opens over the page, so its messages do too.
 export function part<P extends object>(name: string, load: () => Promise<ComponentType<P>>, dialog = false) {
@@ -43,7 +43,7 @@ export function part<P extends object>(name: string, load: () => Promise<Compone
     const said = <p className="m-0" role="alert">{name} could not be loaded. Check that manydb is running, then try again. If manydb was updated after this page was opened, reload the page.</p>
     const ways = <><button className="btn-primary" onClick={() => { held.current = true; setState(''); setTries((n) => n + 1) }}>Try again</button><button onClick={() => location.reload()}>Reload the page</button></>
     if (dialog) return <Dialog title={failed ? 'Not loaded' : 'Loading…'} onClose={(p as { onClose?: () => void }).onClose ?? (() => {})}>{failed ? <>{said}<div className={ACTIONS}>{ways}</div></> : <Loading />}</Dialog>
-    return failed ? <div ref={box} className="px-8 py-14 max-w-[56ch] text-ink-2 text-title leading-normal font-sans">{said}<p className="mt-4 mb-0 flex flex-wrap gap-2">{ways}</p></div> : <Loading />
+    return failed ? <div ref={box} className="px-8 py-14 max-w-[56ch] text-ink-2 text-title leading-normal">{said}<p className="mt-4 mb-0 flex flex-wrap gap-2">{ways}</p></div> : <Loading />
   }
   return Part
 }

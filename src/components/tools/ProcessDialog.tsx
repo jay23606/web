@@ -7,10 +7,11 @@ import { filterMenu, whyNot, type MenuItem } from '../../utils/menus'
 import { onPlace } from '../../utils/showing'
 import { sortProcs, type ProcRow } from '../../utils/processes'
 import { CellEditor } from '../grid/CellEditor'
+import { FRAME, TABLE } from './form'
 import { Dialog, GateFields, confirm } from '../shell/Dialogs'
 import { TabMenu } from '../shell/TabMenu'
 import { CopyAsDialog } from '../query/CopyAsDialog'
-import { ACTIONS, msg } from '../shell/ui'
+import { ACTIONS, TD, TH, msg } from '../shell/ui'
 
 type Proc = ProcRow
 
@@ -60,25 +61,25 @@ export function ProcessDialog({ sid, info, onClose, notify }: { sid: string; inf
   }
   const HEADS = [['Id', 'id'], ['User', 'user'], ['Database', 'db'], ['State', 'state'], ['Elapsed', 'elapsed']] as const
   return (
-    <Dialog title="Process list" onClose={onClose}>
+    <Dialog title="Process list" onClose={onClose} wide>
       {q.isLoading && <div className="text-ink-2">Loading…</div>}
       {q.error && <div className="text-del">{q.error.message}</div>}
       {q.data && !q.data.supported && <div className="text-ink-2">The process list is not supported by {info.driver}.</div>}
       {q.data?.supported && (q.data.processes.length === 0 ? <div className="text-ink-2">No other processes.</div> : (
-        <div className="overflow-auto max-h-[50vh] border border-rule">
-          <table className="text-small font-mono border-collapse w-full">
+        <div className={`${FRAME} max-h-[50vh]`}>
+          <table className={`${TABLE} [&_td]:align-middle`}>
             <thead><tr>
-              <th className="p-1 border-b border-rule-2"><input type="checkbox" aria-label="Select all processes" checked={sel.size === procs.length && procs.length > 0} onChange={(e) => setSel(e.target.checked ? new Set(procs.map((p) => p.id)) : new Set())} /></th>
-              {HEADS.map(([h, k]) => <th key={k} className="text-left p-1 border-b border-rule-2 font-medium text-ink-2" aria-sort={k === by ? (desc ? 'descending' : 'ascending') : undefined}><button className="btn-ghost p-0 font-medium" title={`Sort by ${h}`} onClick={() => header(k)}>{h}{k === by ? (desc ? ' ▾' : ' ▴') : ''}</button></th>)}
-              <th className="text-left p-1 border-b border-rule-2 font-medium text-ink-2">Query</th><th className="p-1 border-b border-rule-2" aria-label="Actions" />
+              <th className={`${TH} pl-2.5`}><input type="checkbox" aria-label="Select all processes" checked={sel.size === procs.length && procs.length > 0} onChange={(e) => setSel(e.target.checked ? new Set(procs.map((p) => p.id)) : new Set())} /></th>
+              {HEADS.map(([h, k]) => <th key={k} className={`${TH} ${k === 'elapsed' ? 'text-right' : ''}`} aria-sort={k === by ? (desc ? 'descending' : 'ascending') : undefined}><button className="btn-ghost p-0" title={`Sort by ${h}`} onClick={() => header(k)}>{h}{k === by ? (desc ? ' ▾' : ' ▴') : ''}</button></th>)}
+              <th className={TH}>Query</th><th className={TH} aria-label="Actions" />
             </tr></thead>
             <tbody>{procs.map((p) => (
-              <tr key={p.id} className={sel.has(p.id) ? 'bg-raised' : ''} aria-selected={sel.has(p.id)} onContextMenu={(e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, id: p.id }) }}>
-                <td className="p-1 border-b border-rule"><input type="checkbox" aria-label={`Select process ${p.id}`} checked={sel.has(p.id)} onChange={() => toggle(p.id)} /></td>
-                <td className="p-1 border-b border-rule">{p.id}</td><td className="p-1 border-b border-rule">{p.user}</td><td className="p-1 border-b border-rule">{p.db}</td><td className="p-1 border-b border-rule">{p.state}</td>
-                <td className="p-1 border-b border-rule whitespace-nowrap">{(p.elapsedMs / 1000).toFixed(1)}s</td>
-                <td className="p-1 border-b border-rule max-w-[36ch] truncate cursor-pointer" title="Click for a closer look" onClick={() => setLook(p.query)}>{p.query}</td>
-                <td className="p-1 border-b border-rule"><button className="btn-ghost btn-danger" aria-label={`Kill process ${p.id}`} onClick={() => askKill([p.id])}>Kill</button></td>
+              <tr key={p.id} className={sel.has(p.id) ? 'bg-tint' : 'hover:bg-hover'} aria-selected={sel.has(p.id)} onContextMenu={(e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, id: p.id }) }}>
+                <td className={`${TD} pl-2.5`}><input type="checkbox" aria-label={`Select process ${p.id}`} checked={sel.has(p.id)} onChange={() => toggle(p.id)} /></td>
+                <td className={TD}>{p.id}</td><td className={TD}>{p.user}</td><td className={TD}>{p.db}</td><td className={TD}>{p.state}</td>
+                <td className={`${TD} whitespace-nowrap text-right`}>{(p.elapsedMs / 1000).toFixed(1)}s</td>
+                <td className={`${TD} max-w-[52ch] truncate cursor-pointer`} title="Click for a closer look" onClick={() => setLook(p.query)}>{p.query}</td>
+                <td className={`${TD} py-0.5 font-sans`}><button className="btn-ghost btn-danger" aria-label={`Kill process ${p.id}`} onClick={() => askKill([p.id])}>Kill</button></td>
               </tr>))}</tbody>
           </table>
         </div>))}
@@ -92,7 +93,7 @@ export function ProcessDialog({ sid, info, onClose, notify }: { sid: string; inf
         {procs.length > 0 && <>
           <button className="btn-danger" disabled={!sel.size} onClick={killSelected}>{label('kill')}{sel.size ? ` (${sel.size})` : ''}</button>
           <button onClick={() => setCopyAs(true)}>{label('copy_rows_as')}</button><button onClick={exportPage}>{label('export')}</button></>}
-        <button className="btn-primary" onClick={onClose}>{label('close')}</button>
+        <button className={kill ? '' : 'btn-primary'} onClick={onClose}>{label('close')}</button>
       </div>
     </Dialog>
   )

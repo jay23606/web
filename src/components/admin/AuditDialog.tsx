@@ -2,7 +2,9 @@
 import { useMemo, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { api, qs } from '../../utils/api'
+import { FRAME, TABLE } from '../tools/form'
 import { Dialog } from '../shell/Dialogs'
+import { Icon } from '../shell/Icon'
 import { ACTIONS, CARD, CARDS, TH, TD } from '../shell/ui'
 
 export type AuditEntry = { time: string; ui: string; user: string; connection: string; database?: string; action: string; statement: string; ok: boolean; unknown?: boolean; error?: string; ms: number; rows?: number }
@@ -29,13 +31,13 @@ export function AuditDialog({ connection, onClose }: { connection: string; onClo
       {d && !d.enabled && <div className="text-ink-2">The audit log is off. Set audit = true under [security] in the config and restart.</div>}
       {d?.enabled && (
         <>
-          <div className="flex items-center gap-3 mb-2 text-body">
-            <input className="flex-1 min-w-0" aria-label="Filter" placeholder="Filter by statement, user or error" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <div className="flex items-center gap-3 mb-2.5">
+            <label className="flex-1 min-w-0 flex items-center gap-1.5 h-7 px-2 rounded-md bg-canvas border border-rule text-ink-3 focus-within:border-ink"><Icon n="search" /><input className="flex-1 min-w-0 border-0 bg-transparent p-0 font-sans text-body text-ink focus-visible:outline-none" aria-label="Filter" placeholder="Filter by statement, user or error" value={filter} onChange={(e) => setFilter(e.target.value)} /></label>
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />All connections</label>
           </div>
           {entries.length === 0 ? <div className="text-ink-2">{none}</div> : (
-            <div className="overflow-auto max-h-[60vh] border border-rule" tabIndex={0} role="region" aria-label="Statements">
-              <table className={`text-small font-mono border-collapse w-full ${CARDS}`}>
+            <div className={`${FRAME} max-h-[60vh]`} tabIndex={0} role="region" aria-label="Statements">
+              <table className={`${TABLE} ${CARDS}`}>
                 <thead><tr>{['Time', 'From', 'User', 'Connection', 'Statement'].map((h) => <th key={h} className={TH}>{h}</th>)}</tr></thead>
                 <tbody>{entries.map((e, i) => (
                   <tr key={i} className={CARD} data-ok={e.ok}>
@@ -47,7 +49,7 @@ export function AuditDialog({ connection, onClose }: { connection: string; onClo
             </div>
           )}
           {q.hasNextPage && <div className={ACTIONS}><button className="btn-ghost" disabled={q.isFetching} onClick={() => void q.fetchNextPage()}>{q.isFetchingNextPage ? 'Loading…' : 'Load older'}</button></div>}
-          {noOlder && <div className="mt-2 text-ink-2" role="status">No older entries.</div>}
+          {noOlder && <div className="mt-2 text-small text-ink-2" role="status">No older entries.</div>}
         </>
       )}
     </Dialog>

@@ -2,12 +2,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, download, qs, saveBlob, watchJob, type DbObject, type Meta, type SessionInfo } from '../../utils/api'
+import { CHECK, FIELD, HINT, LABEL, PICKS } from './form'
 import { Dialog } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
+import { ACTIONS, ROW, msg } from '../shell/ui'
+import { Icon } from '../shell/Icon'
 import { enterSubmits } from '../../utils/forms'
 
 const SYSTEM_SCHEMA = /^(information_schema|pg_.*|mysql|performance_schema|sys|system|INFORMATION_SCHEMA)$/
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const at = (schema: string, name: string) => schema + '\u0000' + name
 
 function SchemaTables({ sid, schema, picked, toggle, all }: { sid: string; schema: string; picked: Set<string>; toggle: (k: string[], on: boolean) => void; all: boolean }) {
@@ -16,10 +18,10 @@ function SchemaTables({ sid, schema, picked, toggle, all }: { sid: string; schem
   const keys = tables.map((n) => at(schema, n))
   const every = keys.length > 0 && keys.every((k) => picked.has(k))
   return (
-    <div className="pl-5">
+    <div className="pl-[18px]">
       {q.isLoading && <div className="text-ink-2">Loading…</div>}{q.error && <div role="alert" className="text-del">{q.error.message}</div>}
-      {all && keys.length > 1 && <label className="flex items-center gap-1.5 text-ink-2"><input type="checkbox" checked={every} onChange={(e) => toggle(keys, e.target.checked)} />All tables of {schema || 'this database'}</label>}
-      {tables.map((n) => <label key={n} className="flex items-center gap-1.5"><input type="checkbox" checked={picked.has(at(schema, n))} onChange={(e) => toggle([at(schema, n)], e.target.checked)} />{n}</label>)}
+      {all && keys.length > 1 && <label className="flex items-center gap-2 px-1.5 py-0.5 font-sans text-ink-2"><input type="checkbox" checked={every} onChange={(e) => toggle(keys, e.target.checked)} />All tables of {schema || 'this database'}</label>}
+      {tables.map((n) => <label key={n} className="flex items-center gap-2 px-1.5 py-0.5 rounded-sm hover:bg-hover"><input type="checkbox" checked={picked.has(at(schema, n))} onChange={(e) => toggle([at(schema, n)], e.target.checked)} />{n}</label>)}
     </div>
   )
 }
@@ -65,25 +67,25 @@ export function MultiExportDialog({ sid, info, initial, onClose, notify }: { sid
   }
   return (
     <Dialog title="Export tables" onClose={() => { cancel(); onClose() }}>
-      <div className="max-h-[36vh] overflow-auto border border-rule p-2 text-body" role="group" aria-label="Tables to export" onKeyDown={(e) => enterSubmits(e, () => !busy && list.length > 0 && go())}>
+      <div className={`${PICKS} max-h-[36vh]`} role="group" aria-label="Tables to export" onKeyDown={(e) => enterSubmits(e, () => !busy && list.length > 0 && go())}>
         {schemas.map((s) => (
           <div key={s}>
-            {info.caps.Schemas && <button className="btn-ghost" aria-expanded={open.has(s)} onClick={() => setOpen((o) => { const n = new Set(o); n.has(s) ? n.delete(s) : n.add(s); return n })}>{open.has(s) ? '▾' : '▸'} {s}</button>}
+            {info.caps.Schemas && <button className="btn-ghost btn-still inline-flex items-center gap-1" aria-expanded={open.has(s)} onClick={() => setOpen((o) => { const n = new Set(o); n.has(s) ? n.delete(s) : n.add(s); return n })}><Icon n={open.has(s) ? 'caret' : 'right'} size={12} className="text-ink-3" />{s}</button>}
             {open.has(s) && <SchemaTables sid={sid} schema={s} picked={picked} toggle={toggle} all />}
           </div>
         ))}
       </div>
-      <div className="flex items-center gap-2.5 my-2 text-body"><label className="w-28 text-ink-2">Format</label><Select aria-label="Format" value={format} onChange={setFormat} options={[{ value: 'csv', label: 'CSV' }, { value: 'json', label: 'JSON' }, { value: 'sql', label: 'SQL INSERTs' }, { value: 'xlsx', label: 'Excel (xlsx)' }, { value: 'parquet', label: 'Parquet' }]} />
-        {!BINARY.has(format) && <label className="flex items-center gap-1.5"><input type="checkbox" checked={gzip} onChange={(e) => setGzip(e.target.checked)} />gzip</label>}
-        {format === 'sql' && <label className="flex items-center gap-1.5"><input type="checkbox" checked={structure} onChange={(e) => setStructure(e.target.checked)} />structure</label>}</div>
-      {format === 'csv' && <label className="flex items-center gap-1.5 text-body my-1"><input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} />Header row</label>}
-      <div className="flex items-center gap-2.5 my-2 text-body"><label className="w-28 text-ink-2">File name</label><input className="flex-1 min-w-0" aria-label="File name" placeholder={`${meta?.export?.filename || '{table}'} (per table)`} value={pattern} onChange={(e) => setPattern(e.target.value)} onKeyDown={(e) => enterSubmits(e, () => !busy && list.length > 0 && go())} /></div>
-      <div className="text-ink-2 text-small">Tokens: {'{connection} {database} {table} {tag} {date} {time}'}.</div>
-      {format === 'csv' && meta?.csvWarning && <div className="text-edit text-small" role="alert">{meta.csvWarning}</div>}
-      <p className="text-ink-2 text-small">{list.length} table{list.length === 1 ? '' : 's'} chosen. Each one is a separate download{several ? ', named schema.table' : ''}; the browser may ask to allow several downloads.</p>
-      {state && <div className="text-body" role="status">{state}</div>}
+      <div className={ROW}><label className={LABEL}>Format</label><Select className={FIELD} look="choice" aria-label="Format" value={format} onChange={setFormat} options={[{ value: 'csv', label: 'CSV' }, { value: 'json', label: 'JSON' }, { value: 'sql', label: 'SQL INSERTs' }, { value: 'xlsx', label: 'Excel (xlsx)' }, { value: 'parquet', label: 'Parquet' }]} /></div>
+        {!BINARY.has(format) && <label className={CHECK}><input type="checkbox" checked={gzip} onChange={(e) => setGzip(e.target.checked)} />gzip</label>}
+        {format === 'sql' && <label className={CHECK}><input type="checkbox" checked={structure} onChange={(e) => setStructure(e.target.checked)} />structure</label>}
+      {format === 'csv' && <label className={CHECK}><input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} />Header row</label>}
+      <div className={ROW}><label className={LABEL}>File name</label><input className="flex-1 min-w-0" aria-label="File name" placeholder={`${meta?.export?.filename || '{table}'} (per table)`} value={pattern} onChange={(e) => setPattern(e.target.value)} onKeyDown={(e) => enterSubmits(e, () => !busy && list.length > 0 && go())} /></div>
+      <div className={HINT}>Tokens: <code>{'{connection} {database} {table} {tag} {date} {time}'}</code>.</div>
+      {format === 'csv' && meta?.csvWarning && <div className={`${HINT} !text-edit`} role="alert">{meta.csvWarning}</div>}
+      <p className="mt-3 mb-0 text-ink-2 text-small">{list.length} table{list.length === 1 ? '' : 's'} chosen. Each one is a separate download{several ? ', named schema.table' : ''}; the browser may ask to allow several downloads.</p>
+      {state && <div className="mt-1 font-mono text-small" role="status">{state}</div>}
       {err && <div role="alert" className="text-del mt-1 whitespace-pre-wrap">{err}</div>}
-      <div className="flex justify-end gap-2 mt-[18px]"><button onClick={() => { cancel(); onClose() }}>Cancel</button><button className="btn-primary" disabled={busy || !list.length} onClick={go}>{busy ? 'Exporting…' : 'Export'}</button></div>
+      <div className={ACTIONS}><button onClick={() => { cancel(); onClose() }}>Cancel</button><button className="btn-primary" disabled={busy || !list.length} onClick={go}>{busy ? 'Exporting…' : 'Export'}</button></div>
     </Dialog>
   )
 }

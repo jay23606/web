@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../utils/api'
+import { FRAME, TABLE } from '../tools/form'
 import { Dialog } from '../shell/Dialogs'
 import { CARD, CARDS, TH, TD, msg } from '../shell/ui'
 
@@ -47,26 +48,26 @@ export function SchedulesDialog({ connection, onClose }: { connection: string; o
       {d && !d.configured && !d.error && (
         <div className="text-ink-2">
           No schedules yet. Add one to config.toml:
-          <pre className="mt-2 p-2 border border-rule font-mono text-small whitespace-pre-wrap">{`[[schedule]]\nname = "failed jobs"\nconnection = "${connection}"\nquery = "SELECT count(*) FROM jobs WHERE state = 'failed'"\nevery = "5m"\nalert = "> 0"            # or "rows > 100", "changed"; leave out for no alert\ntargets = ["ops"]       # optional: the [[alert_target]]s it is sent to\nnotify = "..."          # optional shell command, run when the alert starts\n\n[[alert_target]]\nname = "ops"\ntype = "slack"           # or "webhook", "email"\nurl_cmd = "..."         # a command that prints the webhook URL`}</pre>
+          <pre className="!mt-2">{`[[schedule]]\nname = "failed jobs"\nconnection = "${connection}"\nquery = "SELECT count(*) FROM jobs WHERE state = 'failed'"\nevery = "5m"\nalert = "> 0"            # or "rows > 100", "changed"; leave out for no alert\ntargets = ["ops"]       # optional: the [[alert_target]]s it is sent to\nnotify = "..."          # optional shell command, run when the alert starts\n\n[[alert_target]]\nname = "ops"\ntype = "slack"           # or "webhook", "email"\nurl_cmd = "..."         # a command that prints the webhook URL`}</pre>
         </div>
       )}
       {d?.configured && d.leader === false && <div className="text-ink-2 mb-2">Another manydb is running the schedules; this shows what it logged.</div>}
       {err && <div className="text-del mb-2" role="alert">{err}</div>}
       {d?.configured && (
-        <div className="overflow-auto max-h-[60vh] border border-rule">
-          <table className={`text-small font-mono border-collapse w-full ${CARDS}`}>
+        <div className={`${FRAME} max-h-[60vh]`}>
+          <table className={`${TABLE} ${CARDS}`}>
             <thead><tr>{['Schedule', 'State', 'Last run', 'Result', ''].map((h, i) => <th key={i} className={TH}>{h}</th>)}</tr></thead>
             <tbody>{d.schedules.map((s) => {
               const st = stateOf(s)
               return (
                 <tr key={s.name} className={CARD} data-schedule={s.name} data-state={st}>
-                  <td className={`${TD} min-w-[26ch] max-w-[52ch] max-[760px]:max-w-none`}><b className="font-medium text-ink">{s.name}</b><div className="text-ink-3">on {s.connection} every {s.every}{s.alert && `, alert when ${s.alert}`}</div><div className="text-ink-2 whitespace-pre-wrap break-words">{s.query}</div>
-                    {!!s.targets?.length && <div className="text-ink-3">alerts go to {s.targets.join(', ')}</div>}
-                    {s.deliveries?.map((x) => <div key={x.target} data-delivery={x.target} title={when(x.time)} className={`break-words ${x.error ? 'text-del' : 'text-ink-2'}`}>{deliveryText(x)}</div>)}</td>
-                  <td className={`${TD} whitespace-nowrap ${st === 'alert' || st === 'error' ? 'text-del' : ''}`}>{LABEL[st]}{st === 'alert' && s.since && <div className="text-ink-3">since {when(s.since)}</div>}</td>
+                  <td className={`${TD} min-w-[26ch] max-w-[52ch] max-[760px]:max-w-none`}><b className="font-sans text-body font-medium text-ink">{s.name}</b><div className="font-sans text-ink-2">on {s.connection} every {s.every}{s.alert && `, alert when ${s.alert}`}</div><div className="my-1 whitespace-pre-wrap break-words">{s.query}</div>
+                    {!!s.targets?.length && <div className="font-sans text-ink-2">alerts go to {s.targets.join(', ')}</div>}
+                    {s.deliveries?.map((x) => <div key={x.target} data-delivery={x.target} title={when(x.time)} className={`font-sans break-words ${x.error ? 'text-del' : 'text-ink-2'}`}>{deliveryText(x)}</div>)}</td>
+                  <td className={`${TD} font-sans whitespace-nowrap ${st === 'alert' || st === 'error' ? 'text-del' : ''}`}>{LABEL[st]}{st === 'alert' && s.since && <div className="text-ink-2">since {when(s.since)}</div>}</td>
                   <td className={`${TD} whitespace-nowrap`}>{when(s.last?.time)}</td>
                   <td className={`${TD} min-w-[12ch] max-w-[30ch] max-[760px]:max-w-none break-words`}>{s.last?.error ? <span className="text-del">{s.last.error}</span> : s.last ? `${s.last.rows} row${s.last.rows === 1 ? '' : 's'}${s.last.value !== '' ? `, value ${s.last.value}` : ''}` : ''}</td>
-                  <td className={TD}><div className="flex flex-col items-start gap-1 max-[760px]:flex-row">
+                  <td className={`${TD} font-sans`}><div className="flex flex-col items-start gap-1 max-[760px]:flex-row">
                     <button className="whitespace-nowrap" disabled={!!busy || s.running} onClick={() => run(s.name)}>{busy === s.name ? 'Running…' : 'Run now'}</button>
                     {!!s.targets?.length && <button className="whitespace-nowrap" title="Send a test alert to where this schedule's alerts go" disabled={!!busy} onClick={() => test(s.name)}>{busy === s.name + ' test' ? 'Sending…' : 'Send test'}</button>}
                   </div></td>
