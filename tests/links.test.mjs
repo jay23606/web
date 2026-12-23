@@ -12,10 +12,10 @@ test('withToken adds the fragment and keeps an existing one', () => {
 })
 
 test('deep links', () => {
-  assert.equal(tableLink('s1', 'public', 'users'), '/s/s1/t/public/users')
-  assert.equal(tableLink('s1', '', 'my table'), '/s/s1/t/-/my%20table')
+  assert.equal(tableLink('s1', 'public', 'users', ''), '/s/s1/t/public/users')
+  assert.equal(tableLink('s1', '', 'my table', 'my db'), '/s/s1/t/-/my%20table?db=my%20db')
   const f = { Filters: [{ Column: 'id', Op: '=', Value: '1', Enabled: true }], Or: false }
-  assert.deepEqual(parseFilter(new URL('http://x' + tableLink('s1', 'p', 't', f)).searchParams.get('filter')), f)
+  assert.deepEqual(parseFilter(new URL('http://x' + tableLink('s1', 'p', 't', 'a&b', f)).searchParams.get('filter')), f)
   assert.equal(queryLink('s1', 'reports/daily sales.sql'), '/s/s1/q/reports/daily%20sales.sql')
 })
 

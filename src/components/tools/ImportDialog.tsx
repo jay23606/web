@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api, qs, upload, watchJob, type Column, type Gate, type Job, type ObjRef } from '../../utils/api'
 import { previewLength } from '../../utils/forms'
-import { Dialog, GateFields } from '../shell/Dialogs'
+import { Dialog, GateFields, On } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { askNotify, desktopNotify } from '../../utils/theme'
 import { ACTIONS, ROW, msg } from '../shell/ui'
@@ -145,6 +145,7 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
         {unnamed.length > 0 && <div className="text-edit text-[12px] mt-1.5 wrap-anywhere" role="status">Skipped, {ref.Name} has no column of that name: {unnamed.join(', ')}.{mapped ? '' : ' Pick a table column for at least one.'}</div>}
         {noRows && <div className="text-edit text-[12px] mt-1.5" role="status">The file has column names but no rows.</div>}
       </>}
+      {gate && <On sid={sid} />}
       {gate && <GateFields gate={gate} label="Safe mode" password={password} setPassword={setPassword} onEnter={() => { if (!running && ready) start(true) }} />}
       {job && <div className="mt-3 text-[12.5px]" role="status">{job.done ? (job.error ? 'Not finished.' : 'Done. ') : 'Importing. '}{!job.error && <>{count(job.rows, source === 'sql' ? 'statement' : 'row')} in {count(job.batches, 'batch')}.</>}</div>}
       {job?.error && <div role="alert" className="text-del mt-1 whitespace-pre-wrap">{/^stopped/.test(job.error) ? 'S' + job.error.slice(1) : `Stopped: ${job.error}`}</div>}

@@ -1,7 +1,7 @@
 // Run: node --test tests/carry.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { carriedOf, hold, letGo, reconnectText } from '../src/utils/carry.ts'
+import { carriedOf, hold, letGo, otherServer, reconnectText } from '../src/utils/carry.ts'
 
 test('the question before a reconnect counts what is kept and what is lost', () => {
   assert.equal(reconnectText(0, 0, false), 'The open tabs stay.')
@@ -15,4 +15,13 @@ test('held changes are handed to one tab', () => {
   assert.equal(carriedOf(a), undefined)
   assert.equal(carriedOf(b).offset, 2)
   assert.equal(carriedOf(undefined), undefined)
+})
+
+test('a connection that was edited to another server is told apart', () => {
+  const pg = { driver: 'postgres', host: 'db1', port: 5432 }
+  assert.equal(otherServer(pg, { ...pg }), '')
+  assert.match(otherServer(pg, { ...pg, host: 'db2' }), /on db1:5432, now it goes to db2:5432/)
+  assert.match(otherServer(pg, { ...pg, port: 5433 }), /db1:5433/)
+  assert.match(otherServer(pg, { ...pg, driver: 'mysql' }), /\(postgres\).*\(mysql\)/)
+  assert.equal(otherServer({ driver: 'sqlite' }, { driver: 'sqlite', host: '', port: 0 }), '')
 })

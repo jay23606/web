@@ -10,9 +10,10 @@ export function linkWithToken(url: string, token: string): string {
 
 const enc = (s: string) => encodeURIComponent(s)
 
-// tableLink: /s/<sid>/t/<schema>/<table>?filter=<json FilterSet>; a schema-less engine uses "-" for the schema segment.
-export function tableLink(sid: string, schema: string, table: string, filter?: unknown): string {
-  return `/s/${enc(sid)}/t/${enc(schema || '-')}/${enc(table)}` + (filter ? `?filter=${enc(JSON.stringify(filter))}` : '')
+// tableLink: /s/<sid>/t/<schema>/<table>?db=<database>&filter=<json FilterSet>; a schema-less engine uses "-" for the schema segment.
+// The database is part of it: by the time the link is opened the session may be on another one with a table of the same name.
+export function tableLink(sid: string, schema: string, table: string, database: string, filter?: unknown): string {
+  return `/s/${enc(sid)}/t/${enc(schema || '-')}/${enc(table)}` + [database && `db=${enc(database)}`, filter && `filter=${enc(JSON.stringify(filter))}`].filter(Boolean).map((p, i) => (i ? '&' : '?') + p).join('')
 }
 
 // refOfKey reads a stored "schema.name" back. A schema may hold a dot itself, so the longest known schema wins; without one it is the first dot.

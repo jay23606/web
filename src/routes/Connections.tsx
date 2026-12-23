@@ -110,7 +110,7 @@ export function Connections() {
         try {
           const r = await openSession(name)
           remember(name, r.id)
-          if (database) await api('POST', `/sessions/${r.id}/database`, { Name: database }).catch(() => {})
+          if (database) await api('POST', `/sessions/${r.id}/database`, { Name: database }).catch((e) => { api('DELETE', `/sessions/${r.id}`).catch(() => {}); forget(r.id); throw new Error(`it was on ${database}: ${e instanceof Error ? e.message : e}`) }) // not on the default database instead: its tables may have the same names
           to = r.id
         } catch (e) { setFail({ head: `Could not reopen ${name}`, detail: e instanceof Error ? e.message : String(e), c: conns.data?.find((c) => c.Name === name) }) }
       }

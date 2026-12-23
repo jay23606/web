@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type DiagramTable, type ObjRef, type Plan } from '../../utils/api'
 import { draftOf, FK_ACTIONS, newDef } from '../../utils/tabledef'
+import { onPlace } from '../../utils/showing'
 import { withForeignKey } from '../../utils/diagram'
 import { Dialog, askMatch } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
@@ -61,7 +62,7 @@ export function FkDialog({ sid, from, col, to, onPlan, onClose }: { sid: string;
 
 // dropTable asks for the table's name, then plans the DROP through the same admin route as the sidebar's Drop….
 export async function dropTable(sid: string, ref: ObjRef, onPlan: (p: Plan) => void, notify: (m: string) => void) {
-  const t = await askMatch(`Type ${ref.Name} to drop this table`, ref.Name)
+  const t = await askMatch(`Type ${ref.Name} to drop this table`, ref.Name, onPlace(sid, ref.Schema))
   if (t === null) return
   if (t !== ref.Name) return notify('The name did not match; nothing dropped.')
   try { onPlan(await api<Plan>('POST', `/sessions/${sid}/plan/admin`, { Op: 'drop', Ref: ref })) } catch (e) { notify(msg(e)) }
