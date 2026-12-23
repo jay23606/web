@@ -2,13 +2,25 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { extraArgs, commonBackupOptions } from '../src/utils/backup.ts'
+import { extraArgs, extraExample, plainName, commonBackupOptions } from '../src/utils/backup.ts'
 
 test('extraArgs keeps ticked flags first, splits text, groups quotes, drops repeats', () => {
   assert.deepEqual(extraArgs(['--clean'], '--no-comments "--x=a b" --clean'), ['--clean', '--no-comments', '--x=a b'])
   assert.deepEqual(extraArgs([], '  '), [])
   assert.ok(commonBackupOptions('postgres', false).some((o) => o.Flag === '--no-owner'))
   assert.deepEqual(commonBackupOptions('redis', true), [])
+})
+
+test('#196: the example is made of options the server accepts, without those that have a box', () => {
+  const options = [{ Flag: '--no-data', Desc: '' }, { Flag: '-j 4', Desc: '' }]
+  assert.equal(extraExample({ options, extra: ['--no-data', '-j N', '--jobs=N', '--no-tablespaces', '--skip-lock-tables', '--compact'] }), '--no-tablespaces --skip-lock-tables')
+  assert.equal(extraExample({ options, extra: ['--no-data'] }), '')
+  assert.equal(extraExample(undefined), '')
+  assert.doesNotMatch(src('admin/BackupDialog.tsx'), /lock-wait-timeout/)
+})
+
+test('#196: a path the terminal remembered is no file name for the web', () => {
+  assert.deepEqual(['shop.sql', '/tmp/dumps/shop.sql', 'dumps/shop.sql', '~/shop.sql', 'C:\\dumps\\shop.sql', '', undefined].map(plainName), [true, false, false, false, false, false, false])
 })
 
 const src = (f) => readFileSync(new URL('../src/components/' + f, import.meta.url), 'utf8')

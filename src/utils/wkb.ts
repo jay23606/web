@@ -74,22 +74,44 @@ function wktOf(g: Geom, dims: number): string {
 // wkt renders the parsed geometry; an EWKB SRID becomes the usual "SRID=4326;" prefix
 export const wkt = (p: Parsed) => (p.srid ? `SRID=${p.srid};` : '') + wktOf(p.geom, p.dims)
 
-export const hexBytes = (h: string): Uint8Array | null => (h.length % 2 === 0 && /^[0-9a-f]*$/i.test(h) ? Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16)) : null)
+const digit = (c: number) => (c & 15) + (c > 57 ? 9 : 0) // of '0'-'9', 'a'-'f' and 'A'-'F'
+export function hexBytes(h: string): Uint8Array | null {
+  if (h.length % 2 || !/^[0-9a-f]*$/i.test(h)) return null
+  const b = new Uint8Array(h.length / 2)
+  for (let i = 0; i < b.length; i++) b[i] = (digit(h.charCodeAt(2 * i)) << 4) | digit(h.charCodeAt(2 * i + 1))
+  return b
+}
+
+// startsWkb looks at the byte order and the type code alone (the first 5 bytes, as hex): the grid asks this of every binary value on screen,
+// and turning a photo of 1 MB into bytes to find out that it is none takes longer than drawing the page
+function startsWkb(head: string): boolean {
+  if (!/^0[01][0-9a-f]{8}$/i.test(head)) return false
+  const [a, b, c, d] = head.slice(2).match(/../g)!
+  let t = parseInt(head[1] === '1' ? d + c + b + a : a + b + c + d, 16) & 0x0fffffff
+  if (t >= 1000 && t < 4000) t %= 1000
+  return t > 0 && t < NAMES.length
+}
 
 // geomOf reads a grid cell: "\x..." binary (MySQL / SQL Server: after a 4 byte SRID prefix in MySQL's case) or the plain hex EWKB PostGIS prints.
-const MAYBE = /^(\\x)?[0-9a-f]{18,}$/i
 export function geomOf(v: string | null): Parsed | null {
-  if (v === null || v.length < 18 || !MAYBE.test(v)) return null
-  const h = v.startsWith('\\x') ? v.slice(2) : v
-  const head = h.slice(0, 2), head4 = h.slice(8, 10)
-  const tryAt = (hex: string) => { const b = hexBytes(hex); return b && parseWkb(b) }
-  if (head === '00' || head === '01') { const p = tryAt(h); if (p) return p }
-  if (head4 === '00' || head4 === '01') { // MySQL stores 4 bytes SRID (little endian) in front of the WKB
-    const p = tryAt(h.slice(8)); if (p) { const b = hexBytes(h.slice(0, 8))!; return { ...p, srid: p.srid ?? new DataView(b.buffer).getUint32(0, true) } }
-  }
-  return null
+  if (v === null || v.length < 18) return null
+  const o = v.startsWith('\\x') ? 2 : 0
+  const tryAt = (at: number) => { const b = startsWkb(v.slice(at, at + 10)) ? hexBytes(v.slice(at)) : null; return b && parseWkb(b) }
+  const p = tryAt(o); if (p) return p
+  const m = tryAt(o + 8), srid = m && hexBytes(v.slice(o, o + 8)) // MySQL stores 4 bytes SRID (little endian) in front of the WKB
+  return m && srid ? { ...m, srid: m.srid ?? new DataView(srid.buffer).getUint32(0, true) } : null
 }
 export const cellWkt = (v: string | null): string | null => { const p = geomOf(v); return p ? wkt(p) : null }
+
+// rowWkt is cellWkt for cell i of a row, read once: the grid draws every row on screen again when the cursor moves. What was read goes
+// away with the row, and a value changed since (a pending edit) is read anew.
+const drawn = new WeakMap<(string | null)[], { v: string; wkt: string | null }[]>()
+export function rowWkt(row: (string | null)[], i: number, v: string): string | null {
+  let seen = drawn.get(row)
+  if (!seen) drawn.set(row, (seen = []))
+  if (seen[i]?.v !== v) seen[i] = { v, wkt: cellWkt(v) }
+  return seen[i].wkt
+}
 
 // ---- map: the geometry as SVG paths in a fitted box ----------------------------------------------------------
 export type Drawing = { viewBox: string; points: [number, number][]; lines: string[]; polys: string[]; r: number }

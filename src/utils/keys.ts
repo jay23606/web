@@ -53,6 +53,18 @@ export function display(k: string): string {
   return parts.map((p) => ({ ctrl: 'C-', alt: 'M-', shift: 'S-' })[p] ?? '').join('') + last
 }
 
+// panelKeys is what the panel after the prefix lists: the focused pane's keys, then the global ones, each by description, with the nine
+// tab keys as one entry. The same as whichKey in the engine's internal/ui/app.go.
+export type PanelKey = { key: string; desc: string; action: string }
+export function panelKeys(list: Binding[]): { pane: PanelKey[]; global: PanelKey[] } {
+  const pane: PanelKey[] = [], global: PanelKey[] = []
+  for (const b of list) if (!b.Action.startsWith('tab_')) (b.Context === 'global' ? global : pane).push({ key: display(b.Key), desc: b.Desc, action: b.Action })
+  const tab = list.find((b) => b.Action.startsWith('tab_'))
+  if (tab) global.push({ key: '1-9', desc: 'go to tab', action: tab.Action })
+  const byDesc = (a: PanelKey, b: PanelKey) => (a.desc < b.desc ? -1 : a.desc > b.desc ? 1 : 0)
+  return { pane: pane.sort(byDesc), global: global.sort(byDesc) }
+}
+
 // isPrintable: a single character with no ctrl or alt, which is what a text field types.
 export const isPrintable = (k: string): boolean => [...k].length === 1
 
@@ -136,9 +148,30 @@ export function moveFocus(dir: 'left' | 'right' | 'up' | 'down'): boolean {
     if (sc < score) { score = sc; best = el }
   }
   if (!best) return false
-  const target = best.matches('[tabindex]') ? best : best.querySelector<HTMLElement>('[data-sb-item][aria-current=true]') ?? best.querySelector<HTMLElement>('[data-sb-item]') // the list, as in the terminal
-    ?? best.querySelector<HTMLElement>('.cm-content, input, textarea, [tabindex="0"]:not([role=separator]), button') // not the handle that resizes the pane
+  const target = targetIn(best)
   if (!target) return false
   target.focus(); lastClick = target
   return true
+}
+
+// targetIn is the element of a region that takes the focus for it.
+const targetIn = (el: HTMLElement) => el.matches('[tabindex]') ? el : el.querySelector<HTMLElement>('[data-sb-item][aria-current=true]') ?? el.querySelector<HTMLElement>('[data-sb-item]') // the list, as in the terminal
+  ?? el.querySelector<HTMLElement>('.cm-content, input, textarea, [tabindex="0"]:not([role=separator]), button') // not the handle that resizes the pane
+
+// A tab remembers which of its regions had the focus (the editor or the result), so coming back to its pane by key goes there, as in the terminal.
+const lastIn = new WeakMap<Element, Element>()
+export function noteFocus(tab: Element, el: Element) { if (tab.contains(el) && el.closest('[data-ctx]')) lastIn.set(tab, el) }
+
+// focusTab moves the keyboard focus into a tab (or an empty pane), unless it is in there already.
+export function focusTab(tab: HTMLElement) {
+  if (tab.contains(document.activeElement)) return
+  const seen = (el: Element) => el.getClientRects().length > 0, was = lastIn.get(tab)
+  const regions = [...tab.querySelectorAll<HTMLElement>('[data-ctx]')].filter(seen)
+  const target = was && tab.contains(was) && seen(was) ? was as HTMLElement : targetIn(regions.find((el) => !/^(filterbar|find)$/.test(el.dataset.ctx!)) ?? tab)
+  target?.focus()
+  if (!target || document.activeElement !== target) { // nothing in there takes the focus just now: the tab itself, and only for this once, or every click beside a control would focus it
+    tab.tabIndex = -1; tab.focus()
+    tab.addEventListener('blur', () => tab.removeAttribute('tabindex'), { once: true })
+  }
+  lastClick = document.activeElement
 }
