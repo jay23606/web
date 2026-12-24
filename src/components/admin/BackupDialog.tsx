@@ -6,7 +6,7 @@ import { CHECK, FIELD, GROUP, HINT, LABEL, STACK } from '../tools/form'
 import { Dialog, GateFields, On, confirm } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
 import { askNotify, desktopNotify } from '../../utils/theme'
-import { commonBackupOptions, extraArgs, extraExample, plainName, type BackupOption } from '../../utils/backup'
+import { BACKUP_TOOLS, commonBackupOptions, extraArgs, extraExample, plainName, restoreQuestion, type BackupOption } from '../../utils/backup'
 import { enterSubmits } from '../../utils/forms'
 import { ACTIONS, ROW, msg } from '../shell/ui'
 import { showing, whereIs } from '../../utils/showing'
@@ -59,7 +59,8 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
   const call = async (run: boolean) => {
     setErr('')
     if (run && !restore && rev?.exists && !(await confirm('That backup file already exists in the backups folder. Overwrite it?', undefined, 'Overwrite'))) return
-    if (run && restore && !(await confirm(`Restore ${showing(sid)?.database ?? info.database} on ${info.name}?`, [...(rev?.create?.length ? [`First creates database ${dbName.trim()}:`, ...rev.create.map((c) => c.Text), ''] : newDb ? [`Into the new database ${dbName.trim()}:`] : []), rev?.display ?? ''].join('\n'), 'Restore'))) return // it overwrites data: asked like the terminal does, whichever key or button got here
+    const q = restoreQuestion(info.name, showing(sid)?.database ?? info.database, newDb ? dbName.trim() : '', !!server)
+    if (run && restore && !(await confirm(q.title, [...(q.note ? [q.note, ''] : []), ...(rev?.create?.length ? [`First creates database ${dbName.trim()}:`, ...rev.create.map((c) => c.Text), ''] : []), rev?.display ?? ''].join('\n'), 'Restore'))) return // it overwrites data: asked like the terminal does, whichever key or button got here
     if (run) askNotify()
     try {
       const r = await api<Review>('POST', path, { ...body, Run: run, Confirmed: run, Password: password })
@@ -143,13 +144,11 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
 }
 
 // Where this connection's dump and restore programs are, instead of looking them up on PATH. Saved on the connection.
-const TOOLS: Record<string, string[]> = { postgres: ['pg_dump', 'pg_restore', 'psql'], mysql: ['mysqldump', 'mysql'], mariadb: ['mariadb-dump', 'mariadb', 'mysqldump', 'mysql'], clickhouse: ['clickhouse-client'], mongo: ['mongodump', 'mongorestore'], redis: ['redis-cli'] }
-
 function ToolPathsDialog({ info, onClose, onSaved }: { info: SessionInfo; onClose: () => void; onSaved: () => void }) {
   const conns = useQuery({ queryKey: ['conns-tools'], queryFn: () => api<Connection[]>('GET', '/connections'), gcTime: 0 })
   const [vals, setVals] = useState<Record<string, string>>({}), [err, setErr] = useState('')
   const mine = conns.data?.find((c) => c.Name === info.name)
-  const names = TOOLS[info.driver] ?? []
+  const names = BACKUP_TOOLS[info.driver] ?? []
   useEffect(() => { if (mine) setVals({ ...mine.Tools }) }, [mine?.Name, JSON.stringify(mine?.Tools)]) // eslint-disable-line react-hooks/exhaustive-deps -- newer paths saved elsewhere replace the stale copy
   const save = async () => {
     const tools = Object.fromEntries(Object.entries(vals).filter(([k, v]) => names.includes(k) && v.trim()).map(([k, v]) => [k, v.trim()]))

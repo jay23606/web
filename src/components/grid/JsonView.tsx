@@ -6,7 +6,9 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { reformat } from '../../utils/jsonText'
 import { hasRtl } from '../../utils/bidi'
 
-const TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g
+const TOKEN = /("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g
+
+const PLAIN = 4 << 20 // a longer document is not coloured: TOKEN throws when one string holds some millions of escapes
 
 const escaped = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
@@ -14,6 +16,7 @@ const escaped = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt
 // indent: pretty-print with that many spaces; null keeps the text as it is (grid cells).
 export function colour(doc: string, indent: number | null = 2): string {
   const text = indent === null ? doc : reformat(doc, indent) ?? doc // not JSON: shown as it is
+  if (text.length > PLAIN) return escaped(text)
   return escaped(text).replace(TOKEN, (m, str, colon) =>
     str ? (hasRtl(str) ? `<bdi class="${colon ? 'text-ink-2' : 'text-new'}">${str}</bdi>${colon ?? ''}` // a right-to-left key and its value must not change places
       : colon ? `<span class="text-ink-2">${str}</span>${colon}` : `<span class="text-new">${str}</span>`)
