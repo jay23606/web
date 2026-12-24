@@ -40,7 +40,7 @@ import { MODAL, Machine, canon, contextOf, display, focusTab, inTextField, keyFo
 import { stopSends } from '../hooks/useSend'
 import { hold, otherServer, reconnectText, stopsText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
-import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessions, remember, saveTabs, tabsFor } from '../utils/workspaces'
+import { autosave, dropWorkspace, forget, loadTabs, markReopened, noteAutosaved, noteWorkspace, openSessions, remember, saveTabs, tabsFor, toAutosave, type OpenTab } from '../utils/workspaces'
 import { useCutList } from '../hooks/useCutList'
 import { objectsChanged } from '../utils/objects'
 import { dropPrompt } from '../utils/prompts'
@@ -70,7 +70,7 @@ export const SUPPORTED = new Set(['help', 'new_query_tab', 'new_tab', 'close_tab
 // plugin shortcuts are bindings named plugin:<plugin name> (config.KeymapWith); the web runs them through POST /plugins/run
 const supported = (a: string) => SUPPORTED.has(a) || a.startsWith('plugin:')
 
-type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl'; carry?: string } | { kind: 'query'; n: number; text: string; autorun?: boolean; saved?: SavedRef; fresh?: boolean } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' } | { kind: 'assistant'; first?: string } | { kind: 'builder'; first?: ObjRef; query?: Query }
+type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl'; carry?: string } | { kind: 'query'; n: number; text: string; autorun?: boolean; saved?: SavedRef; fresh?: boolean; back?: boolean } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' } | { kind: 'assistant'; first?: string } | { kind: 'builder'; first?: ObjRef; query?: Query }
 type Tab = Body & { id: number; pane: number; name?: string } // pane 0 = left group, 1 = right group; name is a rename
 const PAGES = { builder: 'Query builder', diagram: 'Diagram', metrics: 'Metrics', assistant: 'Assistant' }
 const tabText = (t: Tab): string => (t.name ? t.name : t.kind === 'table' ? t.obj.Name : t.kind === 'query' ? `Query ${t.n}` : String(PAGES[t.kind])) // tabLabel as plain text, for accessible names
@@ -229,13 +229,14 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (!info.data || !meta.data || saveReady.current) return
     if (restored.current && loadTabs(sid)?.tabs.length) return
     if (autoSave === 'none') { saveReady.current = true; return }
-    api<{ kind: string; name?: string; text?: string; database?: string }[]>('GET', '/state/tabs' + qs({ conn: info.data.name })).then(async (list) => {
+    api<OpenTab[]>('GET', '/state/tabs' + qs({ conn: info.data.name })).then(async (list) => {
       // only a name with two dots needs the schemas, to tell where its schema ends
       const schemas = info.data!.caps.Schemas && list.some((t) => t.kind === 'table' && t.name!.split('.').length > 2) ? (await api<{ schemas: string[] | null }>('GET', `/sessions/${sid}/schemas`)).schemas ?? [] : []
       const here = info.data!.database, away = list.filter((t) => t.kind === 'table' && t.database !== undefined && t.database !== here)
       if (autoSave !== 'first' && away.length) notify(`Not opened again: ${away.map((t) => t.name).join(', ')} of ${away[0].database}. This workspace is on ${here}`)
-      for (const t of autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list) {
-        if (t.kind === 'sql') newQuery(t.text ?? '')
+      noteAutosaved(info.data!.name, list.map((t) => (t.kind === 'sql' ? { kind: t.kind, text: t.text ?? '' } : { kind: t.kind, name: t.name, database: t.database })))
+      for (const t of autoSave === 'first' ? list.filter((x) => x.kind === 'sql') : list) {
+        if (t.kind === 'sql') newQuery(t.text ?? '', false, undefined, true)
         else if (t.kind === 'table' && t.name && !away.includes(t)) openObj({ ...refOfKey(t.name, schemas), Kind: 'table' }, false)
       }
       saveReady.current = true // only after a good read: saving over tabs that failed to load would store []
@@ -345,8 +346,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   if (!info.data || !meta.data) return <div className="flex flex-col h-full" role="status"><div className={PROGRESS} aria-label="Connecting" /><div className={EMPTY}>Connecting…</div></div>
   const i = info.data
   saveNow.current = () => {
-    const list = tabs.flatMap((t): { kind: string; name?: string; text?: string; database?: string }[] => (t.kind === 'query' ? [{ kind: 'sql', text: texts.current[t.id] ?? t.text }] : t.kind === 'table' ? [{ kind: 'table', name: recentKey(t.obj), database: showing(sid)?.database ?? i.database }] : []))
-    api('PUT', '/state/tabs' + qs({ conn: i.name, session: sid }), autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list).then(() => { tabsUnsaved.current = false },
+    const list = tabs.flatMap((t): (OpenTab & { back?: boolean })[] => (t.kind === 'query' ? [{ kind: 'sql', text: texts.current[t.id] ?? t.text, back: t.back }] : t.kind === 'table' ? [{ kind: 'table', name: recentKey(t.obj), database: showing(sid)?.database ?? i.database }] : []))
+    autosave(i.name, toAutosave(autoSave, list), (body) => api('PUT', '/state/tabs' + qs({ conn: i.name, session: sid }), body)).then(() => { tabsUnsaved.current = false },
       (e) => { if (e instanceof ApiError && !tabsUnsaved.current) { tabsUnsaved.current = true; notify(`Could not remember the open tabs: ${e.message}`) } }) // once until it works again; no answer at all is said elsewhere
   }
   persistTabs.current = (carry = {}) => saveTabs(sid, {
@@ -420,8 +421,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     objectsChanged(qc, sid)
   }
   const openHit = (o: ObjRef, filters: FilterSet) => { addTab({ kind: 'table', obj: o, filters }) }
-  const newQuery = (text = '', autorun = false, q?: SavedRef) => {
-    const id = addTab({ kind: 'query', n: ++queries.current, text, autorun, fresh: true, ...(q && { name: q.Name, saved: { Path: q.Path, Name: q.Name, Folder: q.Folder, Shared: q.Shared } }) }); texts.current[id] = text
+  const newQuery = (text = '', autorun = false, q?: SavedRef, back?: boolean) => {
+    const id = addTab({ kind: 'query', n: ++queries.current, text, autorun, fresh: true, back, ...(q && { name: q.Name, saved: { Path: q.Path, Name: q.Name, Folder: q.Folder, Shared: q.Shared } }) }); texts.current[id] = text
   }
   const openBuilder = (first?: ObjRef) => { if (i.caps.QueryBuilder) addTab({ kind: 'builder', first }); else notify('The query builder needs an engine with SQL joins') }
   const openPage = (kind: 'diagram' | 'metrics' | 'assistant', focusOn?: ObjRef) => {

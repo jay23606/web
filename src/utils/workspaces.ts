@@ -50,6 +50,29 @@ export function saveTabs(sid: string, v: SavedTabs) {
   set(sessionStorage, TABS + sid, JSON.stringify({ ...s, tabs: s.tabs.map(capText) }))
 }
 
+// The tabs the server keeps for a connection's next session ([editor] auto_save_tabs). Another browser tab or the terminal saves its own
+// there too, so a save also says what this browser tab read or saved last (was): the server changes only that and keeps the rest.
+export type OpenTab = { kind: string; name?: string; text?: string; database?: string }
+const KNOWN = 'manydb-autosaved-'
+const known = new Map<string, OpenTab[]>() // sessionStorage has a copy, for a reload
+const sending = new Map<string, Promise<void>>()
+export function noteAutosaved(conn: string, list: OpenTab[]) {
+  known.set(conn, list)
+  set(sessionStorage, KNOWN + conn, null); set(sessionStorage, KNOWN + conn, JSON.stringify(list)) // no room: rather none than an old one
+}
+export const autosaved = (conn: string): OpenTab[] | undefined => { const l = known.get(conn) ?? json<unknown>(sessionStorage, KNOWN + conn, null); return Array.isArray(l) ? l : undefined }
+// autosave sends one list after the other: was is only right when the save before it has been answered
+export function autosave(conn: string, tabs: OpenTab[], put: (body: { was?: OpenTab[]; tabs: OpenTab[] }) => Promise<unknown>): Promise<void> {
+  const p = (sending.get(conn) ?? Promise.resolve()).then(async () => { await put({ was: autosaved(conn), tabs }); noteAutosaved(conn, tabs) })
+  sending.set(conn, p.catch(() => {}))
+  return p
+}
+// what of the open tabs is saved: with first the first editor, and those that came back from the last time (back) until they are closed
+export function toAutosave(mode: string, tabs: (OpenTab & { back?: boolean })[]): OpenTab[] {
+  const sql = tabs.filter((t) => t.kind === 'sql' && t.text?.trim())
+  return (mode === 'first' ? sql.filter((t, i) => i === 0 || t.back) : tabs.filter((t) => t.kind !== 'sql' || sql.includes(t))).map(({ back: _, ...t }) => t)
+}
+
 // connection name -> database it was showing, in the order they were opened
 export const lastWorkspaces = (): Record<string, string> => asRecord(json(localStorage, LAST, {}))
 export function noteWorkspace(name: string, database: string) { const l = lastWorkspaces(); if (l[name] !== database) { l[name] = database; set(localStorage, LAST, JSON.stringify(l)) } }
@@ -65,6 +88,7 @@ const PER_SCHEMA = ['manydb-er:', 'manydb-er-colors:'] // + name/database/schema
 export function renameConnection(from: string, to: string) {
   const o = openSessions(); if (o[from]) { set(sessionStorage, OPEN, JSON.stringify(rekey(o, from, to))) }
   const l = lastWorkspaces(); if (from in l) { set(localStorage, LAST, JSON.stringify(rekey(l, from, to))) }
+  const a = autosaved(from); if (a) noteAutosaved(to, a)
   let keys: string[] = []
   try { keys = Object.keys(localStorage) } catch { return } // storage blocked: nothing was kept
   const moved = keys.flatMap((k): [string, string][] => [
