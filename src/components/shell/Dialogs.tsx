@@ -18,10 +18,14 @@ import { WAITING, useSend } from '../../hooks/useSend'
 export { ask, askMatch, askSecret, confirm } from '../../utils/prompts'
 
 // openSession opens a saved connection. A password = "ask" connection answers 422 passwordRequired: the password is asked for here and the call retried.
-export async function openSession(name: string): Promise<SessionInfo> {
+// still: whether the user still waits for it (utils/going.ts). When not, no password is asked for in the middle of something else: it throws notWanted.
+export const notWanted = new Error('Cancelled')
+export const closeSession = (sid: string) => { api('DELETE', `/sessions/${sid}`).catch(() => {}) } // one that opened too late, or in vain
+export async function openSession(name: string, still: () => boolean = () => true): Promise<SessionInfo> {
   const open = (body: Record<string, string>) => api<SessionInfo>('POST', '/sessions', body)
   try { return await open({ Name: name }) } catch (e) {
     if (!(e instanceof ApiError && e.status === 422 && e.body.passwordRequired)) throw e
+    if (!still()) throw notWanted
     const pw = await askSecret(`Password for ${name}`)
     if (pw === null) throw new Error('Cancelled')
     return open({ Name: name, Password: pw })
@@ -30,8 +34,8 @@ export async function openSession(name: string): Promise<SessionInfo> {
 
 // openAgain opens a second session in the place of was, on the same database and schema: a connection opens on its default
 // database, where the tabs and their unsent changes would belong to other tables of the same names. It fails rather than land there.
-export async function openAgain(was: SessionInfo): Promise<SessionInfo> {
-  let at = await openSession(was.name)
+export async function openAgain(was: SessionInfo, still: () => boolean): Promise<SessionInfo> {
+  let at = await openSession(was.name, still)
   try {
     if (at.place !== was.place && !at.host) return at // another file or account has other databases; the caller asks before it goes there
     if (at.database !== was.database) at = await api<SessionInfo>('POST', `/sessions/${at.id}/database`, { Name: was.database })
@@ -162,7 +166,7 @@ export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: s
   }
   return (
     <Dialog title={`Send ${plan.statements.length} statement${plan.statements.length === 1 ? '' : 's'}?`} onClose={() => !busy && onClose()}>
-      <On sid={sid} />
+      <On sid={sid} text={onPlace(sid, plan.schema)} />
       {!!plan.warnings?.length && <ul className="m-0 mb-2.5 pl-4 text-ink-2" aria-label="Warnings">{plan.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
       <pre><Sql sid={sid} text={sql} /></pre>
       {!plan.transactions && <div className="text-ink-2">This database applies statements one at a time. If one fails, the ones before it stay applied.</div>}

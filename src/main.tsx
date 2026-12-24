@@ -13,6 +13,7 @@ import { SqlViewer, Workspace, viewerCode, workspaceCode } from './components/pa
 import { Loading, PATIENCE } from './components/shell/Part'
 import { Lock } from './components/shell/Lock'
 import { parseFilter } from './utils/links'
+import { choose } from './utils/going'
 import { warm } from './utils/warm'
 import { Prompts } from './components/shell/Dialogs'
 import { Approvals } from './components/shell/Approvals'
@@ -90,6 +91,7 @@ const queryLinkRoute = createRoute({
 })
 const viewer = createRoute({ getParentRoute: () => root, path: '/sql', ...after(viewerCode), component: SqlViewer })
 const router = createRouter({ routeTree: root.addChildren([home, session, tableLinkRoute, queryLinkRoute, viewer]) })
+router.subscribe('onBeforeNavigate', (e) => { if (e.pathChanged) choose() }) // another page, however it was reached: a slow answer for an earlier choice no longer goes anywhere
 declare module '@tanstack/react-router' { interface Register { router: typeof router } }
 
 // one React root per page: a hot update in development re-runs this module, and a second createRoot on the same element would stack a second app (and its key listeners) on the first
