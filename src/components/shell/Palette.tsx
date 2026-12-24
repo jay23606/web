@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { useReturnFocus } from './Layer'
+import { raiseModal } from '../../utils/keys'
 
 // found: a match whatever the label says (the server found it for the text). run gets true for alt+Enter: open the hit in a new tab
 export type PaletteItem = { group: string; label: string; detail?: string; found?: boolean; run: (newTab?: boolean) => void }
@@ -43,8 +44,9 @@ export function Palette({ items, onClose, title, placeholder = 'Tables, queries,
   // heard on the window, as Dialog does: a click on the list has taken the focus out of the field. First (capture), so nothing under it closes as well
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); close.current() } }
+    const lower = raiseModal(box.current)
     window.addEventListener('keydown', key, true)
-    return () => window.removeEventListener('keydown', key, true)
+    return () => { lower(); window.removeEventListener('keydown', key, true) }
   }, [])
   const trap = (e: React.KeyboardEvent) => { // Tab goes round between the field and Esc
     if (e.key !== 'Tab' || e.defaultPrevented) return

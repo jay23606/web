@@ -27,12 +27,29 @@ export function themedHex(c?: string): string | undefined {
   return (n && getComputedStyle(document.documentElement).getPropertyValue(`--c-${n}`).trim()) || c || undefined
 }
 
-/** onAccent is the text colour that reads best on the colour hex (#rrggbb): near-black or near-white, whichever has the higher WCAG contrast. */
-export function onAccent(hex: string) {
+/** luminance is the WCAG relative luminance (0 to 1) of #rrggbb, undefined for anything else. */
+function luminance(hex: string) {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
   if (!m) return undefined
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4))
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.187 ? '#16161e' : '#f6f5f1' // 0.187: both read equally well
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/** onAccent is the text colour that reads best on the colour hex (#rrggbb): near-black or near-white, whichever has the higher WCAG contrast. */
+export function onAccent(hex: string) {
+  const l = luminance(hex)
+  return l === undefined ? undefined : l > 0.187 ? '#16161e' : '#f6f5f1' // 0.187: both read equally well
+}
+
+/** onNotice is the text colour on a theme's notification_bg: the theme's own text where that has 4.5:1 on it, else black or
+ *  white, one of which always has. Undefined when the theme sets no notification_bg: the message is then drawn on the text colour. */
+export function onNotice(c: Record<string, string> | null | undefined) {
+  if (!c?.notification_bg) return undefined
+  const long = (v = '') => v.trim().replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i, '#$1$1$2$2$3$3') // a theme may write #rgb
+  const bg = luminance(long(c.notification_bg)), fg = luminance(long(c.fg))
+  if (bg === undefined) return c.fg || 'var(--ink)'
+  if (fg !== undefined && (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05) >= 4.5) return c.fg
+  return bg > 0.179 ? '#000000' : '#ffffff' // 0.179: both have 4.58:1
 }
 
 // applyTheme sets data-theme from theme.name (the server resolves named palettes to dark | light | auto; auto follows
@@ -57,6 +74,8 @@ export function applyTheme(t: Meta['theme'] | undefined, web?: Meta['web']) {
   // a selected cell is painted cell_selection, often the bright accent: its text takes the colour readable on it
   const selFg = t?.Colors?.sel_cell_fg || onAccent(t?.Colors?.cell_selection ?? '')
   selFg ? root.style.setProperty('--cell-selection-fg', selFg) : root.style.removeProperty('--cell-selection-fg')
+  const noticeFg = onNotice(t?.Colors)
+  noticeFg ? root.style.setProperty('--notification-fg', noticeFg) : root.style.removeProperty('--notification-fg')
   for (const [k, attr] of [['grid_line', 'data-grid-line'], ['cell_selection', 'data-cell-selection']] as const) t?.Colors?.[k] ? root.setAttribute(attr, '') : root.removeAttribute(attr)
   root.classList.toggle('scrollbars-auto', !!web?.autoHideScrollbars)
   web?.fontSize ? root.style.setProperty('--fs', web.fontSize + 'px') : root.style.removeProperty('--fs')
@@ -67,7 +86,7 @@ export function applyTheme(t: Meta['theme'] | undefined, web?: Meta['web']) {
 // The theme comes with /api/meta, after the first paint. What is worn now is kept for the script in index.html, which puts it on
 // before that paint, so a reload does not show the other theme first. That script reads the key and the shape written here.
 const LOOK = 'manydb-look'
-const LOOK_VARS = [...Object.values(VARS).flat(), ...PRESETS.map(([n]) => '--c-' + n), '--cell-selection-fg', '--fs', '--lh']
+const LOOK_VARS = [...Object.values(VARS).flat(), ...PRESETS.map(([n]) => '--c-' + n), '--cell-selection-fg', '--notification-fg', '--fs', '--lh']
 // data-theme and the variables applyTheme sets, not the pane sizes that are on the root too
 function lookOf(el: HTMLElement) {
   const vars: Record<string, string> = {}
