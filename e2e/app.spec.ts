@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { writeFileSync } from 'node:fs'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 // The connections the test server defines (e2e/server.mjs), in the order the page lists them (by name).
 const ORDER = ['frozen', 'locked', 'masked', 'shop']
@@ -864,6 +865,43 @@ test.describe('editing', () => {
     await expect(item(page, 'parts_in')).toBeVisible()
     await runSQL(page, 'drop table parts_in') // the schema diff test counts the tables
     await expect(page.getByRole('tab', { name: 'ok 1 drop table parts_in' })).toBeVisible()
+  })
+
+  test('import: a file dropped on the open dialog is the dialog\'s', async ({ page }, info) => {
+    await connect(page, 'shop')
+    await item(page, 'customers').click()
+    const file = (name: string, text: string) => { const f = info.outputPath(name); writeFileSync(f, text); return f }
+    const a = file('a.csv', 'name,city\nZed,Bern\n'), b = file('b.csv', 'name,city\nYan,Lima\nXia,Lyon\n'), png = file('c.png', 'x')
+    const cdp = await page.context().newCDPSession(page)
+    const drop = async (f: string, x: number, y: number) => { // a drag from the file manager
+      for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, x, y, data: { items: [], files: [f], dragOperationsMask: 1 } })
+    }
+    const on = async (l: Locator) => { const r = (await l.boundingBox())!; return [r.x + r.width / 2, r.y + r.height / 2] as const }
+    const dlg = page.getByRole('dialog', { name: 'Import into customers' }), field = dlg.getByLabel('File', { exact: true }), shown = () => field.evaluate((e: HTMLInputElement) => e.files?.[0]?.name)
+    await page.getByRole('button', { name: 'More actions', exact: true }).click()
+    await page.getByRole('menuitem', { name: /^Import/ }).click()
+    await drop(a, ...await on(field))
+    await expect(dlg).toHaveCount(1)
+    await expect(dlg.getByText('Preview of 1 row from a.csv')).toBeVisible()
+    expect(await shown()).toBe('a.csv')
+    await drop(b, ...await on(dlg.getByRole('heading'))) // anywhere on it
+    await expect(dlg).toHaveCount(1)
+    await expect(dlg.getByText('Preview of 2 rows from b.csv')).toBeVisible()
+    expect(await shown()).toBe('b.csv')
+    await drop(png, ...await on(dlg.getByRole('heading')))
+    await expect(dlg.getByText('Drop a CSV, JSON, SQL or Parquet file')).toBeVisible()
+    expect(await shown()).toBe('b.csv')
+    await dlg.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Export', exact: true }).first().click() // another dialog of the tab: nothing behind it takes the file, and the page stays
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await drop(a, ...await on(page.getByRole('dialog').getByRole('heading')))
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await expect(dlg).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await drop(a, ...await on(page.getByRole('grid', { name: 'Table data' }))) // the table itself still takes one
+    await expect(dlg.getByText('Preview of 1 row from a.csv')).toBeVisible()
   })
 
   test('import: the columns mapped by hand stay mapped when an option changes', async ({ page }) => {
