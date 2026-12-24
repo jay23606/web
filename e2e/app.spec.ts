@@ -1,8 +1,11 @@
 import { writeFileSync } from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { forgetTables } from './state'
 
 // The connections the test server defines (e2e/server.mjs), in the order the page lists them (by name).
 const ORDER = ['frozen', 'locked', 'masked', 'shop']
+
+test.beforeEach(({ request }) => forgetTables(request))
 
 // Each test closes the sessions it opened. The server holds at most 32 and frees idle ones only after ten minutes, so a
 // run that leaves them open (--repeat-each, a longer suite) would fail at the 33rd connect.
@@ -998,8 +1001,26 @@ test.describe('editing', () => {
     await expect(page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
     await page.keyboard.press('Escape')
     await columns.click()
-    await page.getByRole('checkbox', { name: 'id', exact: true }).check() // the choice is remembered per table: put it back
+    await page.getByRole('checkbox', { name: 'id', exact: true }).check()
     await expect(page.getByRole('button', { name: 'Add row' })).toBeVisible()
+  })
+
+  test('a column hidden just before the tab is closed, or the page left, stays hidden', async ({ page }) => {
+    await connect(page, 'shop')
+    const grid = page.getByRole('grid', { name: 'Table data' }), heads = grid.getByRole('columnheader')
+    const toggle = async (name: string) => { await page.getByRole('button', { name: /^Columns/ }).click(); await page.getByRole('checkbox', { name, exact: true }).click(); await page.keyboard.press('Escape') }
+    await item(page, 'orders').dblclick()
+    await expect(heads).toHaveCount(4)
+    await toggle('placed')
+    await expect(heads).toHaveCount(3)
+    await page.getByRole('button', { name: 'Close orders' }).click()
+    await expect(grid).toHaveCount(0)
+    await item(page, 'orders').dblclick()
+    await expect(heads).toHaveText([/id/, 'customer_id', 'total'])
+    await toggle('total')
+    await expect(heads).toHaveCount(2)
+    await page.reload()
+    await expect(heads).toHaveText([/id/, 'customer_id'])
   })
 
   test('a committed change is undone from the history, with a warning when the row changed since', async ({ page }) => {

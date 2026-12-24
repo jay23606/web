@@ -10,6 +10,8 @@ import { reformat } from '../../utils/jsonText'
 import { keepBreaks } from '../../utils/lineBreaks'
 import { draw, geomOf, wkt } from '../../utils/wkb'
 import { manyLines } from '../../utils/failure'
+import { hardToType, sqlParts } from '../../utils/bidi'
+import { markOrder } from '../../utils/visible'
 import { ACTIONS } from '../shell/ui'
 
 export type CellTarget = { row: string; col: string; readOnly?: boolean }
@@ -89,7 +91,7 @@ function Editor({ col, value, readOnly, onDone, imagePreview = true, decodeSpati
   const shown = mode === 'hex' ? hex : mode === 'base64' ? base64Of(hexBytes ?? orig) : mode === 'wkt' ? (geo ? wkt(geo) : '') : preview ? decoded(hexBytes ?? orig) : text
   const coloured = mode === 'text' && jsonLike && shown.length < 200000 // JSON is drawn in colour behind the text box, which keeps the typing
   const readOnlyView = !!readOnly || mode === 'base64' || mode === 'wkt' || (mode === 'text' && preview)
-  const long = useMemo(() => mode === 'text' && manyLines(preview ? shown : base), [mode, preview, preview ? shown : base]) // decided by what was opened, so the box does not change while it is typed in
+  const long = useMemo(() => { const t = preview ? shown : base; return mode !== 'text' ? '' : manyLines(t) ? 'high' : hardToType(t) ? (t.length > 700 || t.split('\n').length > 10 ? 'high' : 'low') : '' }, [mode, preview, preview ? shown : base]) // decided by what was opened, so the box does not change while it is typed in
   const [tall] = useState(() => start.length > 700 || start.split('\n').length > 10) // decided on open too: a short value gets a low box, a document a high one
   const keys = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !readOnly && !badHex) { e.preventDefault(); save() }
@@ -143,7 +145,7 @@ function Editor({ col, value, readOnly, onDone, imagePreview = true, decodeSpati
                 {drawing.lines.map((d, i) => <path key={'l' + i} d={d} fill="none" stroke="var(--accent)" strokeWidth={2} vectorEffect="non-scaling-stroke" />)}
                 {drawing.points.map(([x, y], i) => <circle key={'c' + i} cx={x} cy={y} r={drawing.r} fill="var(--accent)" />)}
               </svg></div>
-            : long ? <div className="bg-canvas min-h-[50vh] rounded-lg" onKeyDownCapture={keys}><LongText label={`Value of ${col}`} value={shown} readOnly={readOnlyView} onChange={setText} /></div>
+            : long ? <div className={`bg-canvas rounded-lg ${long === 'high' ? 'min-h-[50vh]' : ''}`} onKeyDownCapture={keys}><LongText low={long === 'low'} json={jsonLike} label={`Value of ${col}`} value={shown} readOnly={readOnlyView} onChange={setText} /></div>
             : <div className="relative bg-canvas rounded-lg">
               {/* the colours lie under the text field, which cannot set a word apart: the colours must not either */}
               {coloured && <div ref={layer} aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none [&_bdi]:[unicode-bidi:normal] font-mono text-body leading-[1.6] px-3 pt-2.5 pb-[26px] border border-transparent whitespace-pre" dangerouslySetInnerHTML={{ __html: colour(shown, null) + '\n' }} />}
@@ -154,7 +156,7 @@ function Editor({ col, value, readOnly, onDone, imagePreview = true, decodeSpati
       {(badHex || refused) && <div role="alert" className="mt-2 text-del">{badHex || refused}</div>}
       <div className="flex items-center gap-1.5 flex-wrap mt-3">
         <button className="btn-ghost" onClick={saveFile}>Save to file…</button>
-        <button className="btn-ghost" onClick={() => openInWindow(col, mode === 'tree' ? text : shown)} title="Show this value in a window of its own">Open in window</button>
+        <button className="btn-ghost" onClick={() => openInWindow(col, jsonLike && (mode === 'tree' || mode === 'text') ? sqlParts(markOrder(text), 'mongo') : markOrder(shown))} title="Show this value in a window of its own">Open in window</button>
         {!readOnly && <label className="inline-flex"><input type="file" className="sr-only peer" aria-label="Load from file" onChange={(e) => { load(e.target.files?.[0]); e.target.value = '' }} /><span className="btn-ghost border border-transparent rounded-md font-medium leading-5 cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-accent">Load from file…</span></label>}
         {!readOnly && <span className="ml-auto whitespace-nowrap text-ink-2 font-mono text-small">{mode === 'hex' || bin ? `${hexBytes?.length ?? 0} bytes` : `${shown.length} characters`}</span>}
       </div>

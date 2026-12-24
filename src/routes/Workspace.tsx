@@ -40,7 +40,7 @@ import { Layer, MENU, at as place, menuKeys, useReturnFocus } from '../component
 import { copyText } from '../utils/copy'
 import { choose } from '../utils/going'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
-import { MODAL, Machine, canon, contextOf, display, focusTab, inTextField, keyForModal, keysLocked, modalOpen, moveFocus, noteFocus } from '../utils/keys'
+import { MODAL, Machine, canon, contextOf, display, focusTab, inTextField, keyForModal, keysLocked, modalOpen, moveFocus, noteFocus, offered } from '../utils/keys'
 import { stopSends } from '../hooks/useSend'
 import { carriedOf, hold, otherServer, reconnectText, stopsText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
@@ -51,6 +51,7 @@ import { dropPrompt } from '../utils/prompts'
 import { Icon, type IconName } from '../components/shell/Icon'
 import { Favicon } from '../components/shell/Mark'
 import { themed, themedHex, onAccent } from '../utils/theme'
+import { visible } from '../utils/visible'
 
 // a deep link: /s/<sid>/t/<schema>/<table>?db=…&filter=… opens that table, /s/<sid>/q/<saved query> opens that query
 export type Target = { kind: 't'; schema: string; table: string; database?: string; filter?: FilterSet } | { kind: 'q'; path: string }
@@ -1018,7 +1019,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {recentDlg && <RecentDialog onClose={() => setRecentDlg(false)} onPick={(e) => openRecentFile(e).then(withFile, (e) => notify(e.message))} />}
       {palette && <PaletteHost sid={sid} info={i} dbs={dbs.data?.databases ?? []} bindings={bindings} onTable={(o, nt) => openObj(o, true, undefined, !!nt)} onSql={newQuery} onDb={switchDb} onAction={(a) => act.current(a)} onNotify={notify} onClose={() => setPalette(false)} />}
       {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => { const closed = afterPlan(plan.then); setPlan(null); objectsChanged(qc, sid); qc.invalidateQueries(); notify(closed ? `Changes sent.${closed}` : 'Changes sent') }} />}
-      {pending && machine.current && <WhichKey prefix={km!.prefix} ctx={pending} keys={machine.current.bindings(pending)} help={km!.bindings.find((b) => b.Action === 'help' && !b.NoPrefix)?.Key} supported={supported} />}
+      {pending && machine.current && <WhichKey prefix={km!.prefix} ctx={pending} keys={machine.current.bindings(pending).filter(offered())} help={km!.bindings.find((b) => b.Action === 'help' && !b.NoPrefix)?.Key} supported={supported} />}
       {tool === 'search' && <SearchDialog sid={sid} info={i} onClose={() => setTool('')} onOpen={openHit} />}
       {tool === 'users' && <UsersDialog sid={sid} info={i} onPlan={setPlan} onClose={() => setTool('')} />}
       {(tool === 'backup' || tool === 'restore') && <BackupDialog sid={sid} info={i} restore={tool === 'restore'} notify={notify} onClose={() => setTool('')} />}
@@ -1038,12 +1039,12 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {toast && (
         // above the status bar and a tab's footer, so its row count, paging and Load more stay in reach
         <div className="fixed bottom-[68px] max-[760px]:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2 bg-[var(--notification-bg,var(--ink))] text-[var(--notification-fg,var(--canvas))] py-1.5 pr-1.5 pl-3.5 rounded-lg z-[60] font-medium max-w-[min(720px,90vw)] shadow-pop motion-safe:animate-rise" role="status">
-          <span className="flex-1 min-w-0">{toast.split('\n').slice(0, 2).map((l, k) => <span key={k} className={k ? 'block truncate font-normal' : toast.includes('\n') ? 'block' : 'block truncate'}>{clip(l.trim(), 140)}</span>)}</span>
+          <span className="flex-1 min-w-0">{toast.split('\n').slice(0, 2).map((l, k) => <span key={k} className={k ? 'block truncate font-normal' : toast.includes('\n') ? 'block' : 'block truncate'}>{visible(clip(l.trim(), 140))}</span>)}</span>
           {(toast.length > 140 || toast.includes('\n')) && <button className={TOAST_GHOST} onClick={() => setDetails(toast)}>Details</button>}
           <button className={TOAST_GHOST} onClick={() => setToast('')} aria-label="Dismiss"><Icon n="x" /></button>
         </div>
       )}
-      {details && <Dialog title="Details" onClose={() => setDetails('')}><pre>{details}</pre><div className={ACTIONS}><button onClick={() => navigator.clipboard?.writeText(details)}>Copy</button><button className="btn-primary" onClick={() => setDetails('')}>Close</button></div></Dialog>}
+      {details && <Dialog title="Details" onClose={() => setDetails('')}><pre>{visible(details)}</pre><div className={ACTIONS}><button onClick={() => navigator.clipboard?.writeText(details)}>Copy</button><button className="btn-primary" onClick={() => setDetails('')}>Close</button></div></Dialog>}
     </div>
   )
 }
@@ -1166,10 +1167,11 @@ function PaletteHost({ sid, info, dbs, bindings, onTable, onSql, onDb, onAction,
 export function Help({ km, onClose }: { km: Meta['keymap']; onClose: () => void }) {
   const [q, setQ] = useState('')
   const [ctx] = useState(contextOf) // read before the search box takes focus
+  const [has] = useState(offered)
   const ctxs = ctx === 'global' ? ['global'] : [ctx, 'global']
   const t = q.trim().toLowerCase()
   const hit = (b: Meta['keymap']['bindings'][number]) => !t || b.Desc.toLowerCase().includes(t) || b.Key.toLowerCase().includes(t) || b.Action.includes(t.replace(/\s+/g, '_'))
-  const n = km.bindings.filter((b) => ctxs.includes(b.Context) && hit(b)).length
+  const n = km.bindings.filter((b) => ctxs.includes(b.Context) && has(b) && hit(b)).length
   return (
     <Dialog title="Key bindings" onClose={onClose} wide>
       <div className="sticky top-0 z-10 -mx-[18px] px-[18px] pb-2 bg-panel"><p className="text-ink-2 mt-0 mb-2.5 text-pretty">Press <kbd>{display(km.prefix)}</kbd> then a key. <kbd>Esc</kbd> cancels, pressing the prefix twice sends it to the page. Greyed bindings only exist in the terminal UI.</p>
@@ -1177,7 +1179,7 @@ export function Help({ km, onClose }: { km: Meta['keymap']; onClose: () => void 
       {t && !n && <p className="text-ink-2 my-2">No binding matches.</p>}
       <div className="columns-[400px] gap-x-8">
         {ctxs.map((c) => {
-          const list = km.bindings.filter((b) => b.Context === c && hit(b))
+          const list = km.bindings.filter((b) => b.Context === c && has(b) && hit(b))
           return list.length ? (
             <section key={c}>
               <h3 className="mt-3 mb-1.5 text-caption font-semibold text-ink-3 break-after-avoid">{c[0].toUpperCase() + c.slice(1)}</h3>
