@@ -622,3 +622,27 @@ test('in forced colours the cursor, a changed cell, the open tab and table, and 
   await page.keyboard.press('Escape')
   await staged.getByRole('button', { name: 'Undo' }).click()
 })
+
+test('the documents of a page of large values are read when the JSON view or a copy of a row needs them', async ({ page }) => {
+  await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) s.caps.Document = true; await r.fulfill({ response: a, json: s }) })
+  const asked: string[] = []
+  await page.route(/\/rows$/, async (r) => { // SQLite has no documents: they are played
+    const q = r.request().postDataJSON(), a = await r.fetch(), page = await a.json()
+    const docs = page.cells.map((c: (string | null)[]) => JSON.stringify({ id: Number(c[0]), name: c[1] })) // no email and no city: they only read as NULL
+    asked.push(q.onlyDocs ? 'docs' : q.leaveLargeDocs ? 'page' : 'whole')
+    await r.fulfill({ response: a, json: q.onlyDocs ? { docs: ['{"only":"docs"}'], cells: [], columns: [] } : q.leaveLargeDocs ? { ...page, docsLeft: true } : { ...page, docs } })
+  })
+  await connect(page)
+  await item(page, 'customers').click()
+  const grid = page.getByRole('grid', { name: 'Table data' })
+  await expect(cell(grid, 1, 1)).toHaveText('Bob')
+  expect(asked).toEqual(['page'])
+  await cell(grid, 1, 1).click()
+  await page.getByRole('button', { name: 'Duplicate', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Staged changes' })).toContainText('name = Bob')
+  await expect(page.getByRole('region', { name: 'Staged changes' })).not.toContainText('email') // the document does not have the field
+  expect(asked).toEqual(['page', 'whole'])
+  await page.keyboard.press('Control+d'); await page.keyboard.press('Shift+J')
+  await expect(page.locator('[data-ctx=json]')).toContainText('"only": "docs"')
+  expect(asked).toEqual(['page', 'whole', 'docs'])
+})

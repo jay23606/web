@@ -49,6 +49,7 @@ const NO_UNDO = 'The structure draft has no undo steps: change the field back, o
 // a name or value in the list of staged changes, kept apart from its neighbours (utils/bidi.ts)
 const told = (v: string | null | undefined, max = 2000) => apart(markOrder(clip(v ?? 'NULL', max)))
 const NO_COLUMNS: Column[] = [] // one array for all renders: the structure draft starts again with a new one
+const NO_DOCS: string[] = []
 // one half of the table toolbar: its groups are apart as a toolbar's are
 const HALF = 'flex flex-wrap items-center gap-x-4 gap-y-1.5 max-[760px]:gap-x-1.5'
 type View = 'data' | 'structure' | 'json' | 'tree' | 'ddl'
@@ -168,7 +169,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     // A sort that the server refuses must not take the rows away, nor lock a table that has it saved: the page is read once more in the
     // order it had, and the sort is dropped when that works (below). When it fails too, it was not the sort: the first error counts.
     queryFn: async ({ signal }): Promise<ResultData & { refused?: { sort: Sort[]; offset: number; why: string } }> => {
-      const read = (s: Sort[], at: number) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort: s, columns: hidden.length ? visible : [], limit, offset: at }, signal)
+      const read = (s: Sort[], at: number) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort: s, columns: hidden.length ? visible : [], limit, offset: at, leaveLargeDocs: true }, signal)
       try { return await read(sort, offset) } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 400 || liveSort(sort, cols.data ?? [])) throw e
         const back = sortBack({ sort, filters, limit, offset }, readWith.current)
@@ -179,6 +180,13 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     },
     enabled: ready && cols.isSuccess, placeholderData: keepPreviousData, gcTime: 0,
   })
+  // the documents of a page of large values are read when a view shows them: they are all of the cells once more
+  const docsQ = useQuery({
+    queryKey: ['docs', sid, obj, filters, sort, hidden, offset, limit, nonce, own],
+    queryFn: ({ signal }) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort, columns: hidden.length ? visible : [], limit, offset, onlyDocs: true }, signal),
+    enabled: (view === 'json' || view === 'tree') && !!rowsQ.data?.docsLeft && !rowsQ.isPlaceholderData, gcTime: 0,
+  })
+  const docs = (rowsQ.data?.docsLeft ? docsQ.data?.docs : rowsQ.data?.docs) ?? NO_DOCS
   useHeldResults(sid, rowsQ.data?.resultId ? [rowsQ.data.resultId] : [])
   useEffect(() => {
     if (!rowsQ.data || rowsQ.isPlaceholderData) return
@@ -350,16 +358,17 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const nMarked = marked.size ? rows.reduce((n, r) => n + (marked.has(r.key) ? 1 : 0), 0) : 0 // of the rows that are there: a new row that was taken back keeps no mark
   const duplicate = async () => {
     if (!picked.length || !res) return
-    // with hidden columns the page does not have the whole of a loaded row: it is read again with all of them, or the copy would lack their values
+    // with hidden columns, or without its documents, the page does not have the whole of a loaded row: it is read again, or the copy would lack
+    // values or their types
     const loaded = picked.filter((r) => r.state !== 'new'), whole = new Map<string, { vals: Insert['vals']; like?: string }>()
-    if (hidden.length && loaded.length) {
+    if ((hidden.length || res.docsLeft) && loaded.length) {
       try {
         const full = await api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort, columns: [], limit, offset })
         if (full.resultId) beacon(`/sessions/${sid}/results/${full.resultId}`)
         const at = wholeRows(res.columns, loaded.map((r) => r.cells), full), rest = full.columns.map((c) => ({ ...c, auto: c.auto || res.columns.some((s) => s.name === c.name) })) // auto: not taken from here
         if (at.includes(-1)) return notify('Not duplicated: a row is not the same on the server any more. Reload the table')
         loaded.forEach((r, i) => whole.set(r.key, { vals: dupVals(rest, full.cells[at[i]], undefined, show, full.docs?.[at[i]]), like: full.docs?.[at[i]] }))
-      } catch (e) { return notify(`Not duplicated: the hidden columns could not be read: ${e instanceof Error ? e.message : String(e)}`) }
+      } catch (e) { return notify(`Not duplicated: the whole rows could not be read: ${e instanceof Error ? e.message : String(e)}`) }
     }
     record()
     const add = picked.map((r): Insert => {
@@ -762,8 +771,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
           imagePreview={cfg<boolean>(meta, 'table', 'imagePreview', true) !== false} decodeSpatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
           onDone={(v, move) => { setCell(null); if (v !== undefined) onEdit(cell.row, cell.col, v); if (move) nextCell(cell, move) }} /> : null
       })()}
-      {view === 'json' && <JsonView docs={res?.docs ?? []} />}
-      {view === 'tree' && <Tree docs={res?.docs ?? []} />}
+      {docsQ.isError && (view === 'json' || view === 'tree') && <div className="p-3 text-del" role="alert">{docsQ.error.message}</div>}
+      {docsQ.isFetching && <div className="p-3 text-ink-2" role="status">Reading the documents…</div>}
+      {view === 'json' && <JsonView docs={docs} />}
+      {view === 'tree' && <Tree docs={docs} />}
       {view === 'ddl' && <Ddl sid={sid} refQ={refQ} nonce={nonce} />}
       {view === 'structure' && obj.Kind === 'table' && designer && <StructureEditor sid={sid} caps={info.caps} obj={obj} notify={notify} onPlan={toolPlan} columns={cols.data ?? (cols.isSuccess ? NO_COLUMNS : undefined)} total={total} section={section} selected={structCol} onSelect={setStructCol} nonce={nonce} ctl={structCtl} onDirty={setStructDirty} onSql={onSql} />}
       {view === 'structure' && !(obj.Kind === 'table' && designer) && <Structure sid={sid} refQ={refQ} caps={info.caps} columns={cols.data ?? []} section={section} obj={obj} total={total} notify={notify} onPlan={toolPlan} selected={structCol} onSelect={setStructCol} onEdit={(c) => setColForm(c)} onSql={onSql} />}
