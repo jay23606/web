@@ -124,3 +124,19 @@ test('The prefix keys act on the structure draft while it shows, not on the rows
   await page.getByRole('menuitemradio', { name: 'Data' }).click()
   await expect(page.getByRole('button', { name: 'Undo change to new row' })).toBeVisible() // the staged row is still there
 })
+
+test('a new table starts with a type of the engine, although the list of types arrives after the dialog', async ({ page }) => {
+  await page.route('**/datatypes', async (r) => { await new Promise((ok) => setTimeout(ok, 500)); await r.continue() })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // shop
+  await expect(item(page, 'customers')).toBeVisible()
+  await item(page, 'customers').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'New table…' }).click()
+  await page.getByRole('dialog').getByRole('textbox').fill('fresh')
+  await page.keyboard.press('Enter')
+  await expect(page.getByLabel('Column 1 type')).toHaveValue('INTEGER')
+  await page.getByLabel('Column 1 name').fill('key')
+  await page.getByRole('dialog').getByRole('button', { name: 'Add column' }).click()
+  await expect(page.getByLabel('Column 1 name')).toHaveValue('key')
+  await expect(page.getByLabel('Column 2 type')).toHaveValue('INTEGER')
+})
