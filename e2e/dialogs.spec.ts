@@ -20,8 +20,9 @@ const anything = async (page: Page, label: string) => {
   await page.getByRole('option', { name: label }).first().click()
 }
 // a server with accounts and processes is played: the test server is SQLite, which has neither
+// refused: menus.Refused, which the server answers from the real engine
 async function played(page: Page) {
-  await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) Object.assign(s.caps, { Users: true, ProcessList: true }); await r.fulfill({ response: a, json: s }) })
+  await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) { Object.assign(s.caps, { Users: true, ProcessList: true }); delete s.refused }; await r.fulfill({ response: a, json: s }) })
   await page.route(/\/users$/, (r) => r.fulfill({ json: { supported: true, users: [{ Name: 'reporting_readonly', Host: '%', Attrs: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'], Grants: [{ Object: 'shop.customers', Privs: ['SELECT', 'INSERT', 'UPDATE'] }] }] } }))
   await page.route(/\/processes$/, (r) => r.fulfill({ json: { supported: true, processes: [{ id: '4711', user: 'reporting_readonly', db: 'warehouse', state: 'idle in transaction', elapsedMs: 1200, query: 'SELECT country, count(*) FROM orders JOIN customers ON customers.id = orders.customer_id GROUP BY country', ends: 'runs nothing: Kill ends the session and rolls its transaction back' }] } }))
   await page.route(/\/processes\/kill$/, (r) => r.fulfill({ status: 409, json: { error: 'wrong password', gate: { confirm: true, password: true } } }))
@@ -118,10 +119,14 @@ test('a diagram that is restored behind another tab is fitted when it is shown',
   await expect(zoom).toHaveText(fitted!)
 })
 
+// SQLite has no backup tool: that the engine has one is played
+const withBackup = (page: Page) => page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); delete s.refused?.backup; delete s.refused?.restore; await r.fulfill({ response: a, json: s }) })
+
 test('a restore is asked about: no number of Enters in the File field runs it', async ({ page }) => {
   const sent: { Run: boolean }[] = [] // the server's answers are played: nothing is restored
   await page.route(/\/sessions\/[^/]+\/restore$/, (r) => { const b = r.request().postDataJSON(); sent.push(b); return r.fulfill({ json: { display: 'psql -f nightly.sql shop', tool: { Name: 'psql', Path: '/bin/psql', Found: true }, gate: { confirm: false, password: false }, levelLabel: 'Silent Mode', ...(b.Run ? { job: 'j1' } : {}) } }) })
   const runs = () => sent.filter((b) => b.Run).length
+  await withBackup(page)
   await connect(page)
   await anything(page, 'restore database')
   const dialog = page.getByRole('dialog', { name: 'Restore database' }), asked = page.getByRole('dialog', { name: /^Restore into .* on shop\?$/ })
@@ -142,6 +147,7 @@ test('a restore is asked about: no number of Enters in the File field runs it', 
 
 test('a restore into a new database is asked about by that name, not by the open one', async ({ page }) => {
   await page.route(/\/sessions\/[^/]+\/restore$/, (r) => r.fulfill({ json: { display: 'psql -f nightly.sql', tool: { Name: 'psql', Path: '/bin/psql', Found: true }, gate: { confirm: false, password: false }, levelLabel: 'Silent Mode', create: [{ Text: 'CREATE DATABASE "fresh"' }] } }))
+  await withBackup(page)
   await connect(page)
   await anything(page, 'restore database')
   const dialog = page.getByRole('dialog', { name: 'Restore database' })
@@ -219,7 +225,7 @@ test('nothing throws a change away, or the tab it is in, while it is being sent'
     await act()
     await expect(said, what).toBeVisible()
     await expect(page.getByRole('dialog'), what).toHaveCount(0) // and no question whether to discard it
-    await page.evaluate(() => document.querySelector<HTMLElement>('[aria-label=Dismiss]')?.click()) // it may just have gone by itself
+    await page.getByRole('button', { name: 'Dismiss' }).click()
   }
   await edit(table.getByRole('gridcell', { name: 'Ann', exact: true }))
   await staged.getByRole('button', { name: 'Send changes' }).click()
@@ -250,4 +256,20 @@ test('nothing throws a change away, or the tab it is in, while it is being sent'
   await refused('undo in the result', () => bar.getByRole('button', { name: 'Undo', exact: true }).click())
   answer()
   await expect(page.getByText('Changes sent', { exact: true })).toBeVisible()
+})
+
+test('a message that is said again stays its full time from then', async ({ page }) => {
+  await connect(page)
+  await page.getByRole('treeitem', { name: 'customers', exact: true }).last().click()
+  await page.getByRole('grid', { name: 'Table data' }).getByRole('gridcell', { name: 'Ann', exact: true }).click()
+  const said = page.getByText('Nothing to undo', { exact: true }), undo = () => key(page, 'z')
+  await undo()
+  await expect(said).toBeVisible()
+  await said.evaluate((el) => { el.id = 'first' })
+  await page.waitForTimeout(2500)
+  await undo()
+  await expect(page.locator('#first')).toHaveCount(0) // a new element: a screen reader reads it again
+  await page.waitForTimeout(2000) // the first one's time is over
+  await expect(said).toBeVisible()
+  await expect(said).toHaveCount(0)
 })

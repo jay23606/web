@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api, keepsFields, qs, upload, watchJob, type Column, type Gate, type Job, type ObjRef, type SessionInfo } from '../../utils/api'
 import { previewLength } from '../../utils/forms'
+import { DATA_FILES, importable } from '../../utils/dropped'
 import { CHECK, FIELD, FRAME, HINT, LABEL, TABLE } from './form'
 import { Dialog, GateFields, On } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
@@ -36,7 +37,8 @@ export function withPicked(auto: Record<string, string>, picked: Record<string, 
   return { mapping: Object.fromEntries(Object.keys(auto).map((c) => [c, Object.hasOwn(picked, c) && ok(c) ? picked[c] : auto[c]])), lost: Object.keys(picked).filter((c) => !ok(c)) }
 }
 
-const FILES = /\.(csv|tsv|txt|json|sql|parquet|pq|gz)$/i
+type Preview = { columns: string[]; rows: string[][]; likelyDelimiter?: string; delimiterNote?: string }
+
 const sourceOf = (file: string) => (/\.json(\.gz)?$/i.test(file) ? 'json' : /\.sql(\.gz)?$/i.test(file) ? 'sql' : /\.(parquet|pq)$/i.test(file) ? 'parquet' : 'csv')
 
 // `file` starts the dialog with a file dropped on the table (the drop zones live in the grid and the sidebar).
@@ -47,6 +49,8 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, before, 
   const [source, setSource] = useState(dropped ? sourceOf(dropped.name) : 'csv')
   const [header, setHeader] = useState(true)
   const [delimiter, setDelimiter] = useState('')
+  const [delimNote, setDelimNote] = useState('') // what the server says when the file seems to have another delimiter
+  const asked = useRef<File | null>(null) // the file whose delimiter was put in the field once: what is there afterwards is the user's
   const [encoding, setEncoding] = useState('utf-8')
   const [matchBy, setMatch] = useState('') // how file columns find table columns: both | name | order
   const match = matchBy || (source === 'csv' && !header ? 'order' : 'name') // by position only when the file has no names: a value in the wrong column is worse than one left out
@@ -70,6 +74,15 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, before, 
   const noKey = info.data?.caps.Dialect === 'partiql' || info.data?.caps.Dialect === 'elasticsearch' // DynamoDB cannot create a table without its key, Elasticsearch an index without its mapping
   const tcols = (cols.data ?? []).map((c) => c.Name)
 
+  // otherDelimiter shows the note of a preview, and answers whether the field got the likely delimiter, which reads the preview again
+  const otherDelimiter = (p: Partial<Preview> | null) => {
+    const likely = p?.likelyDelimiter
+    if (!likely) { if (asked.current !== file) setDelimNote(''); return false }
+    if (asked.current === file) { setDelimNote(p.delimiterNote ?? ''); return false }
+    asked.current = file
+    setDelimNote(`${p.delimiterNote} The field Delimiter has it now.`); setDelimiter(likely); setPrev(null); setErr('')
+    return true
+  }
   useEffect(() => {
     if (!file) return
     const t = setTimeout(async () => {
@@ -79,9 +92,9 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, before, 
           const head = file.slice(0, 1 << 20)
           body = /^utf-?16/i.test(encoding) ? head : head.slice(0, previewLength(new Uint8Array(await head.arrayBuffer())))
         }
-        const p = await api<{ columns: string[]; rows: string[][] }>('POST', `${base}/import/preview`, upload({ source, header, delimiter, encoding, null_as: nullAs || undefined, empty_is_null: emptyNull, keep_formula_quote: keepQuote }, body))
-        setPrev(p); setErr('')
-      } catch (e) { setPrev(null); setErr(msg(e)) }
+        const p = await api<Preview>('POST', `${base}/import/preview`, upload({ source, header, delimiter, encoding, null_as: nullAs || undefined, empty_is_null: emptyNull, keep_formula_quote: keepQuote }, body))
+        if (!otherDelimiter(p)) { setPrev(p); setErr('') }
+      } catch (e) { if (!otherDelimiter(e instanceof ApiError ? e.body : null)) { setPrev(null); setErr(msg(e)) } }
     }, 250)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -91,7 +104,7 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, before, 
 
   const pick = async (f: File | undefined) => {
     if (!f) return
-    setFileName(f.name); setSource(sourceOf(f.name)); setFile(f); setPicks({})
+    setFileName(f.name); setSource(sourceOf(f.name)); setFile(f); setPicks({}); setDelimNote('')
   }
   // a file dropped anywhere on the dialog is as good as one picked in its field, and nothing behind the dialog hears of it
   const field = useRef<HTMLInputElement>(null)
@@ -101,7 +114,7 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, before, 
     if (!f) return
     e.preventDefault(); e.stopPropagation()
     if (running) return
-    if (!FILES.test(f.name)) return setErr('Drop a CSV, JSON, SQL or Parquet file')
+    if (!importable(f.name)) return setErr(`Drop a ${DATA_FILES}`)
     const one = new DataTransfer(); one.items.add(f); if (field.current) field.current.files = one.files // the field shows its name
     setErr(''); pick(f)
   }
@@ -150,7 +163,8 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, before, 
         </div>
         {source !== 'sql' && <label className={ROW}><span className={LABEL}>Encoding</span> <Select className={FIELD} look="choice" aria-label="Encoding" value={encoding} onChange={setEncoding} options={ENCODINGS} /></label>}
           {source === 'csv' && <>
-            <label className={ROW}><span className={LABEL}>Delimiter</span> <input className="w-14" aria-label="Delimiter" placeholder="," value={delimiter} maxLength={1} onChange={(e) => setDelimiter(e.target.value)} /></label>
+            <label className={ROW}><span className={LABEL}>Delimiter</span> <input className="w-14" aria-label="Delimiter" placeholder="," value={delimiter} maxLength={1} onChange={(e) => { setDelimiter(e.target.value); setDelimNote('') }} />{delimiter === '\t' && <span className="text-ink-2">tab</span>}</label>
+            {delimNote && <div className="text-edit text-small mt-1.5 wrap-anywhere" role="status">{delimNote}</div>}
             <label className={CHECK}><input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} />Header row</label>
           </>}
         {source !== 'sql' && <>

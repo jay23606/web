@@ -48,6 +48,16 @@ export async function openAgain(was: SessionInfo, still: () => boolean): Promise
   }
 }
 
+// focusInto gives the focus to what took the place of a control that had it and went away (Try again), unless the part took it itself or the user moved on.
+export function focusInto(box: HTMLElement | null) {
+  const at = document.activeElement
+  if (!box || (at && at !== document.body)) return
+  const first = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].find((x) => x.getClientRects().length && x.role !== 'separator') // not the edge that sizes the part
+  if (first) return first.focus()
+  const el = box.firstElementChild // nothing in it takes the focus: the part itself does, with no ring, as it is not a control
+  if (el instanceof HTMLElement) { el.tabIndex = -1; el.style.outline = 'none'; el.focus() }
+}
+
 export const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
 
 const stack: object[] = [] // the open dialogs, the top-most last: Escape closes only that one

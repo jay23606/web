@@ -8,9 +8,9 @@ import { ACTIONS } from '../shell/ui'
 
 const TEXT = 20_000, BYTES = 4096 // what is shown of the start
 
-type Props = { col: string; value: string | null; loaded: string | null; readOnly?: boolean; imagePreview?: boolean; onDone: (v: Val | undefined) => void; onAll?: () => void }
+type Props = { col: string; value: string | null; loaded: string | null; readOnly?: boolean; note?: string; imagePreview?: boolean; onDone: (v: Val | undefined) => void; onAll?: () => void }
 
-export function LargeValue({ col, value, loaded, readOnly, imagePreview = true, onDone, onAll }: Props) {
+export function LargeValue({ col, value, loaded, readOnly, note, imagePreview = true, onDone, onAll }: Props) {
   const [file, setFile] = useState(loaded) // the value of the file that was loaded; null = none
   const v = file ?? value ?? ''
   const bin = useMemo(() => isBinCell(v), [v]), n = bin ? (v.length - 2) / 2 : v.length
@@ -44,6 +44,7 @@ export function LargeValue({ col, value, loaded, readOnly, imagePreview = true, 
   const all = bin ? n <= BYTES : v.length <= TEXT // a small file took the place of the value
   return (
     <Dialog wide="mid" title={readOnly ? col : `Edit ${col}`} onClose={() => onDone(undefined)} onOutside={outside}>
+      {note && <p className="m-0 mb-2 text-ink-2" role="status">{note}</p>}
       <div className="flex items-center gap-2 mb-2.5 flex-wrap">
         {bin && <div role="group" aria-label="View" className="seg">
           {(['text', 'hex', ...(picture ? ['image' as const] : [])] as const).map((m) => <button key={m} aria-pressed={mode === m} onClick={() => setPicked(m)}>{m[0].toUpperCase() + m.slice(1)}</button>)}
