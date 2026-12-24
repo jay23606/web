@@ -23,7 +23,8 @@ const pretty = (t: string) => {
   return (s.length > 1 && (s[0] === '{' || s[0] === '[') ? reformat(s, 2) : null) ?? t
 }
 
-type Props = { col: string; value: string | null; readOnly?: boolean; onDone: (v: Val | undefined, move?: 1 | -1) => void; imagePreview?: boolean; decodeSpatial?: boolean }
+// note says why the cell cannot be edited right now
+type Props = { col: string; value: string | null; readOnly?: boolean; note?: string; onDone: (v: Val | undefined, move?: 1 | -1) => void; imagePreview?: boolean; decodeSpatial?: boolean }
 
 // CellEditor opens one cell. A large value shows its start, size and type (LargeValue), and all of it only when it is asked for.
 export function CellEditor(p: Props) {
@@ -39,7 +40,7 @@ export function CellEditor(p: Props) {
 // Text / Hex switches the view (hex is editable); binary bytes show as UTF-8 text, read-only.
 // move: the Tab key saved the cell and wants the editor on the next (1) or previous (-1) cell
 // large: a large value of which all was asked for
-function Editor({ col, value, readOnly, onDone, imagePreview = true, decodeSpatial = true, large, onLarge }: Props & { large: boolean; onLarge: (v: string) => void }) {
+function Editor({ col, value, readOnly, note, onDone, imagePreview = true, decodeSpatial = true, large, onLarge }: Props & { large: boolean; onLarge: (v: string) => void }) {
   const [imgBad, setImgBad] = useState(false) // the bytes look like an image (magic number) but the browser cannot decode them
   const [forceBin, setForceBin] = useState(false) // a binary file was loaded into a cell that held text
   const origBin = useMemo(() => isBinCell(value), [value]), bin = origBin || forceBin
@@ -119,6 +120,7 @@ function Editor({ col, value, readOnly, onDone, imagePreview = true, decodeSpati
   }
   return (
     <Dialog wide="mid" title={readOnly ? col : `Edit ${col}`} onClose={() => onDone(undefined)} onOutside={outside}>
+      {note && <p className="m-0 mb-2 text-ink-2" role="status">{note}</p>}
       {value === null && <p className="m-0 mb-2 text-ink-2">This cell is NULL.</p>}
       <div className="flex items-center gap-2 mb-2.5 flex-wrap">
         <div role="group" aria-label="View" className="seg">
