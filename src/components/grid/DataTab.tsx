@@ -8,6 +8,7 @@ import { Select } from '../shell/Select'
 import { Sql } from '../shell/Sql'
 import { apart } from '../../utils/bidi'
 import { markOrder } from '../../utils/visible'
+import { gridNames } from '../../utils/columns'
 import { FilterBar } from './FilterBar'
 import { Grid, show, type GridRow, type Range } from './Grid'
 import { useHeldResults } from './useHeldResults'
@@ -157,7 +158,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const schemaNames = useMemo(() => (cols.data ?? []).map((c) => c.Name), [cols.data])
   const colNames = useMemo(() => [...schemaNames, ...extra], [schemaNames, extra])
   const colTips = useMemo(() => Object.fromEntries((cols.data ?? []).map((c) => [c.Name, columnTip(c)])), [cols.data]) // header tooltips: type, nullable, default, key
-  const visible = useMemo(() => colNames.filter((n) => !hidden.includes(n)), [colNames, hidden])
+  const gridCols = useMemo(() => gridNames(colNames, cols.data ?? []), [colNames, cols.data])
+  const visible = useMemo(() => gridCols.filter((n) => !hidden.includes(n)), [gridCols, hidden])
   const hasActive = filters.Filters.some((f) => f.Enabled)
   const nActive = filters.Filters.filter((f) => f.Enabled).length
 
@@ -643,7 +645,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         </div>
         <div className="tool-group">
           {view === 'data' && <button className={showBar ? 'btn-on' : ''} aria-pressed={showBar} onClick={() => setShowBar(!showBar)} title={showBar ? 'Hide the filter bar' : 'Show the filter bar'}>Filters{nActive > 0 && <span className="ml-1.5 inline-block min-w-[16px] px-1 rounded-sm bg-accent text-on-accent font-mono text-caption leading-[15px] text-center font-semibold align-[1px]">{nActive}</span>}</button>}
-          {view === 'data' && <ColumnsMenu all={colNames} hidden={hidden} onChange={change<string[]>(setHidden)} ref={colsMenu} />}
+          {view === 'data' && <ColumnsMenu all={gridCols} hidden={hidden} onChange={change<string[]>(setHidden)} ref={colsMenu} />}
           <Select look="bar" aria-label="View" value={view} onChange={(v) => setView(v as View)} options={[{ value: 'data', label: 'Data' }, { value: 'structure', label: 'Structure' }, { value: 'ddl', label: 'DDL' }, ...(info.caps.Document ? [{ value: 'json', label: 'JSON' }, { value: 'tree', label: 'Tree' }] : [])]} />
           {view === 'data' && <button onClick={openFind} title="Find in the loaded rows (/)">Find</button>}
         </div>
