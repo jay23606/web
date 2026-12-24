@@ -80,3 +80,52 @@ test('a table tab that fails as a whole gets its staged changes back, and the ot
   await expect(tray(page)).toContainText('11.5')
   await expect(cell(page, '11.5')).toBeVisible()
 })
+
+test('Try again gives the focus to the part that came back, and keeps it when the part fails once more', async ({ page }) => {
+  let bad = true
+  await page.route('**/objects?*', (r) => (bad ? r.fulfill({ json: { not: 'a list' } }) : r.continue()))
+  await page.goto('/')
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click() // frozen, locked, masked, shop
+  const said = page.getByRole('alert').filter({ hasText: 'The sidebar could not be shown.' }), again = page.getByRole('button', { name: 'Try again' })
+  await expect(said).toBeVisible()
+  await again.focus()
+  const answer = page.waitForResponse('**/objects?*')
+  await page.keyboard.press('Enter')
+  await answer
+  await expect(again).toBeFocused()
+  bad = false
+  await page.keyboard.press('Enter')
+  await expect(item(page, 'customers')).toBeVisible()
+  await expect(said).toHaveCount(0)
+  await expect(page.getByTitle(/switch connection/).first()).toBeFocused() // the first control of the sidebar
+})
+
+test('a metrics board keeps the focus when its errors are closed and when its connection is opened', async ({ page }) => {
+  await connect(page)
+  const boards = (method: string, name: string, body?: object) => page.evaluate(async ([method, name, body]) => {
+    const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') }
+    return (await fetch('/api/boards/' + name, { method, headers, body: body && JSON.stringify(body) })).status
+  }, [method, name, body] as [string, string, object | undefined])
+  expect(await boards('PUT', 'Broken', { Name: 'Broken', RefreshSecs: 0, Vars: [], Panels: [{ Title: 'Gone', Kind: 'number', Query: 'SELECT count(*) FROM not_there' }] })).toBe(200)
+  expect(await boards('PUT', 'Elsewhere', { Name: 'Elsewhere', Connection: 'masked', RefreshSecs: 0, Vars: [], Panels: [{ Title: 'People', Kind: 'number', Query: 'SELECT count(*) FROM customers' }] })).toBe(200)
+  try {
+    await page.getByRole('button', { name: 'Open anything', exact: true }).first().click()
+    await page.keyboard.insertText('Metrics')
+    await page.getByRole('option', { name: 'Metrics' }).first().click()
+    const board = async (name: string) => { await page.getByRole('button', { name: 'Board', exact: true }).click(); await page.getByRole('menuitemradio', { name }).click() }
+    await board('Broken')
+    const errors = page.getByRole('button', { name: '1 error' }), dlg = page.getByRole('dialog', { name: 'Panel errors' })
+    await errors.focus()
+    await page.keyboard.press('Enter')
+    await expect(dlg.getByRole('button', { name: 'Close' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dlg).toHaveCount(0)
+    await expect(errors).toBeFocused()
+
+    await board('Elsewhere')
+    await page.getByRole('button', { name: 'Connect to masked' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('section').filter({ hasText: 'People' })).toContainText('4')
+    await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeFocused()
+  } finally { await boards('DELETE', 'Broken'); await boards('DELETE', 'Elsewhere') }
+})
