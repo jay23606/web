@@ -20,6 +20,7 @@ import { VariablesDialog } from './VariablesDialog'
 import { Dialog, GateFields, On, PlanDialog, ask, confirm } from '../shell/Dialogs'
 import { SENDING, WAITING, useSend } from '../../hooks/useSend'
 import { Icon } from '../shell/Icon'
+import { Boundary } from '../shell/Boundary'
 import { ACTIONS } from '../shell/ui'
 import { Select, type SelectHandle } from '../shell/Select'
 import { Grid, show, type GridRow, type Range } from '../grid/Grid'
@@ -66,6 +67,7 @@ const ED_H = 150
 const RUN = 'inline-flex items-center gap-1.5'
 // a quiet button in a bar of small text: beside the result tabs, over an editable result, in the footer
 const SMALL = 'btn-ghost text-small px-2!'
+const KEPT = 'Your SQL and your unsent changes are kept.'
 // in a pane of two tabs side by side the toolbar takes two rows: what runs, and the tools (an open transaction, whose chip needs
 // the room, gives each group a row). In a pane too narrow for the first row the groups dissolve, as at phone width
 const TIGHT = { bar: '@max-[490px]:gap-x-1.5!', group: '@max-[490px]:contents', space: '@max-[490px]:hidden' }
@@ -850,12 +852,14 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
                   onCursor={(col, r) => setCursor((c) => (c.col === col && JSON.stringify(c.range) === JSON.stringify(r) ? c : { col, range: r }))} onAddRow={canEdit ? addRow : undefined}
                   empty={<p className="sticky left-0 m-0 py-14 px-8 max-w-[46ch] text-ink-2 text-title leading-normal font-sans">The query returned no rows.</p>}
                   onFind={(d) => (d === 0 || !find ? setFind((f) => f ?? newFind()) : stepRes(d))} />}
+            <Boundary name="The editor of this cell" note={KEPT} dialog onClose={() => setCell(null)}>
             {cell && (() => {
               const r = gridRows.find((x) => x.key === cell.row), ci = ids.indexOf(cell.col), name = cur.columns[ci]?.name
               return r && ci >= 0 ? <CellEditor key={`${cell.row}:${cell.col}`} col={name} readOnly={cell.readOnly || !canEdit} value={show(edited[r.key]?.[name], r.cells[ci])}
                 imagePreview={cfg<boolean>(meta, 'table', 'imagePreview', true) !== false} decodeSpatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
                 onDone={(v, move) => { setCell(null); if (v !== undefined && canEdit) onEditCell(cell.row, name, v); if (move && canEdit) nextCell(cell, move) }} /> : null
             })()}
+            </Boundary>
             <div className={FOOT}><span className="font-mono"><span className="text-ink font-semibold">{cur.cells.length.toLocaleString()}</span> row{cur.cells.length === 1 ? '' : 's'} in <span className="text-ink font-semibold">{cur.durationMs.toLocaleString()}</span> ms</span>{cur.truncated && <span className="chip border-edit text-edit">stopped at the row limit</span>}{cur.truncated && <button className={SMALL} onClick={loadMore}>Load more</button>}<span className="flex-1" />{cur.editable && <span title="A single-table SELECT with its primary key: cells can be edited">editable</span>}</div>
           </>
         ) : <MessageView sid={sid} item={cur} notify={notify} />)
@@ -957,8 +961,9 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         <p className="mt-3 mb-0 flex flex-wrap gap-x-4 gap-y-1.5 text-body text-ink-2"><span><kbd>{MOD}</kbd> <kbd>Enter</kbd> run at the cursor</span><span><kbd>{MOD}</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> run all</span><span><kbd>Tab</kbd> complete</span></p>
       </div>}
       {running && <><div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] after:absolute after:inset-0 after:w-[40%] after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Running" /><div className="p-2.5 text-body text-ink-2">Running…</div></>}
-      {cur && <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${active}`} className="contents">{resultsView()}</div>}
+      {cur && <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${active}`} className="contents"><Boundary name="The result" note={KEPT} of={`${active} ${cur.resultId} ${json} ${chart} ${msgView}`}>{resultsView()}</Boundary></div>}
       </>}
+      <Boundary name="This dialog" note={KEPT} dialog onClose={() => { setVars(null); setExplain(null); setDlg(''); setPlan(null); setHmenu(null); setCmenu(null) }}>
       {vars && <VariablesDialog names={vars.names} init={savedVars[sid] ?? {}} format={String(ed.ParamFormat || 'colon')} onClose={() => setVars(null)}
         onFormat={async (f) => (await api<{ params: string[] }>('POST', '/params', { Text: vars.body.text, Dialect: info.caps.Dialect, ParamFormat: f, Current: vars.body.current, Offset: vars.body.offset })).params}
         onRun={(v, f) => { savedVars[sid] = { ...savedVars[sid], ...v }; const b = vars.body; setVars(null); send({ ...b, vars: v, paramFormat: f }) }} />}
@@ -973,6 +978,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         items={menuItems(listOf(meta.menus, 'header'), {}).map((it) => (it.action === 'filter_column' ? { ...it, disabled: true, why: 'Filters belong to table tabs: add a WHERE to the query' } : it.action === 'hide_column' || it.action === 'show_all_columns' ? { ...it, disabled: true, why: 'Hiding columns applies to table tabs: select fewer columns in the query' } : it))} />}
       {cmenu && <ItemMenu x={cmenu.x} y={cmenu.y} label="Result cell menu" onClose={() => setCmenu(null)} items={menuItems(listOf(meta.menus, 'result'), { editable: canEdit, caps: info.caps })}
         onPick={(it) => { const f = cellActs()[it.action]; if (f) f(); else notify(`${it.label}: not available here`) }} />}
+      </Boundary>
       {slow && (
         <Dialog title={`The server is taking too long (over ${timeoutSecs}s)`} onClose={() => { setSlow(false); setSlowTick((n) => n + 1) }}>
           <div className="text-ink-2">The query is still running.</div>

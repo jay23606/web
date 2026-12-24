@@ -17,6 +17,7 @@ import { choose } from './utils/going'
 import { warm } from './utils/warm'
 import { Prompts } from './components/shell/Dialogs'
 import { Approvals } from './components/shell/Approvals'
+import { Boundary, Failed } from './components/shell/Boundary'
 import { applyPaneSizes } from './components/shell/Splitter'
 
 applyPaneSizes() // the pane sizes dragged in an earlier visit
@@ -44,7 +45,7 @@ const root = createRootRoute({ component: function Root() {
       <p className="m-0 text-body leading-relaxed text-ink-2">Open the address that <code>manydb --frontend</code> printed, then open this link in the same browser.</p>
     </div>
   )
-  return <>{out && <Login again onDone={back} />}<div className="h-full" hidden={out} inert={out}><Lock ready={!!meta.data || !!meta.error} on={!!meta.data?.security?.passcode} afterMins={meta.data?.security?.lockAfterMins ?? 0}><Outlet /><Prompts /><Approvals /></Lock></div></>
+  return <>{out && <Login again onDone={back} />}<div className="h-full" hidden={out} inert={out}><Lock ready={!!meta.data || !!meta.error} on={!!meta.data?.security?.passcode} afterMins={meta.data?.security?.lockAfterMins ?? 0}><Outlet /><Boundary name="This question" dialog><Prompts /></Boundary><Boundary name="The approval of an MCP request" dialog><Approvals /></Boundary></Lock></div></>
 } })
 
 // [web] password: the page asks for it before anything else; the server answers with a session cookie.
@@ -90,7 +91,9 @@ const queryLinkRoute = createRoute({
   },
 })
 const viewer = createRoute({ getParentRoute: () => root, path: '/sql', ...after(viewerCode), component: SqlViewer })
-const router = createRouter({ routeTree: root.addChildren([home, session, tableLinkRoute, queryLinkRoute, viewer]) })
+const router = createRouter({ routeTree: root.addChildren([home, session, tableLinkRoute, queryLinkRoute, viewer]),
+  // the last resort, for what no Boundary inside the page has caught
+  defaultErrorComponent: ({ error, reset }) => <Failed name="This page" note="Try again, or reload it: the tabs and the typed SQL come back." error={error} again={reset} /> })
 router.subscribe('onBeforeNavigate', (e) => { if (e.pathChanged) choose() }) // another page, however it was reached: a slow answer for an earlier choice no longer goes anywhere
 declare module '@tanstack/react-router' { interface Register { router: typeof router } }
 
