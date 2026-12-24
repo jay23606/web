@@ -19,6 +19,7 @@ import { JobsDrawer, useJobs } from '../components/admin/JobsDrawer'
 import { LOCK_EVENT } from '../components/shell/Lock'
 import { ImportDialog } from '../components/tools/ImportDialog'
 import { filterMenu, whyNot } from '../utils/menus'
+import { stillRuns, type ProcRow } from '../utils/processes'
 import { openRecentFile, openSqlFile, revealPath, sqlText } from '../utils/files'
 import { QueryTab } from '../components/query/QueryTab'
 import type { Query } from '../utils/querybuild'
@@ -36,6 +37,7 @@ import { Layer, MENU, at as place, menuKeys, useReturnFocus } from '../component
 import { copyText } from '../utils/copy'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
 import { Machine, canon, contextOf, display, focusTab, inTextField, keysLocked, moveFocus, noteFocus } from '../utils/keys'
+import { stopSends } from '../hooks/useSend'
 import { hold, otherServer, reconnectText, stopsText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
 import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessions, remember, saveTabs, tabsFor } from '../utils/workspaces'
@@ -666,10 +668,10 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     window.addEventListener('keydown', key)
     try {
       await new Promise((r) => setTimeout(r, 1000))
-      if ((await api<{ processes: unknown[] | null }>('GET', `/sessions/${sid}/processes`)).processes?.length && !typed) setTool((t) => t || 'procs')
+      if (stillRuns((await api<{ processes: ProcRow[] | null }>('GET', `/sessions/${sid}/processes`)).processes) && !typed) setTool((t) => t || 'procs')
     } catch { /* nobody asked for the list */ } finally { window.removeEventListener('keydown', key) }
   }
-  const cancelQueries = () => { const n = cancelInflight(); if (n) afterCancel(); return notify(n ? `Cancelled ${n} running quer${n === 1 ? 'y' : 'ies'}` : 'No queries are running') }
+  const cancelQueries = () => { const c = stopSends(sid), n = cancelInflight(); if (n) afterCancel(); return notify(n ? `Cancelled ${n} running quer${n === 1 ? 'y' : 'ies'}` : c ? 'Cancelling the change…' : 'No queries are running') }
   const bindings = meta.data.keymap.bindings
   // the top bar's buttons: [web] toolbar names them in order (action names, plus history and saved_queries); unset = the built-in set
   const toolbar = (meta.data.web?.toolbar?.length ? meta.data.web.toolbar : ['new_query_tab', 'history', 'saved_queries', 'open_anything', 'help', 'disconnect']).flatMap((name) => {
@@ -794,7 +796,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
           <button ref={dbBtn} className="max-w-full flex items-center gap-1.5 px-2 py-0.5 font-medium text-body border-transparent hover:border-rule-2 aria-expanded:border-rule-2" onClick={() => setDbMenu(!dbMenu)} aria-expanded={dbMenu} aria-haspopup="menu" title={`Switch ${i.caps.DatabaseNoun || 'database'}`}><span className="truncate">{i.database}</span><Icon n="caret" size={12} className="opacity-80" /></button>
           {dbMenu && (
             <Layer onClose={() => setDbMenu(false)}>
-              <div className={SWITCHER} style={dbBtn.current ? place(dbBtn.current.getBoundingClientRect(), { width: 260, height: 420 }) : { left: 0, top: 40 }} role="menu" aria-label={i.caps.DatabaseNoun || 'Databases'} onKeyDown={menuKeys}>
+              <SwitcherMenu loaded label={i.caps.DatabaseNoun || 'Databases'} style={dbBtn.current ? place(dbBtn.current.getBoundingClientRect(), { width: 260, height: 420 }) : { left: 0, top: 40 }}>
                 {dbs.data!.databases.map((d) => (
                   <div key={d} className={`group flex items-center rounded-sm hover:bg-raised ${d === i.database ? 'bg-raised' : ''}`} onContextMenu={(e) => { e.preventDefault(); setDbMenuAt({ x: e.clientX, y: e.clientY, db: d }) }}>
                     <button role="menuitem" className={`${SW_ITEM} flex-1 min-w-0 ${d === i.database ? 'btn-on' : ''}`} autoFocus={d === i.database} onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setDbMenuAt({ x: r.left + 24, y: r.bottom, db: d }) } }} onClick={() => { setDbMenu(false); if (d !== i.database) switchDb(d) }}>
@@ -803,7 +805,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
                     <button className="btn-ghost btn-icon opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100" aria-label={`Actions for ${d}`} aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setDbMenuAt({ x: r.left, y: r.bottom, db: d }) }}><Icon n="more" /></button>
                   </div>
                 ))}
-              </div>
+              </SwitcherMenu>
             </Layer>
           )}
         </div>
@@ -866,7 +868,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       )}
       {switcher && (
         <Layer onClose={() => { setSwitcher(false); setAskDb(null) }}>
-          <SwitcherMenu loaded={!conns.isLoading} style={swBtn.current ? place(swBtn.current.getBoundingClientRect(), { width: 260, height: 420 }) : { left: 0, top: 40 }}>
+          <SwitcherMenu loaded={!conns.isLoading} label="Connections" style={swBtn.current ? place(swBtn.current.getBoundingClientRect(), { width: 260, height: 420 }) : { left: 0, top: 40 }}>
             {conns.isLoading && <div className="p-2.5 text-body text-ink-2">Loading…</div>}
             {(conns.data ?? []).map((c) => {
               const open = openSessions()[c.Name]
@@ -952,7 +954,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
                     saved={t.saved} onSaved={(q) => setTabs((l) => l.map((x) => (x.id === t.id ? { ...x, name: q?.Name ?? x.name, saved: q } as Tab : x)))} />
                   : t.kind === 'builder' ? <BuilderTab sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/builder${t.id}`} first={t.first} initial={t.query} onQuery={(q) => { built.current[t.id] = q; draft.current.touch() }} shown={live} notify={notify} onSql={newQuery} onCancel={afterCancel} onDirty={(d, n) => markDirty(t.id, d, n)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)} />
                   : t.kind === 'diagram' ? <DiagramTab sid={sid} info={i} focus={t.focus} onStructure={(r) => openObj(r, true, 'structure')} onPlan={setPlan} />
-                  : t.kind === 'metrics' ? <MetricsTab sid={sid} info={i} shown={shownHere} others={openSessions()} notify={notify} />
+                  : t.kind === 'metrics' ? <MetricsTab sid={sid} info={i} shown={shownHere} notify={notify} />
                   : <AssistantTab sid={sid} notify={notify} onRun={(q) => newQuery(q, true)} first={t.first} />}
               </div>
             )
@@ -967,7 +969,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {!zen && !inSide && status}
       {dropImport && <ImportDialog sid={sid} table={dropImport.obj} file={dropImport.file} notify={notify} onClose={() => setDropImport(null)} onDone={() => { setDropImport(null); qc.invalidateQueries() }} />}
       {tmenu && <TabMenu x={tmenu.x} y={tmenu.y} label="Tab menu" onClose={() => setTmenu(null)} items={filterMenu(meta.data.menus?.tab ?? [{ label: 'Close', action: 'close_tab' }], {}).map((it): [string, () => void, string?] => [it.label, () => tabAction(it.action, tmenu.id), whyNot(it)])} />}
-      {dbMenuAt && <TabMenu x={dbMenuAt.x} y={dbMenuAt.y} label={dbMenuAt.db} onClose={() => setDbMenuAt(null)} items={filterMenu(meta.data.menus?.database ?? [{ label: 'Open in current tab', action: 'open' }], { kind: 'database', caps: i.caps as unknown as Record<string, unknown> }).map((it): [string, () => void, string?] => [it.label, () => dbAction(it.action, dbMenuAt.db), whyNot(it)])} />}
+      {dbMenuAt && <TabMenu x={dbMenuAt.x} y={dbMenuAt.y} label={dbMenuAt.db} onClose={() => setDbMenuAt(null)} items={filterMenu(meta.data.menus?.database ?? [{ label: 'Open in current tab', action: 'open' }], { kind: 'database', caps: i.caps as unknown as Record<string, unknown> }).map((it): [string, () => void, string?] => [it.label, () => { setDbMenu(false); dbAction(it.action, dbMenuAt.db) }, whyNot(it)])} />}
       {safeDlg && <SafeModeDialog sid={sid} info={i} onClose={() => setSafeDlg(false)} onDone={() => { setSafeDlg(false); qc.invalidateQueries({ queryKey: ['session', sid] }) }} />}
       {infoDlg && <DetailsDialog sid={sid} info={i} onClose={() => setInfoDlg(false)} onSaved={() => { setInfoDlg(false); qc.invalidateQueries({ queryKey: ['session', sid] }) }} />}
       {settingsDlg && <SettingsDialog notify={notify} onClose={() => setSettingsDlg(false)} />}
@@ -1018,10 +1020,10 @@ function ApprovalDialog({ approval, answer }: { approval: { token: string; conne
   )
 }
 
-// The panel of the connection menu. It opens by a key too, so the focus moves in at once, also while the list is still loading: keys
-// typed then must not reach the grid or the SQL behind it. With the list there it goes to the current connection, unless it moved on
-// already; closing the menu gives it back.
-function SwitcherMenu({ loaded, style, children }: { loaded: boolean; style: CSSProperties; children: ReactNode }) {
+// The panel of the connection menu and of the database list. They open by a key too, so the focus moves in at once, also while the
+// list is still loading: keys typed then must not reach the grid or the SQL behind it. With the list there it goes to the current entry,
+// unless it moved on already; closing the menu gives it back.
+function SwitcherMenu({ loaded, label, style, children }: { loaded: boolean; label: string; style: CSSProperties; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   useReturnFocus()
   useLayoutEffect(() => {
@@ -1029,7 +1031,7 @@ function SwitcherMenu({ loaded, style, children }: { loaded: boolean; style: CSS
     if (at !== el && el.contains(at)) return
     ((loaded && (el.querySelector<HTMLElement>('[aria-current]') ?? el.querySelector<HTMLElement>('[role=menuitem]'))) || el).focus()
   }, [loaded])
-  return <div ref={box} tabIndex={-1} className={`${SWITCHER} outline-none`} style={style} role="menu" aria-label="Connections" onKeyDown={menuKeys}>{children}</div>
+  return <div ref={box} tabIndex={-1} className={`${SWITCHER} outline-none`} style={style} role="menu" aria-label={label} onKeyDown={menuKeys}>{children}</div>
 }
 
 const PROGRESS = "relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-accent/20 after:absolute after:inset-0 after:w-2/5 after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60"
