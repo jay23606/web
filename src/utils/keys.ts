@@ -119,6 +119,15 @@ export class Machine {
 
 // keysLocked: the lock screen is up (Lock sets data-locked), so no shortcut may run, whatever order the listeners were added in.
 export const keysLocked = (): boolean => typeof document !== 'undefined' && !!document.documentElement.dataset.locked
+// No key reaches what is open behind it either (dialogs, menus and the palette hear Escape on the window): this listener is added as the
+// page loads, before any of theirs. The lock screen's own fields need the browser's default only. A key pressed on nothing, or on what
+// was focused behind the lock, does nothing at all; Tab may still find the way back to the passcode.
+if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => {
+  if (!keysLocked()) return
+  e.stopImmediatePropagation()
+  const el = e.target as Element
+  if (e.key !== 'Tab' && (el === document.body || el.closest?.('[inert]'))) e.preventDefault()
+}, true)
 
 // contextOf finds the focused TUI context from the DOM: the nearest data-ctx around the focused element,
 // else around the last thing clicked (grid cells are not focusable), else global.
