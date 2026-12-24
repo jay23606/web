@@ -157,9 +157,12 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const setAskDb = (from: string | null) => { try { from ? sessionStorage.setItem(ASK_DB, from) : sessionStorage.removeItem(ASK_DB) } catch { /* private mode */ } }
   const nDbs = dbs.data?.databases.length
   const conflictsShown = useRef(false)
-  useEffect(() => { // plugins whose shortcuts clash with a built-in binding: say so once
-    const c = meta.data?.pluginConflicts
-    if (c?.length && !conflictsShown.current) { conflictsShown.current = true; notify(`Plugin shortcut conflicts: ${c.join('; ')}`) }
+  useEffect(() => { // plugins whose shortcuts clash with a built-in binding, and numbers of config.toml the server had to change: say so once
+    const c = meta.data?.pluginConflicts, w = configSaid ? undefined : meta.data?.configWarnings
+    const lines = [...(w?.length ? [...w, 'Saving the settings writes the numbers used now.'] : []), ...(c?.length && !conflictsShown.current ? [`Plugin shortcut conflicts: ${c.join('; ')}`] : [])]
+    if (c?.length) conflictsShown.current = true
+    if (w?.length) configSaid = true
+    if (lines.length) notify(lines.join('\n'))
   }, [meta.data]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // new_session: once the workspace we switched to has its database list, offer it
     let from: string | null = null
@@ -1082,6 +1085,7 @@ const HIST_PRE = 'm-0 mb-1 whitespace-pre-wrap [word-break:break-word] font-mono
 // a file picker that looks like the quiet buttons beside it (a label cannot be a button: it holds the file input)
 const FILE_BTN = 'btn-ghost cursor-pointer rounded-md border border-transparent px-1.5 leading-5 font-medium whitespace-nowrap select-none hover:text-ink hover:bg-soft has-focus-visible:outline-2 has-focus-visible:outline-accent'
 
+let configSaid = false // the numbers of config.toml that were changed are said once, not in every workspace
 const ASK_DB = 'manydb-ask-db' // new_session: focus the database picker once the next workspace has loaded
 
 // Open Anything: tables and other objects, saved queries, databases and the actions the web UI answers (Cancel running queries among them).
