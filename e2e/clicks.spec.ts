@@ -23,8 +23,10 @@ test('a double click opens a saved query and a history entry once, and runs once
   expect(ran).toHaveLength(1)
 
   await page.getByRole('button', { name: 'History', exact: true }).first().click()
-  const all = page.getByRole('tab'), before = await all.count()
+  const all = page.getByRole('tab').filter({ hasNotText: 'select 41 + 1' }), before = await all.count()
+  expect(before).toBeGreaterThan(1)
   await page.locator('pre', { hasText: 'select 41 + 1' }).first().dblclick()
+  await expect(all).toHaveCount(before + 1) // the tabs of the results are not counted: only the active query shows its own
   await page.waitForTimeout(300)
   await expect(all).toHaveCount(before + 1)
 })
