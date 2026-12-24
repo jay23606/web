@@ -236,11 +236,12 @@ export type Sort = { Column: string; Desc: boolean }
 export type ResultCol = { name: string; type: string; pk?: boolean; auto?: boolean; id?: string } // auto: the server gives a new row its value; id: tells two result columns of one name apart (columnIds)
 export type ResultData = {
   resultId?: string; columns: ResultCol[]; cells: (string | null)[][]; docs?: string[]; affected: number
+  cutId?: string // some large binary cells are cut (utils/cutcell.ts): the result on the server that has them whole
   docsLeft?: boolean // docs was left out, because it is large: ask for it with onlyDocs
   hasRows: boolean; message?: string; durationMs: number; truncated: boolean; editable: boolean
   unordered?: string // a table page without a fixed order: what to tell the user
   pageSort?: string // a table page that is sorted only by itself, because the server cannot sort by that column: what to tell the user
-  table?: { schema: string; name: string; pk: string[] } // exec results: the table an editable SELECT reads
+  table?: { schema: string; name: string; pk: string[]; rest?: boolean } // exec results: the table an editable SELECT reads; rest: it has columns that are not in the result
 }
 export type ExecItem = ResultData & { stmt: string; label?: string; error?: string; noticeId?: string; cursor?: string; pageSize?: number; pinned?: boolean; db?: string } // db: the database the workspace was on after the run
 export type Meta = {

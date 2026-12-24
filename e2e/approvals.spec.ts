@@ -50,7 +50,7 @@ test('an answer that comes too late says so', async ({ page }) => {
 test('a sheet that opens while the user types takes none of the keys as an answer', async ({ page }) => {
   const mcp = await played(page)
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
   await page.keyboard.press('Control+d'); await page.keyboard.press('e')
   const editor = page.locator('.cm-content').last()

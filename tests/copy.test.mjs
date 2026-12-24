@@ -47,3 +47,10 @@ test('#189: the header line of "CSV with Header" is not pasted as a row', () => 
   assert.deepEqual(paste('id\t-a\tb'), [['id', '-a', 'b']]) // one row alone is data
   assert.deepEqual(paste('id\tb\n1\t2'), [['id', 'b'], ['1', '2']]) // other columns than the grid's first ones
 })
+
+test('the terminal copies the same text for the same cells, and a whole column keeps its values apart', () => { // TestCopiedTextKeepsPlaces in internal/ui (engine#751)
+  const cells = [['x', 'y', '3'], ['tab\tin', 'line\nbreak', '5'], ['"q" x', 'say "hi"', null], ['=1\n2', '\tt', 'NULL'], ['', 'a\n', '']]
+  assert.equal(plainText(cells), 'x\ty\t3\n"tab\tin"\t"line\nbreak"\t5\n"""q"" x"\tsay "hi"\tNULL\n"\'=1\n2"\t"\'\tt"\t"NULL"\n\t"a\n"\t')
+  assert.deepEqual(parseTabs(plainText(cells)), cells)
+  for (const c of [0, 1, 2]) assert.deepEqual(parseTabs(columnText(4, c, (r) => cells[r][c])), cells.slice(0, 4).map((r) => [r[c]]))
+})

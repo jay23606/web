@@ -35,7 +35,7 @@ const run = (page: Page) => page.getByRole('toolbar', { name: 'Query toolbar' })
 
 test('right-to-left values and names keep their places in the editor, the staged changes and the preview', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // frozen, locked, masked, shop
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click() // frozen, locked, masked, shop
   await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
 
   await type(page, `insert into t values ('אמא', 'אבא'); select שם, גיל from t where שם = 5 and "الاسم" = 'דוד'`)
@@ -76,7 +76,7 @@ test('right-to-left values and names keep their places in the editor, the staged
 
 test('row details, the filter and the cell editor show a value as the grid does', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
   await type(page, `create table detail_rtl (id integer primary key, v text, "שם" text); insert into detail_rtl values (1, 'pay ' || char(8238) || '001' || char(8236) || ' to bob', '{"שם": "דוד כהן", "גיל": "לוי"}'), (2, 'عربي (1) x', 'a')`)
   await run(page)

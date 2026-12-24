@@ -16,7 +16,7 @@ const item = (page: Page, name: string) => page.getByRole('treeitem', { name, ex
 
 async function connect(page: Page) {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // frozen, locked, masked, shop
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click() // frozen, locked, masked, shop
   await expect(item(page, 'customers')).toBeVisible()
 }
 
@@ -528,6 +528,32 @@ test('a duplicated row holds the values of the hidden columns too', async ({ pag
   await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText("ann42X'01FF'NULL30 bob'second''NULL''e'31")
 })
 
+test('a row duplicated in a query result holds the values of the columns that were not selected', async ({ page }) => {
+  await connect(page)
+  await runSQL(page, "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT, note, raw TEXT, age INT); INSERT INTO team VALUES (1, 'ann', 42, x'01ff', 30), (2, 'bob', 'second', NULL, 31)")
+  await expect(page.getByRole('tablist', { name: 'Results' }).last().getByRole('tab').first()).toBeVisible()
+  await runSQL(page, 'SELECT id, name FROM team ORDER BY id')
+  const grid = page.getByRole('grid', { name: 'Query result' }).last(), duplicate = page.getByRole('button', { name: /^Duplicate/ }).and(page.locator(':visible')).last()
+  for (const v of ['ann', 'bob']) {
+    await grid.getByRole('gridcell', { name: v, exact: true }).first().click()
+    await duplicate.click()
+    await expect(grid.getByRole('gridcell', { name: v, exact: true })).toHaveCount(2)
+  }
+  await expect(page.getByText('Duplicated with note, raw, age, which the result does not show').first()).toBeVisible()
+  await page.getByRole('button', { name: /^(Send|Commit)/ }).and(page.locator(':visible')).last().click()
+  const send = page.getByRole('dialog').getByRole('button', { name: 'Send changes' })
+  if (await send.waitFor({ timeout: 3000 }).then(() => true, () => false)) await send.click()
+  await expect(page.getByText('Changes sent').first()).toBeVisible()
+
+  await page.route('**/whole', (r) => r.fulfill({ status: 500, json: { error: 'connection reset' } })) // nothing is copied when the rest cannot be read
+  await grid.getByRole('gridcell', { name: 'ann', exact: true }).first().click()
+  await duplicate.click()
+  await expect(page.getByText('Not duplicated: connection reset').first()).toBeVisible()
+  await expect(grid.getByRole('gridcell', { name: 'ann', exact: true })).toHaveCount(2)
+  await runSQL(page, "SELECT group_concat(name || quote(note) || quote(raw) || age, ' ') AS made FROM (SELECT * FROM team WHERE id > 2 ORDER BY id)")
+  await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText("ann42X'01FF'30 bob'second'NULL31")
+})
+
 test('a screen reader is told the cell of the cursor, its row and its column', async ({ page }) => {
   const grid = await wideResult(page), named = async () => { const id = await grid.getAttribute('aria-activedescendant'); return id === null ? null : page.locator(`[id="${id}"]`).evaluate((c) => {
     const head = c.closest('[role=grid]')!.querySelector(`[role=columnheader][aria-colindex="${c.getAttribute('aria-colindex')}"]`)
@@ -741,4 +767,90 @@ test('a row that is duplicated, pasted or added is shown, in a table and in a re
   await check(result, ['Shift+D', 'i'])
   await item(page, 'fresh').click()
   await check(page.getByRole('grid', { name: 'Table data' }), ['Shift+D', 'v', 'i'])
+})
+
+test('the focus stays in the table when Undo, Discard all and Send changes go away', async ({ page }) => {
+  await connect(page)
+  await runSQL(page, "drop table if exists stay; create table stay (id integer primary key, v text); insert into stay values (1, 'one'), (2, 'two'), (3, 'three')")
+  await page.getByRole('button', { name: 'Refresh the list' }).click()
+  await item(page, 'stay').click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), tray = page.getByRole('region', { name: 'Staged changes' }), undo = tray.getByRole('button', { name: /^Undo change/ })
+  const prefix = async (k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }
+  const stage = async (n: number) => { await cell(grid, 0, 1).click(); for (let i = 0; i < n; i++) { await prefix('Delete'); await page.keyboard.press('ArrowDown') } await expect(undo).toHaveCount(n) }
+  await grid.getByRole('gridcell', { name: 'one', exact: true }).click()
+  await stage(3)
+  await undo.nth(1).focus()
+  await page.keyboard.press('Enter')
+  await expect(undo).toHaveCount(2)
+  await expect(undo.nth(1)).toBeFocused() // the one that took its place
+  await page.keyboard.press('Enter')
+  await expect(undo).toHaveCount(1)
+  await expect(undo.first()).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(tray).toHaveCount(0)
+  await expect(grid).toBeFocused()
+  await prefix('i') // a key of the grid
+  await expect(undo).toHaveCount(1)
+  await prefix('i')
+  await tray.getByRole('button', { name: 'Discard all' }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('dialog').getByRole('button', { name: 'Discard', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(tray).toHaveCount(0)
+  await expect(grid).toBeFocused()
+
+  await stage(1)
+  await tray.getByRole('button', { name: 'Send changes' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(tray).toHaveCount(0)
+  await expect(cell(grid, 0, 1)).toHaveText('two')
+  await expect(grid).toBeFocused()
+  await stage(1) // sent from the preview
+  await tray.getByRole('button', { name: 'Preview SQL' }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('dialog').getByRole('button', { name: 'Send changes' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(tray).toHaveCount(0)
+  await expect(cell(grid, 0, 1)).toHaveText('three')
+  await expect(grid).toBeFocused()
+  await prefix('i')
+  await expect(undo).toHaveCount(1)
+  await prefix('z')
+
+  // a control that is still there keeps the focus, and so does what the user went to
+  await stage(1)
+  await tray.getByRole('button', { name: 'Hide list' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(tray.getByRole('button', { name: 'Show list' })).toBeFocused()
+})
+
+test('the chart key shows the chart and brings the rows back, with the focus; no key changes rows behind the chart', async ({ page }) => {
+  await connect(page)
+  await runSQL(page, "drop table if exists drawn; create table drawn (id integer primary key, v integer); insert into drawn values (1, 10), (2, 20); select id, v from drawn")
+  await page.getByRole('tab', { name: /select id, v from drawn/ }).click()
+  const grid = page.getByRole('grid', { name: 'Query result' }).last(), chart = page.getByRole('group', { name: 'Chart', exact: true }), bar = page.getByRole('toolbar', { name: 'Edit the result' })
+  const prefix = async (k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }
+  await cell(grid, 0, 1).click()
+  await prefix('g')
+  await expect(chart).toBeFocused()
+  await expect(chart.getByRole('img', { name: 'Bar chart' })).toBeVisible()
+  for (const k of ['Delete', 'i', 'Shift+D', 'f']) await prefix(k)
+  await expect(chart).toBeFocused()
+  await prefix('g')
+  await expect(chart).toHaveCount(0)
+  await expect(grid).toBeFocused()
+  await expect(bar.getByRole('button', { name: 'Send changes' })).toHaveText('Send changes') // nothing pending
+  await expect(grid.locator('[data-rk]')).toHaveCount(2)
+
+  await cell(grid, 1, 1).click()
+  await prefix('Delete')
+  await expect(bar).toContainText('(1 pending)')
+  await bar.getByRole('button', { name: 'Undo' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(grid).toBeFocused()
+  await prefix('Delete')
+  await bar.getByRole('button', { name: /^Send changes/ }).focus()
+  await page.keyboard.press('Enter')
+  await expect(grid.locator('[data-rk]')).toHaveCount(1)
+  await expect(grid).toBeFocused()
 })

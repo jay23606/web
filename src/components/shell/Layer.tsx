@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { raiseModal } from '../../utils/keys'
+import { modalOpen, raiseModal } from '../../utils/keys'
 
 // Layer is the one place a floating menu renders: a portal to the end of the page (LAYERS, inside the part that the lock screen and
 // the sign-in hide: a menu left open goes away with it), so it sits above every dialog, drawer and
@@ -16,6 +16,8 @@ export function Layer({ onClose, children }: { onClose: () => void; children: Re
   useEffect(() => {
     open++
     const lower = raiseModal(box.current!.firstElementChild)
+    // the keys are for the menu from now on: where nothing in it took the focus with autoFocus (the entry that would is greyed out), its first control does
+    if (!box.current!.contains(document.activeElement)) (controlsIn(box.current!)[0] ?? box.current!.querySelector<HTMLElement>('.popover'))?.focus()
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close.current() } }
     const off = () => close.current()
     // a fixed menu would float away from its opener when the page scrolls; a scroll inside a menu is fine
@@ -72,6 +74,7 @@ export function useReturnFocus() {
 // useKeepFocus: a form whose focused control is removed or disabled (Delete, Discard, a move to the top) gives the focus to
 // the nearest one that is left, not to the page. Put the ref on the form; quiet = leave it alone for now (a request runs).
 const CONTROLS = 'button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])'
+const controlsIn = (el: Element) => [...el.querySelectorAll<HTMLElement>(CONTROLS)].filter((x) => !x.matches(':disabled'))
 export function useKeepFocus<T extends HTMLElement>(quiet: boolean) {
   const box = useRef<T>(null), at = useRef<{ el: Element; all: HTMLElement[] } | null>(null)
   useEffect(() => {
@@ -90,6 +93,21 @@ export function useKeepFocus<T extends HTMLElement>(quiet: boolean) {
   return box
 }
 
+// useFocusHome: the same for a tab with a grid. When the control that has the focus goes away or is greyed out (Undo, Discard all, Send changes),
+// the focus goes to home(), and not to the page, where the keys of the grid do nothing. The answer is the onFocusCapture of what holds such controls.
+export function useFocusHome(home: () => HTMLElement | null | undefined) {
+  const at = useRef<Element | null>(null)
+  useEffect(() => {
+    const was = at.current, now = document.activeElement
+    if (!was || modalOpen()) return // a dialog keeps the focus, and gives it back when it closes
+    if (now && now !== document.body && now !== was) { at.current = null; return } // elsewhere by now
+    if (was.isConnected && !was.matches(':disabled')) return
+    const el = home()
+    if (el) { at.current = null; el.focus({ preventScroll: true }) }
+  })
+  return (e: React.FocusEvent) => { if (!(e.target as Element).closest('[role=dialog]')) at.current = e.target }
+}
+
 // pointerMoved: the pointer itself moved over the element. A list that the arrow keys scroll slides under a resting pointer, and the browser
 // sends mouseenter and mousemove for that too; a highlight that follows them jumps back to the pointer. Use it in onMouseMove, not onMouseEnter.
 export const pointerMoved = (e: React.MouseEvent) => e.movementX !== 0 || e.movementY !== 0
@@ -100,6 +118,15 @@ export function menuKeys(e: React.KeyboardEvent<HTMLElement>) {
   const l = [...e.currentTarget.querySelectorAll<HTMLElement>('[role^=menuitem]:not(:disabled)')], i = l.indexOf(document.activeElement as HTMLElement)
   if (!l.length) return
   l[e.key === 'Home' ? 0 : e.key === 'End' ? l.length - 1 : e.key === 'ArrowDown' ? (i + 1) % l.length : (i - 1 + l.length) % l.length].focus()
+  e.preventDefault(); e.stopPropagation()
+}
+
+// panelKeys: the same for a panel of other controls (check boxes, a search field): the up and down arrows and Tab go round in it.
+export function panelKeys(e: React.KeyboardEvent<HTMLElement>) {
+  const d = e.key === 'Tab' ? (e.shiftKey ? -1 : 1) : e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0, l = controlsIn(e.currentTarget)
+  if (!d || !l.length) return
+  const i = l.indexOf(document.activeElement as HTMLElement)
+  l[i < 0 ? 0 : (i + d + l.length) % l.length].focus()
   e.preventDefault(); e.stopPropagation()
 }
 

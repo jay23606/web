@@ -10,7 +10,7 @@ test.afterEach(async ({ page }) => { // the server holds a limited number of ses
 
 async function connect(page: Page) {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
 }
 const key = async (page: Page, k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }
