@@ -541,7 +541,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     if (!cur?.hasRows) return
     const ci = name ? ids.indexOf(name) : Math.min(colRef.current, cur.columns.length - 1)
     if (ci < 0) return
-    copyText(columnText(sortedRows.length, ci, (r, c) => cellVal(sortedRows[r], c))).then(() => notify(`Copied the values of ${cur.columns[ci].name}`), (e) => notify(String(e)))
+    copyText(columnText(sortedRows.length, ci, (r, c) => cellVal(sortedRows[r], c))).then(() => notify(`Copied the values of ${ids[ci]}`), (e) => notify(String(e)))
   }
   const colAct = (action: string, col: string) => {
     switch (action) {
