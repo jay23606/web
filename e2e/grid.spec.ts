@@ -1,6 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { forgetTables } from './state'
 
 // Wide results and tables: the grid draws only the columns near the view, and everything it does with columns has to work for the others too.
+
+test.beforeEach(({ request }) => forgetTables(request))
 
 test.afterEach(async ({ page }) => { // the server holds a limited number of sessions
   await page.evaluate(async () => {
@@ -501,7 +504,7 @@ test('rows copied as CSV with Header are pasted without the line of names', asyn
   await grid.getByRole('gridcell', { name: 'Bob', exact: true }).click({ modifiers: ['Shift'] })
   await page.keyboard.press('Control+d'); await page.keyboard.press('Alt+c') // copy rows as…
   await page.getByRole('dialog', { name: 'Copy as' }).getByRole('button', { name: 'CSV with Header', exact: true }).click()
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^id,name,email,city\n[12],.*\n[12],/) // either order: an earlier test may have left the table sorted
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^id,name,email,city\n1,.*\n2,/)
   await expect(grid).toBeFocused()
   await page.keyboard.press('Control+d'); await page.keyboard.press('v') // paste rows
   await expect(staged).toBeVisible()
@@ -543,6 +546,7 @@ test('a sort the server refuses leaves the rows as they were, and a saved one do
   await item(page, 'customers').dblclick()
   const grid = page.getByRole('grid').last(), head = (name: string) => grid.getByRole('columnheader', { name })
   try {
+    await expect(head('name')).not.toHaveAttribute('aria-sort')
     await head('name').click(); await expect(head('name')).toHaveAttribute('aria-sort', 'ascending')
     await head('name').click(); await expect(head('name')).toHaveAttribute('aria-sort', 'descending')
     await expect(cell(grid, 0, 1)).toHaveText('Dee <b>')
