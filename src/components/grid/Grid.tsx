@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { markOrder } from '../../utils/visible'
+import { hasRtl } from '../../utils/bidi'
 import { clip, type ResultCol, type Sort, type Val } from '../../utils/api'
 import type { CellTarget } from './CellEditor'
 import { rowWkt } from '../../utils/wkb'
@@ -113,7 +114,7 @@ const prettyCell = (v: string) => { const one = prettyJson(v, 1).replace(/\n\s*/
 const jsonHtml = new Map<string, string | null>()
 const cellText = (s: string) => {
   let h = jsonHtml.get(s)
-  if (h === undefined) { if (jsonHtml.size > 2000) jsonHtml.clear(); h = isJsonDoc(s) ? colour(s, null) : null; jsonHtml.set(s, h) }
+  if (h === undefined) { if (jsonHtml.size > 2000) jsonHtml.clear(); h = isJsonDoc(s) ? colour(markOrder(s), null) : null; jsonHtml.set(s, h) }
   return h === null ? markOrder(s) : <span dangerouslySetInnerHTML={{ __html: h }} />
 }
 
@@ -298,9 +299,10 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
                 const val = show(ed, row.cells[i])
                 const kind = specialOf(ed, val, isNew)
                 const wkt = spatial && val ? rowWkt(row.cells, i, val) : null
+                const rtl = !kind && !/^\s*[[{]/.test(val!) && hasRtl(val!.slice(0, 200)) // such a value starts at its right end: that end must show when it is cut
                 const cur = sel && col === i, picked = ed === undefined && (sel || mk || inRange(v.index, i)) // picked: styles.css puts the theme's cell_selection on it
                 return (
-                  <div key={idOf(c)} id={`${uid}-${v.index}-${i}`} data-c={i} role="gridcell" aria-colindex={i + 1} aria-selected={sel && col === i} data-selected={picked ? '' : undefined} className={`${CELL} ${ROW} ${numeric[i] ? 'text-right' : ''} ${kind ? 'italic' : ''} ${
+                  <div key={idOf(c)} id={`${uid}-${v.index}-${i}`} data-c={i} role="gridcell" dir={rtl ? 'auto' : undefined} aria-colindex={i + 1} aria-selected={sel && col === i} data-selected={picked ? '' : undefined} className={`${CELL} ${ROW} ${numeric[i] ? 'text-right' : rtl ? 'text-left' : ''} ${kind ? 'italic' : ''} ${
                       del ? 'text-del line-through decoration-1' : ed !== undefined ? 'text-edit' : kind ? (picked ? 'text-ink-2' : 'text-ink-3') : ''} ${
                       ed !== undefined ? MOD_BG : cur ? CUR_BG : picked ? SEL_BG : del ? DEL_BG : isNew ? NEW_BG : band || 'group-hover:bg-hover'} ${
                       cur ? CUR : ed !== undefined ? 'shadow-[inset_0_-2px_0_var(--edit)]' : ''}`} style={{ width: colW[i], marginLeft: gap(n) }}
