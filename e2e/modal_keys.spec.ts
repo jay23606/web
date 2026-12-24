@@ -71,3 +71,56 @@ test('no shortcut acts behind a dialog', async ({ page }) => {
   await press(page, 'e')
   await expect(tabs(page)).toHaveCount(count + 1)
 })
+
+test('a small menu opened by its key has the focus, keeps the keys from the grid, and gives the focus back', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await item(page, 'customers').click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), menu = page.getByRole('dialog', { name: 'Columns to show' }), box = (n: string) => menu.getByRole('checkbox', { name: n, exact: true })
+  const bob = grid.getByRole('gridcell', { name: 'Bob', exact: true })
+  await bob.click()
+  await press(page, 'Alt+f')
+  await expect(box('id')).toBeFocused() // four columns: there is no search field to take it
+  await page.keyboard.press('x')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(1) // no cell editor under it
+  await page.keyboard.press('ArrowDown')
+  await expect(box('name')).toBeFocused()
+  await page.keyboard.press('Tab'); await page.keyboard.press('Tab')
+  await expect(box('city')).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(grid.getByRole('columnheader', { name: 'city' })).toHaveCount(0)
+  await expect(box('city')).toBeFocused()
+  await page.keyboard.press('Tab') // round to the top
+  await expect(menu.getByRole('button', { name: 'Show all' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(grid.getByRole('columnheader', { name: 'city' })).toHaveCount(1)
+  await expect(menu.getByRole('button', { name: 'Hide all' })).toBeFocused() // Show all is greyed out now
+  await page.keyboard.press('Shift+Tab')
+  await expect(box('city')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(grid).toBeFocused()
+  await expect(grid.getByRole('checkbox', { checked: true })).toHaveCount(0) // x marked no row
+
+  await bob.click()
+  for (const [name, open] of [['the column header menu', () => press(page, 'Alt+Shift+h')], ['the cell menu', () => page.keyboard.press('Shift+F10')]] as const) await test.step(name, async () => {
+    await open()
+    await expect(page.getByRole('menu').getByRole('menuitem').first()).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(grid).toBeFocused()
+  })
+})
+
+test('a menu whose first entry is greyed out puts the focus on the next one', async ({ page }) => {
+  await page.route('**/api/meta', async (r) => { const a = await r.fetch(), m = await a.json(); m.menus.grid[0].ui = 'tui'; await r.fulfill({ response: a, json: m }) })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await item(page, 'customers').click()
+  await page.getByRole('gridcell', { name: 'Bob', exact: true }).click()
+  await page.keyboard.press('Shift+F10')
+  const entries = page.getByRole('menu').getByRole('menuitem')
+  await expect(entries.first()).toBeDisabled()
+  await expect(page.getByRole('menu').locator('[role=menuitem]:not(:disabled)').first()).toBeFocused()
+})

@@ -31,7 +31,7 @@ import { SortDialog } from './SortDialog'
 import { TabMenu } from '../shell/TabMenu'
 import { Tree } from './Tree'
 import { match } from '../shell/Palette'
-import { Layer, MENU, at as place } from '../shell/Layer'
+import { Layer, MENU, at as place, panelKeys, useKeepFocus, useReturnFocus } from '../shell/Layer'
 import { BulkUpdateDialog } from '../tools/BulkUpdateDialog'
 import { ColumnDialog, planMoveColumn } from '../tools/ColumnDialogs'
 import { copyText, formatRows, plainText, readClip, withoutHeader, type CopyFormat } from '../../utils/copy'
@@ -824,30 +824,39 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
 }
 
 // ColumnsMenu picks the columns to show. It is a popover in the shared Layer, so it closes on an outside click and Escape like every menu.
-function ColumnsMenu({ all, hidden, onChange, ref }: { all: string[]; hidden: string[]; onChange: (h: string[]) => void; ref?: React.Ref<{ toggle: () => void }> }) {
-  const [q, setQ] = useState('')
+type ColumnsProps = { all: string[]; hidden: string[]; onChange: (h: string[]) => void }
+function ColumnsMenu({ ref, ...p }: ColumnsProps & { ref?: React.Ref<{ toggle: () => void }> }) {
+  const { all, hidden } = p
   const [open, setOpen] = useState<CSSProperties | null>(null)
   const btn = useRef<HTMLButtonElement>(null)
   const toggle = () => { const r = btn.current?.getBoundingClientRect(); setOpen((o) => (o || !r ? null : place(r, { width: 256, height: 380 }))) }
   useImperativeHandle(ref, () => ({ toggle }))
-  const shown = q ? all.filter((c) => c.toLowerCase().includes(q.toLowerCase())) : all
   return (
     <>
       <button ref={btn} aria-haspopup="dialog" aria-expanded={!!open} title="Choose the columns to show" onClick={toggle}>Columns{hidden.length && all.length ? <span className="font-mono text-caption text-accent-ink"> {all.length - hidden.length}/{all.length}</span> : ''}</button>
-      {open && <Layer onClose={() => setOpen(null)}>
-      <div className={`${MENU} w-64 p-2 flex flex-col gap-1.5`} style={open} role="dialog" aria-label="Columns to show" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(null); btn.current?.focus() } }}>
+      {open && <Layer onClose={() => setOpen(null)}><ColumnsPanel {...p} style={open} /></Layer>}
+    </>
+  )
+}
+
+// The panel has the focus while it is open, and gives it back to where it was opened from: the button, or the grid when a key opened it.
+function ColumnsPanel({ all, hidden, onChange, style }: ColumnsProps & { style: CSSProperties }) {
+  const [q, setQ] = useState('')
+  useReturnFocus()
+  const box = useKeepFocus<HTMLDivElement>(false) // Show all and Hide all grey themselves out
+  const shown = q ? all.filter((c) => c.toLowerCase().includes(q.toLowerCase())) : all
+  return (
+      <div ref={box} tabIndex={-1} className={`${MENU} w-64 p-2 flex flex-col gap-1.5 focus:outline-none`} style={style} role="dialog" aria-label="Columns to show" onKeyDown={panelKeys}>
         {all.length > 8 ? <label className="flex flex-none items-center gap-1.5 h-7 px-2 rounded-md bg-canvas border border-rule text-ink-3 focus-within:border-ink"><Icon n="search" /><input autoFocus className="flex-1 min-w-0 border-0 bg-transparent p-0 font-sans text-body text-ink focus-visible:outline-none" placeholder="Find a column" aria-label="Find a column" value={q} onChange={(e) => setQ(e.target.value)} /></label> : null}
         <div className="flex gap-1"><button className="btn-ghost" onClick={() => onChange([])} disabled={!hidden.length}>Show all</button><button className="btn-ghost" onClick={() => onChange(all.slice(1))} disabled={all.length < 2} title="Keep only the first column">Hide all</button></div>
         <div className="max-h-[300px] overflow-auto overscroll-contain">
-          {shown.map((c) => (
-            <label key={c} className="flex items-center gap-2 h-[26px] px-1.5 rounded-sm font-mono text-small hover:bg-soft-2 cursor-pointer"><input type="checkbox" checked={!hidden.includes(c)} disabled={!hidden.includes(c) && all.length - hidden.length <= 1} onChange={(e) => onChange(e.target.checked ? hidden.filter((h) => h !== c) : [...hidden, c])} /><span className="truncate">{c}</span></label>
+          {shown.map((c, i) => (
+            <label key={c} className="flex items-center gap-2 h-[26px] px-1.5 rounded-sm font-mono text-small hover:bg-soft-2 cursor-pointer"><input type="checkbox" autoFocus={i === 0 && all.length <= 8} checked={!hidden.includes(c)} disabled={!hidden.includes(c) && all.length - hidden.length <= 1} onChange={(e) => onChange(e.target.checked ? hidden.filter((h) => h !== c) : [...hidden, c])} /><span className="truncate">{c}</span></label>
           ))}
           {!shown.length && <div className="px-1.5 py-1 text-ink-2">No column matches.</div>}
         </div>
         <div className="text-caption text-ink-3 px-1.5">Hidden columns stay hidden next time you open this table.</div>
       </div>
-      </Layer>}
-    </>
   )
 }
 
