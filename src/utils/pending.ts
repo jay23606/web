@@ -142,6 +142,16 @@ export function moveSources(ins: Insert[], to: (key: string) => string | undefin
 }
 export const lostSources = (n: number) => `The row behind ${n === 1 ? 'a copy' : `${n} copies`} is no longer loaded: check binary values and numbers in it before you send it`
 
+export const DROP_ROW_EDITS = 'manydb:drop-row-edits' // window event, detail = the table: its tabs drop their unsent row edits, which the user agreed to
+// goneColumns: the columns of p's values that the rows, read again, do not have any more
+export const goneColumns = (p: Pend, columns: string[]): string[] => [...new Set([...Object.values(p.edits), ...p.inserts.map((n) => n.vals)].flatMap(Object.keys))].filter((c) => !columns.includes(c)).sort()
+export const withoutColumns = (e: Edits, gone: string[]): Edits => Object.fromEntries(Object.entries(e).flatMap(([k, set]) => { const l = Object.entries(set).filter(([c]) => !gone.includes(c)); return l.length ? [[k, Object.fromEntries(l)]] : [] }))
+// what a reload says about the edits it had no place for ('' when all have one), in the words of the terminal (droppedEdits in internal/ui)
+export function droppedEdits(rows: number, columns: string[]): string {
+  const what = [rows > 0 && 'pending changes to rows that moved or are gone were dropped', columns.length > 0 && `pending values of ${columns.join(', ')} were dropped: the rows have no such column now`].filter(Boolean)
+  return what.length ? `The table was reloaded: ${what.join('; ')}` : ''
+}
+
 // deleteOrder is the order planBody sends the deletes in
 export const deleteOrder = (p: Pend) => [...p.deletes].sort((a, b) => rowNo(a) - rowNo(b))
 

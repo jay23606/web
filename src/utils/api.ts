@@ -291,7 +291,7 @@ export type Plan = { planId: string; statements: { display: string; readOnly: bo
   schema?: string // set by the page: the schema the statements change, when that is not the current one
   // then: what the workspace does with the open tabs once the plan is applied. Set by the page that asked for the plan, not by the engine:
   // a table that is deleted has no tab any more, and a renamed one keeps its tab under the new name
-  then?: { dropped?: ObjRef[]; droppedSchema?: string; renamed?: [ObjRef, string] } }
+  then?: { dropped?: ObjRef[]; emptied?: ObjRef[]; droppedSchema?: string; renamed?: [ObjRef, string] } }
 export type Special = { $: 'null' | 'default' | 'empty' } | { $expr: string; $advanced?: 'true' }
 export type Val = string | null | Special
 

@@ -1,7 +1,7 @@
 // Run: node --test tests/pending.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyPend, pendCount, pendOf, setEdit, editedMap, leftOver, savedPart, deleteOrder, onNewRows, toggleDelete, dupVals, wholeRows, insertsBody, planBody, rowsAway, selectedRows, takeStep, discardQuestion } from '../src/utils/pending.ts'
+import { droppedEdits, emptyPend, goneColumns, pendCount, withoutColumns, pendOf, setEdit, editedMap, leftOver, savedPart, deleteOrder, onNewRows, toggleDelete, dupVals, wholeRows, insertsBody, planBody, rowsAway, selectedRows, takeStep, discardQuestion } from '../src/utils/pending.ts'
 
 const cols = [{ name: 'id', pk: true }, { name: 'name' }]
 const cells = [['1', 'a'], ['2', null]]
@@ -151,4 +151,13 @@ test('an action on rows that are not shown is refused with the way back', () => 
   assert.equal(rowsAway('preview', 'chart', 'Chart', 1), '') // it shows the SQL
   assert.equal(rowsAway('commit', 'chart', 'Chart', 0), '') // "No pending changes" says more
   assert.match(rowsAway('commit', 'DDL', 'View › Data', 1), /DDL is shown/)
+})
+
+test('values of columns that a reload no longer has are taken out and named, the others stay', () => {
+  const p = { edits: { r1: { name: 'x', city: 'y' }, r2: { city: 'z' } }, deletes: new Set(), inserts: [{ id: 1, vals: { id: '3', zip: '1' } }] }
+  assert.deepEqual(goneColumns(p, ['id', 'name', 'town']), ['city', 'zip'])
+  assert.deepEqual(goneColumns(p, ['id', 'name', 'city', 'zip']), [])
+  assert.deepEqual(withoutColumns(p.edits, ['city', 'zip']), { r1: { name: 'x' } })
+  assert.equal(droppedEdits(0, []), '')
+  assert.equal(droppedEdits(1, ['city']), 'The table was reloaded: pending changes to rows that moved or are gone were dropped; pending values of city were dropped: the rows have no such column now')
 })
