@@ -41,7 +41,7 @@ import { copyText } from '../utils/copy'
 import { choose } from '../utils/going'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
 import { MODAL, Machine, canon, contextOf, display, focusTab, inTextField, keyForModal, keysLocked, modalOpen, moveFocus, noteFocus, offered } from '../utils/keys'
-import { stopSends } from '../hooks/useSend'
+import { SENDING, SendTab, isSending, stopSends } from '../hooks/useSend'
 import { carriedOf, hold, otherServer, reconnectText, stopsText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
 import { autosave, dropWorkspace, forget, loadTabs, markReopened, noteAutosaved, noteWorkspace, openSessions, remember, saveTabs, tabsFor, toAutosave, type OpenTab } from '../utils/workspaces'
@@ -274,6 +274,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     for (const kept of [holds.current, texts.current, built.current]) for (const id of Object.keys(kept)) if (!here.has(Number(id))) delete kept[Number(id)]
   }, [tabs, ghost])
   const okToDrop = async (ts: Tab[], leaving = false) =>
+    !(isSending(sid, ts.map((t) => t.id)) && (notify(SENDING), true)) &&
     (!ts.some((t) => txOpen.current[t.id]) || await confirm(leaving ? 'A tab has an open transaction. Leave and roll back?' : 'This tab has an open transaction. Close it and roll back?', 'Everything since BEGIN is rolled back. COMMIT first to keep it.', leaving ? 'Roll back and leave' : 'Roll back and close')) &&
     (!ts.some((t) => dirty.current[t.id]) || await (leaving ? confirm('Leave without sending the changes?', 'The staged changes of this workspace are dropped. Its tabs and the SQL in them are kept.', 'Discard and leave', 'Stay') : confirm('Discard pending changes in the tab(s) being closed?', undefined, 'Discard')))
   // every way out of the workspace inside the app (another workspace, All connections, the browser's Back) takes the tabs down, so it asks first
@@ -516,6 +517,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (n !== null) setTabs((l) => l.map((x) => (x.id === id ? { ...x, name: n.trim() || undefined } : x)))
   }
   const reconnect = async () => { // a fresh session for the same connection; the old one is closed once the new one is up
+    if (isSending(sid)) return notify(SENDING)
     const still = choose()
     try {
       const r = await openAgain(i, still)
@@ -655,6 +657,13 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   moved.current = async (p) => {
     const was = showing(sid)
     if (!was || moving.current || (p.database === was.database && p.schema === was.schema)) return
+    if (isSending(sid)) { // what becomes of the change is said first; then the place is looked at again
+      moving.current = true; notify(SENDING)
+      while (isSending(sid)) await new Promise((ok) => setTimeout(ok, 200))
+      moving.current = false
+      const now = qc.getQueryData<SessionInfo>(['session', sid])
+      return now && moved.current(now)
+    }
     const stale = p.database === was.database ? [] : tabs.filter((t) => t.kind === 'table' || t.kind === 'diagram')
     const results = p.database !== was.database && tabs.some((t) => t.kind === 'query' && dirty.current[t.id])
     if (stale.length || results) {
@@ -735,7 +744,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (action.startsWith('plugin:')) return pluginRun.current(action.slice(7))
     switch (action) {
       case 'help': return setHelp(true)
-      case 'reconnect': return void confirm(`Reconnect to ${i.name}?`, reconnectText(tabs.reduce((n, t) => n + pendCount(holds.current[t.id]?.()?.pend), 0), tabs.reduce((n, t) => n + (lost.current[t.id] ?? 0), 0), tabs.some((t) => txOpen.current[t.id]), stopsText(statementRuns(), jobs.running)), 'Reconnect').then((ok) => { if (ok) reconnect() })
+      case 'reconnect': if (isSending(sid)) return notify(SENDING); return void confirm(`Reconnect to ${i.name}?`, reconnectText(tabs.reduce((n, t) => n + pendCount(holds.current[t.id]?.()?.pend), 0), tabs.reduce((n, t) => n + (lost.current[t.id] ?? 0), 0), tabs.some((t) => txOpen.current[t.id]), stopsText(statementRuns(), jobs.running)), 'Reconnect').then((ok) => { if (ok) reconnect() })
       case 'safe_mode': return setSafeDlg(true)
       case 'toggle_console': return zen ? notify(`The panels are hidden: ${shortcutOf('toggle_panels')} brings them back`) : setConsoleOn((c) => !c)
       case 'open_anything': return setPalette(true)
@@ -989,6 +998,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
               <div key={t.id} className={`min-h-0 min-w-0 flex flex-col row-start-2 outline-none ${t.pane ? 'col-start-2 border-l border-rule max-[760px]:col-start-1 max-[760px]:row-start-4' : 'col-start-1'}`} hidden={!shownHere} data-pane={t.pane} onMouseDownCapture={() => enterPane(t.pane)} onFocusCapture={(e) => { noteFocus(e.currentTarget, e.target); setFocus(t.pane) }}
                 onDragOver={(e) => { if (!e.dataTransfer.types.includes('Files') || ownFileField(e)) return; e.preventDefault(); if (modalOpen()) e.dataTransfer.dropEffect = 'none' }} onDrop={(e) => dropFile(t, e)}>
                 <Boundary name="This tab" note={t.kind === 'table' ? (dirtyIds.has(t.id) ? 'Its unsent changes are kept, and are back after Try again.' : undefined) : t.kind === 'query' ? 'Its text is kept.' : undefined} onFail={() => tabFailed(t)} onClose={() => close(t.id)}>
+                <SendTab.Provider value={t.id}>
                 {t.kind === 'table' ? <DataTab sid={sid} info={i} meta={meta.data!} obj={t.obj} initFilters={t.filters} initView={t.view} carry={t.carry} onHold={(get) => { holds.current[t.id] = get }} notify={notify} active={live} onFollow={openHit} onDirty={(d, n) => markDirty(t.id, d, n)} onFilters={(f) => { liveFilters.current[t.id] = f }} onSql={newQuery} onRenamed={(n) => renamedObj(t.obj, n)} />
                   : t.kind === 'query' ? <QueryTab onSql={newQuery} onBuild={() => openBuilder()} sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/tab${t.n}`} initial={t.text} autorun={t.autorun} fresh={t.fresh} notify={notify} shown={live} onCancel={afterCancel} onText={(x) => { texts.current[t.id] = x; schedule(); draft.current.touch() }} onDirty={(d, n) => markDirty(t.id, d, n)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)}
                     saved={t.saved} onSaved={(q) => setTabs((l) => l.map((x) => (x.id === t.id ? { ...x, name: q?.Name ?? x.name, saved: q } as Tab : x)))} />
@@ -996,6 +1006,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
                   : t.kind === 'diagram' ? <DiagramTab sid={sid} info={i} focus={t.focus} onStructure={(r) => openObj(r, true, 'structure')} onPlan={setPlan} />
                   : t.kind === 'metrics' ? <MetricsTab sid={sid} info={i} shown={shownHere} notify={notify} />
                   : <AssistantTab sid={sid} notify={notify} onRun={(q) => newQuery(q, true)} first={t.first} />}
+                </SendTab.Provider>
                 </Boundary>
               </div>
             )
