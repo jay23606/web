@@ -109,3 +109,35 @@ test('nothing that is open can be read or used while the page is locked', async 
   })
   await expect(cell).toBeVisible() // no key or click reached the row
 })
+
+test('every input counts for the idle lock, a return to the window and a paste too; input after the time is over locks', async ({ page }) => {
+  await page.clock.install()
+  let locked = true
+  await page.route('**/api/**', async (r) => {
+    const path = new URL(r.request().url()).pathname
+    if (path === '/api/passcode/lock') { locked = true; return r.fulfill({ json: {} }) }
+    if (path === '/api/passcode/check') { locked = false; return r.fulfill({ json: { ok: true } }) }
+    if (path === '/api/meta') { const meta = await r.fetch(); return r.fulfill({ json: { ...await meta.json(), security: { passcode: true, lockAfterMins: 1 } } }) }
+    return locked ? r.fulfill({ status: 423, json: { error: 'manydb locked: enter the passcode' } }) : r.continue()
+  })
+  const lock = page.getByLabel('Passcode'), list = page.getByText('4 connections')
+  const unlock = async () => { await lock.fill('1234'); await lock.press('Enter'); await expect(list).toBeVisible() }
+  await page.goto('/')
+  for (const input of ['mousemove', 'wheel', 'keydown', 'paste', 'focus', 'nothing']) {
+    await unlock()
+    await page.clock.fastForward(50_000)
+    if (input !== 'nothing') await page.evaluate((e) => (e === 'focus' ? window : document.body).dispatchEvent(new Event(e, { bubbles: e !== 'focus' })), input)
+    await page.clock.fastForward(20_000)
+    if (input !== 'nothing') { await expect(list, input).toBeVisible(); await page.clock.fastForward(41_000) }
+    await expect(lock, input).toBeVisible()
+  }
+  await unlock() // the page moving its own focus is nobody's input
+  await page.clock.fastForward(50_000)
+  await page.evaluate(() => document.querySelector<HTMLElement>('main button, button')!.focus())
+  await page.clock.fastForward(20_000)
+  await expect(lock).toBeVisible()
+  await unlock() // the computer sleeps: the time goes on, the timer does not
+  await page.clock.setSystemTime(await page.evaluate(() => Date.now() + 3_600_000))
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(lock).toBeVisible()
+})
