@@ -75,3 +75,28 @@ test('Resume after an edit says that the workspace is on the old file, and opens
   await run(page, 'select file from pragma_database_list')
   await expect(page.getByRole('gridcell', { name: /v1\.db$/ }).first()).toBeVisible()
 })
+
+// engine#735: the workspace that is still open goes on, on the old file, and stores nothing for the connection that has the name now
+test('the open workspace of an edited connection stores nothing under its name', async ({ page, context }) => {
+  await open(page, 'v2.db', 'two')
+  const get = <T,>(path: string) => page.evaluate(async (p) => (await fetch('/api' + p)).json(), path) as Promise<T>
+  const before = (await get<unknown[]>('/history?conn=moving')).length
+  expect(before).toBeGreaterThan(0)
+  const other = await context.newPage()
+  await other.goto('/')
+  const next = await file(other, 'v1.db')
+  await put(other, (await conns(other)).map((c) => (c.Name === 'moving' ? { ...c, Database: next } : c)))
+  await other.close()
+  await run(page, 'select count(*) as still_here from two')
+  await expect(page.getByRole('columnheader', { name: 'still_here' })).toBeVisible()
+  await page.getByRole('button', { name: 'Refresh' }).first().click().catch(() => {})
+  await page.getByRole('treeitem', { name: 'two', exact: true }).last().click()
+  await expect(page.getByRole('grid', { name: 'Table data' })).toBeVisible()
+  await page.getByRole('button', { name: 'Filters' }).first().click() // the state of the table is saved
+  const saved = await page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('/state/table'))
+  expect(saved.status()).toBe(200)
+  expect(await get<unknown[]>('/history?conn=moving')).toHaveLength(before)
+  expect((await get<{ recent: string[] }>('/state/shortcuts?conn=moving')).recent).toEqual([])
+  const u = new URL(saved.url())
+  expect((await get<{ show_filters?: boolean }>(`/state/table?conn=moving&db=${u.searchParams.get('db')}&table=${u.searchParams.get('table')}`)).show_filters ?? false).toBe(false)
+})
