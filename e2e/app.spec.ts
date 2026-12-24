@@ -1449,6 +1449,36 @@ test.describe('tools added with the new engines', () => {
   })
 
 
+  test('a panel added to a board shows at once', async ({ page }) => {
+    await connect(page, 'shop')
+    const boards = (method: string, body?: object) => page.evaluate(async ([method, body]) => {
+      const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') }
+      return (await fetch('/api/boards/Grows', { method: method as string, headers, body: body && JSON.stringify(body) })).status
+    }, [method, body] as const)
+    expect(await boards('PUT', { Name: 'Grows', RefreshSecs: 0, Vars: [], Panels: [{ Title: 'Orders', Kind: 'number', Query: 'SELECT count(*) FROM orders' }] })).toBe(200) // it never refreshes by itself
+    try {
+      await anything(page, 'Metrics')
+      const panel = (title: string) => page.locator('section').filter({ has: page.getByRole('button', { name: `Run ${title} alone` }) })
+      await expect(panel('Orders')).toContainText('3')
+      const form = page.getByRole('dialog', { name: 'Add a panel to Grows' })
+      await page.getByRole('button', { name: 'Add panel…' }).click()
+      await form.getByLabel('Panel title').fill('People')
+      await form.getByLabel('Query').fill('SELECT count(*) FROM customers')
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(panel('People')).toContainText('4')
+      await expect(panel('Orders')).toContainText('3')
+
+      await page.getByRole('button', { name: 'Add panel…' }).click() // an input comes with its default
+      await form.getByLabel('Panel title').fill('Town')
+      await form.getByRole('button', { name: 'Kind' }).click()
+      await page.getByRole('menuitemradio', { name: 'input' }).click()
+      await form.getByLabel('Variable').fill('town')
+      await form.getByLabel('Default').fill('Oslo')
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(page.getByRole('textbox', { name: 'Town' })).toHaveValue('Oslo')
+    } finally { await boards('DELETE') }
+  })
+
   test('a board bound to a connection runs there, and nowhere while that connection is not open', async ({ page }) => {
     const boards = (method: string, path: string, body?: object) => page.evaluate(async ([method, path, body]) => {
       const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') }
