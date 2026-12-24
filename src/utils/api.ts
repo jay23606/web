@@ -233,6 +233,7 @@ export type ResultData = {
   resultId?: string; columns: ResultCol[]; cells: (string | null)[][]; docs?: string[]; affected: number
   hasRows: boolean; message?: string; durationMs: number; truncated: boolean; editable: boolean
   unordered?: string // a table page without a fixed order: what to tell the user
+  pageSort?: string // a table page that is sorted only by itself, because the server cannot sort by that column: what to tell the user
   table?: { schema: string; name: string; pk: string[] } // exec results: the table an editable SELECT reads
 }
 export type ExecItem = ResultData & { stmt: string; label?: string; error?: string; noticeId?: string; cursor?: string; pageSize?: number; pinned?: boolean; db?: string } // db: the database the workspace was on after the run

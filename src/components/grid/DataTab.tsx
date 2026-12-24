@@ -232,6 +232,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }
   const unorderedTold = useRef(false)
   useEffect(() => { if (res?.unordered && offset > 0 && !unorderedTold.current) { unorderedTold.current = true; notify(res.unordered) } }, [res, offset]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pageSortTold = useRef('') // once for each column
+  useEffect(() => { if (res?.pageSort && res.pageSort !== pageSortTold.current) { pageSortTold.current = res.pageSort; notify(res.pageSort) } }, [res]) // eslint-disable-line react-hooks/exhaustive-deps
   // what the driver has to say about the filter (documents it could not look into, ALLOW FILTERING), once and not on every page
   const noteTold = useRef('')
   useEffect(() => {
@@ -701,6 +703,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
               <span className="flex-1 min-w-0" />
               {res?.editable && !stale && !!res.cells.length && <span className="mr-3 hidden @min-[640px]:inline" title="Double-click a cell, or select it and press Enter, to change its value. Changes are staged until you send them.">Double-click a cell to edit it</span>}
               {res?.unordered && <span className="chip border-edit text-edit" title={res.unordered}>no fixed order</span>}
+              {res?.pageSort && <span className="chip border-edit text-edit" title={res.pageSort}>only this page sorted</span>}
               {res?.truncated && <span className="chip border-edit text-edit">stopped at the row limit</span>}
               {rowsQ.isFetching && <span className="text-ink-3">Loading…</span>}
               <label className="flex items-center gap-2 ml-auto">Rows per page <input className="w-[62px] py-px text-right text-ink [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" type="number" min={1} aria-label="Rows per page" defaultValue={limit} key={limit}
