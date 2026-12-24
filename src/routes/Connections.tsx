@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { ApiError, adviceOf, api, download, etags, saveBlob, signOut, type Connection, type Meta, type SessionInfo } from '../utils/api'
+import { enterSubmits } from '../utils/forms'
 import { Dialog, ask, askMatch, askSecret, closeSession, confirm, notWanted, openSession } from '../components/shell/Dialogs'
 import { RecentDialog } from '../components/shell/RecentDialog'
 import { TabMenu } from '../components/shell/TabMenu'
@@ -333,9 +334,10 @@ export function Connections() {
           <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); fromUrl() }}>
             {/* the well is a label: a press on the prompt puts the cursor in the field, and the ring is the well's */}
             <label className="flex-1 min-w-0 flex items-center gap-2 h-[34px] px-2.5 rounded-md bg-canvas border border-rule-2 cursor-text focus-within:border-ink focus-within:outline-[3px] focus-within:outline-ink/22"><span className="font-mono font-semibold text-accent-ink" aria-hidden>&gt;</span>
-              <input ref={urlBox} className="flex-1 min-w-0 bg-transparent border-0 p-0 focus-visible:outline-0" aria-label="Connection URL" placeholder="Paste a connection URL, or the path of a SQLite file" value={url} onChange={(e) => setUrl(e.target.value)} autoComplete="off" spellCheck={false} /></label>
+              <input ref={urlBox} className="flex-1 min-w-0 bg-transparent border-0 p-0 focus-visible:outline-0" aria-label="Connection URL" aria-describedby="url-hint" placeholder="Paste a connection URL" value={url} onChange={(e) => setUrl(e.target.value)} autoComplete="off" spellCheck={false} /></label>
             <button className="h-[34px]" type="submit" disabled={!url.trim()}>Continue</button>
           </form>
+          <p id="url-hint" className="mt-1.5 mb-0 text-small text-ink-2">Or the path of a SQLite or DuckDB file.</p>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(132px,100%),1fr))] gap-x-2 gap-y-0.5 mt-3.5 -mx-1" aria-label="Supported engines">
             {(meta.data?.drivers ?? []).map((d) => <button key={d} className="flex items-center gap-[9px] min-w-0 px-2 py-1 bg-transparent text-left hover:bg-soft" title={`New ${LABELS[d] ?? d} connection`} onClick={() => setEdit({ c: blank(d), idx: -1 })}><Logo driver={d} size={14} /><span className="truncate">{LABELS[d] ?? d}</span></button>)}
           </div>
@@ -449,11 +451,12 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
   const [bootText, setBootText] = useState(() => (init.Bootstrap ?? []).join(' ;; '))
   const parts = (t: string) => t.split(';;').map((x) => x.trim()).filter(Boolean)
   const optsOf = (t: string) => Object.fromEntries(parts(t).map((o) => { const i = o.indexOf('='); return i < 0 ? [o, ''] : [o.slice(0, i).trim(), o.slice(i + 1).trim()] }))
-  const clean = (x = c): Connection => ({ ...x, Port: x.Port ? Number(x.Port) : undefined, SSH: x.SSH?.Host ? x.SSH : null, Color: colorHex(x.Color ?? '') ?? x.Color })
+  const clean = (x = c): Connection => ({ ...x, Port: x.Port ? Number(x.Port) : undefined, SSH: x.SSH?.Host ? x.SSH : null, Mask: x.Mask?.map((m) => m.trim()).filter(Boolean), Color: colorHex(x.Color ?? '') ?? x.Color })
   const colorBad = colorHex(c.Color ?? '') === null
   const [customColor, setCustomColor] = useState(false) // 'Custom…' picked: the code or name can be typed
   const picked = (c.Color ?? '').trim().toLowerCase(), isPreset = !picked || COLORS.some(([, h]) => h === picked)
   const why = !c.Name?.trim() ? 'A name is required.' : colorBad ? 'Use a colour name like teal or a code like #7aa2f7.' : ''
+  const save = async () => { const m = await parseUrl(); if (m) onSave(clean(m)) }
   // closing a form that differs from what it opened with asks first (Escape, the backdrop, ✕ and Cancel all come here)
   const close = async () => { if ((dirty.current || JSON.stringify(c) !== JSON.stringify(init)) && !(await confirm('Discard the changes to this connection?', undefined, 'Discard'))) return; onClose() }
   const uid = useId()
@@ -496,7 +499,7 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
   const port = meta.defaultPorts?.[c.Driver]
   return (
     <Dialog title={isNew || !init.Name ? 'New connection' : `Edit ${init.Name}`} onClose={close} wide="mid">
-      <div className="flex items-stretch gap-5">
+      <div className="flex items-stretch gap-5" onKeyDown={(e) => { if (!e.repeat && (e.target as HTMLInputElement).type !== 'search') enterSubmits(e, () => { if (why) setTest(''); else save() }) }}>{/* what is missing stands where the result of a test does; the search field is the filter of a Select */}
         <div className="w-[138px] flex-none -ml-2 pr-2 border-r border-rule max-[760px]:hidden"><nav className="sticky top-0 flex flex-col gap-px" aria-label="Sections">{sections.map((n) => <button key={n} type="button" className={`btn-still px-2 text-left ${here === n ? 'bg-tint hover:bg-tint' : 'bg-transparent text-ink-2 hover:text-ink hover:bg-hover'}`} aria-current={here === n || undefined} onClick={() => goTo(n)}>{n}</button>)}</nav></div>
         {/* the scroll margin: a field reached with Tab comes to rest above the button row, not under it */}
         <div ref={groupsBox} className="flex-1 min-w-0 flex flex-col gap-6 pt-1 pb-3 [&_:is(input,button)]:scroll-mb-18">
@@ -611,7 +614,7 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
           } catch (e) { const m = e instanceof Error ? e.message : String(e), advice = adviceOf(e); setTest(advice || m); if (advice) setTestDetail(m) }
         }}>Test</button>
         <button onClick={close}>Cancel</button>
-        <button className="btn-primary" disabled={!!why} title={why || undefined} onClick={async () => { const m = await parseUrl(); if (m) onSave(clean(m)) }}>Save</button>
+        <button className="btn-primary" disabled={!!why} title={why || undefined} onClick={save}>Save</button>
       </div>
     </Dialog>
   )

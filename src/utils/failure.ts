@@ -10,6 +10,9 @@ export function downHint(detail: string): string {
   return ''
 }
 
+// cancelled: the user stopped the request (cancelInflight). That is no error, and the browser's words for it ("signal is aborted without reason") mean nothing.
+export const cancelled = (e: unknown) => (e as { name?: string } | null | undefined)?.name === 'AbortError'
+
 // saveFailed says what became of the changes that were sent, from the error of /apply. The server knows: unknown = no answer to the
 // commit, partial = a part may have been applied, saved = which of the changes are (see savedPart), when it knows. An error without an answer of manydb itself (it stopped, a proxy gave up) says as little.
 type SaveError = { status?: number; body?: { unknown?: boolean; partial?: boolean; cancelled?: boolean; saved?: number[]; changes?: number }; message?: string }
