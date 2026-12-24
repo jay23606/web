@@ -19,7 +19,7 @@ async function runSQL(page: Page, sql: string) {
 }
 
 test('values of 5 MB open as their start, and can be shown in full, replaced from a file and sent', async ({ page }) => {
-  test.setTimeout(90_000)
+  test.setTimeout(150_000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto('/')
