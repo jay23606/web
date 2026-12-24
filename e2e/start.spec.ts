@@ -128,3 +128,44 @@ test('the heading and the buttons beside it do not overlap at any width', async 
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width} px: sideways scroll`).toBeLessThanOrEqual(0)
   }
 })
+
+// a double click on a row: count is what the browser makes of the second press, 2 for a quick one and 1 for a slow one
+for (const [what, wait, count] of [['quick', 90, 2], ['slow', 350, 1]] as const) test(`a ${what} double click on a connection opens that one, once, and moves nothing`, async ({ page }) => {
+  const asked: string[] = []
+  await page.route('**/api/sessions', async (r) => {
+    if (r.request().method() !== 'POST') return r.continue()
+    asked.push(r.request().postDataJSON().Name)
+    await new Promise((ok) => setTimeout(ok, 900)) // a server that takes its time
+    await r.continue()
+  })
+  for (const name of ['shop', 'masked', 'locked', 'frozen']) {
+    await page.goto('/')
+    const row = page.locator('[tabindex="0"]').filter({ has: page.getByRole('button', { name: `More actions for ${name}` }) })
+    const button = row.getByRole('button').last()
+    const at = (await row.boundingBox())!, was = (await button.boundingBox())!
+    const press = async (n: number) => { await page.mouse.move(at.x + 200, at.y + 6); await page.mouse.down({ clickCount: n }); await page.mouse.up({ clickCount: n }) } // the upper edge: a list that moves down puts the row above there
+    await press(1)
+    await page.waitForTimeout(wait)
+    await expect(button).toHaveText('Connecting…')
+    expect(await row.boundingBox()).toEqual(at)
+    expect(await button.boundingBox()).toEqual(was)
+    await press(count)
+    await expect(page).toHaveURL(/\/s\//)
+    await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
+    await page.waitForTimeout(300)
+    expect(asked.splice(0)).toEqual([name])
+  }
+})
+
+test('the second press of a double click does not reach the row that a quick failure moved under the pointer', async ({ page }) => {
+  const asked: string[] = []
+  await page.route('**/api/sessions', async (r) => { asked.push(r.request().postDataJSON().Name); await r.fulfill({ status: 502, json: { error: 'connection refused' } }) })
+  await page.goto('/')
+  const at = (await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).boundingBox())!, x = at.x + 20, y = at.y + 10
+  await page.mouse.click(x, y)
+  await expect(page.getByRole('alert')).toContainText('Could not connect to shop')
+  await page.mouse.move(x, y); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 })
+  await page.waitForTimeout(300)
+  expect(asked).toEqual(['shop'])
+  await expect(page.getByRole('alert')).toContainText('Could not connect to shop')
+})
