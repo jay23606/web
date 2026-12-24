@@ -12,3 +12,6 @@ export function columnsIn(lefts: number[], widths: number[], view: View, keep: n
   const from = view.left - AROUND, to = view.left + view.width + AROUND
   return lefts.flatMap((l, i) => ((l < to && l + widths[i] > from) || keep.includes(i) ? [i] : []))
 }
+
+// gridNames are the columns that the grid can show: SELECT * leaves an INVISIBLE one (Oracle) out.
+export const gridNames = (names: string[], cols: { Name: string; Invisible?: boolean }[]) => names.filter((n) => !cols.some((c) => c.Invisible && c.Name === n))

@@ -16,7 +16,7 @@ const item = (page: Page, name: string) => page.getByRole('treeitem', { name, ex
 
 async function connect(page: Page) {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // frozen, locked, masked, shop
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click() // frozen, locked, masked, shop
   await expect(item(page, 'customers')).toBeVisible()
 }
 
@@ -528,6 +528,32 @@ test('a duplicated row holds the values of the hidden columns too', async ({ pag
   await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText("ann42X'01FF'NULL30 bob'second''NULL''e'31")
 })
 
+test('a row duplicated in a query result holds the values of the columns that were not selected', async ({ page }) => {
+  await connect(page)
+  await runSQL(page, "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT, note, raw TEXT, age INT); INSERT INTO team VALUES (1, 'ann', 42, x'01ff', 30), (2, 'bob', 'second', NULL, 31)")
+  await expect(page.getByRole('tablist', { name: 'Results' }).last().getByRole('tab').first()).toBeVisible()
+  await runSQL(page, 'SELECT id, name FROM team ORDER BY id')
+  const grid = page.getByRole('grid', { name: 'Query result' }).last(), duplicate = page.getByRole('button', { name: /^Duplicate/ }).and(page.locator(':visible')).last()
+  for (const v of ['ann', 'bob']) {
+    await grid.getByRole('gridcell', { name: v, exact: true }).first().click()
+    await duplicate.click()
+    await expect(grid.getByRole('gridcell', { name: v, exact: true })).toHaveCount(2)
+  }
+  await expect(page.getByText('Duplicated with note, raw, age, which the result does not show').first()).toBeVisible()
+  await page.getByRole('button', { name: /^(Send|Commit)/ }).and(page.locator(':visible')).last().click()
+  const send = page.getByRole('dialog').getByRole('button', { name: 'Send changes' })
+  if (await send.waitFor({ timeout: 3000 }).then(() => true, () => false)) await send.click()
+  await expect(page.getByText('Changes sent').first()).toBeVisible()
+
+  await page.route('**/whole', (r) => r.fulfill({ status: 500, json: { error: 'connection reset' } })) // nothing is copied when the rest cannot be read
+  await grid.getByRole('gridcell', { name: 'ann', exact: true }).first().click()
+  await duplicate.click()
+  await expect(page.getByText('Not duplicated: connection reset').first()).toBeVisible()
+  await expect(grid.getByRole('gridcell', { name: 'ann', exact: true })).toHaveCount(2)
+  await runSQL(page, "SELECT group_concat(name || quote(note) || quote(raw) || age, ' ') AS made FROM (SELECT * FROM team WHERE id > 2 ORDER BY id)")
+  await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText("ann42X'01FF'30 bob'second'NULL31")
+})
+
 test('a screen reader is told the cell of the cursor, its row and its column', async ({ page }) => {
   const grid = await wideResult(page), named = async () => { const id = await grid.getAttribute('aria-activedescendant'); return id === null ? null : page.locator(`[id="${id}"]`).evaluate((c) => {
     const head = c.closest('[role=grid]')!.querySelector(`[role=columnheader][aria-colindex="${c.getAttribute('aria-colindex')}"]`)
@@ -670,4 +696,75 @@ test('the documents of a page of large values are read when the JSON view or a c
   await page.keyboard.press('Control+d'); await page.keyboard.press('Shift+J')
   await expect(page.locator('[data-ctx=json]')).toContainText('"only": "docs"')
   expect(asked).toEqual(['page', 'whole', 'docs'])
+})
+
+test('Delete stages the rows that show as selected, after every key and click that moves the cursor', async ({ page }) => {
+  test.setTimeout(90_000)
+  await connect(page)
+  await runSQL(page, "drop table if exists moves; create table moves (id integer primary key, v text); insert into moves with recursive n(i) as (select 1 union all select i + 1 from n where i < 300) select i, 'v' || i from n")
+  await page.getByRole('button', { name: 'Refresh the list' }).click()
+  await item(page, 'moves').click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), tray = page.getByRole('region', { name: 'Staged changes' })
+  const at = (id: number) => grid.locator(`[data-rk='r["${id}"]']`), prefix = async (k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }
+  const start = async () => { // rows 67 to 69, with the cursor on 69
+    await grid.evaluate((g) => { g.scrollTop = 26 * 60 })
+    await at(67).locator('[data-c="1"]').click()
+    await page.keyboard.press('Shift+ArrowDown'); await page.keyboard.press('Shift+ArrowDown')
+    await expect(grid.locator('[data-rk]:has([data-selected])')).toHaveCount(3)
+  }
+  const moves: [string, () => Promise<void>, number, number][] = [ // what moves the cursor, the row it is on then, and how many rows are selected
+    ...([['ArrowDown', 70], ['j', 70], ['ArrowUp', 68], ['k', 68], ['ArrowLeft', 69], ['h', 69], ['ArrowRight', 69], ['l', 69], ['Home', 69], ['End', 69], ['PageDown', 89], ['PageUp', 49]] as const).map(([k, row]): [string, () => Promise<void>, number, number] => [k, () => page.keyboard.press(k), row, 1]),
+    ['first row', () => prefix('ArrowUp'), 1, 1], ['last row', () => prefix('ArrowDown'), 300, 1],
+    ['Shift+ArrowDown', () => page.keyboard.press('Shift+ArrowDown'), 70, 4], ['Shift+ArrowUp', () => page.keyboard.press('Shift+ArrowUp'), 68, 2], ['Shift+PageDown', () => page.keyboard.press('Shift+PageDown'), 89, 23],
+    ['a click on a cell', () => at(72).locator('[data-c="1"]').click(), 72, 1], ['a click on a row number', () => at(72).getByRole('rowheader').click(), 72, 1],
+  ]
+  for (const [name, move, row, n] of moves) await test.step(name, async () => {
+    await start()
+    await move()
+    await expect(at(row)).toHaveAttribute('aria-selected', 'true') // drawn, and
+    await expect(at(row)).toBeInViewport({ ratio: 0.9 })
+    await prefix('Delete')
+    await expect(tray.locator('strong')).toHaveText(`${n}staged change${n === 1 ? '' : 's'}`)
+    await expect(tray).toContainText(`remove id ${row}`)
+    await prefix('z')
+    await expect(tray).toHaveCount(0)
+  })
+  await test.step('the rows sent are gone, and no other', async () => {
+    await start()
+    await prefix('ArrowUp')
+    await prefix('Delete')
+    await tray.getByRole('button', { name: 'Send changes' }).click()
+    await expect(tray).toHaveCount(0)
+    await expect(at(1)).toHaveCount(0)
+    await runSQL(page, "select count(*) || ' from ' || min(id) from moves")
+    await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText('299 from 2')
+  })
+})
+
+test('a row that is duplicated, pasted or added is shown, in a table and in a result', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await connect(page)
+  await runSQL(page, "drop table if exists fresh; create table fresh (id integer primary key, v text); insert into fresh with recursive n(i) as (select 1 union all select i + 1 from n where i < 300) select i, 'v' || i from n; select id, v from fresh")
+  await page.getByRole('button', { name: 'Refresh the list' }).click()
+  const prefix = async (k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }
+  const check = async (grid: Locator, keys: string[]) => {
+    for (const k of keys) await test.step(k, async () => {
+      await grid.evaluate((g) => { g.scrollTop = 0 })
+      await cell(grid, 1, 1).click()
+      await page.keyboard.press('Shift+ArrowDown')
+      if (k === 'v') await page.evaluate(() => navigator.clipboard.writeText('901\tpasted\n902\tpasted too'))
+      await prefix(k)
+      const added = grid.locator('[data-rk^=n][aria-selected=true]')
+      await expect(added).toHaveCount(1)
+      await expect(added).toBeInViewport({ ratio: 0.9 })
+      await expect(grid.locator('[data-rk^=r] [data-selected]')).toHaveCount(0) // the rows that were selected before are not any more
+      await prefix('z')
+      await expect(grid.locator('[data-rk^=n]')).toHaveCount(0)
+    })
+  }
+  const result = page.getByRole('grid', { name: 'Query result' }).last()
+  await page.getByRole('tab', { name: /select id, v from fresh/ }).click()
+  await check(result, ['Shift+D', 'i'])
+  await item(page, 'fresh').click()
+  await check(page.getByRole('grid', { name: 'Table data' }), ['Shift+D', 'v', 'i'])
 })

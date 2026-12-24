@@ -229,7 +229,7 @@ export type DbObject = ObjRef & { Detail: string }
 // findObjects asks the server for the objects whose name holds text (Caps.ObjectLimit). More: stopped at the limit; Partial: not every name was looked at.
 export type Found = { Objects: DbObject[]; More: boolean; Partial: boolean }
 export const findObjects = (sid: string, text: string, limit: number, signal?: AbortSignal) => api<Found>('GET', `/sessions/${sid}/objects/find` + qs({ text, limit }), undefined, signal)
-export type Column = { Name: string; Type: string; Nullable: boolean; Default: string; HasDef: boolean; PK: boolean; Extra: string; FK: { Columns?: string[]; RefSchema: string; RefTable: string; RefColumns: string[] } | null }
+export type Column = { Name: string; Type: string; Nullable: boolean; Default: string; HasDef: boolean; PK: boolean; Extra: string; Invisible?: boolean; FK: { Columns?: string[]; RefSchema: string; RefTable: string; RefColumns: string[] } | null }
 export type Filter = { Column: string; Op: string; Value: string; Enabled: boolean }
 export type FilterSet = { Filters: Filter[]; Or: boolean }
 export type Sort = { Column: string; Desc: boolean }
@@ -240,7 +240,7 @@ export type ResultData = {
   hasRows: boolean; message?: string; durationMs: number; truncated: boolean; editable: boolean
   unordered?: string // a table page without a fixed order: what to tell the user
   pageSort?: string // a table page that is sorted only by itself, because the server cannot sort by that column: what to tell the user
-  table?: { schema: string; name: string; pk: string[] } // exec results: the table an editable SELECT reads
+  table?: { schema: string; name: string; pk: string[]; rest?: boolean } // exec results: the table an editable SELECT reads; rest: it has columns that are not in the result
 }
 export type ExecItem = ResultData & { stmt: string; label?: string; error?: string; noticeId?: string; cursor?: string; pageSize?: number; pinned?: boolean; db?: string } // db: the database the workspace was on after the run
 export type Meta = {

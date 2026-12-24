@@ -30,7 +30,7 @@ async function open(page: Page, given: Given) {
   await page.route(/\/object\/columns\?/, (r) => r.fulfill({ json: Array.from({ length: 10 }, (_, i) => ({ Name: `col_${i}`, Type: 'text', PK: i === 0 })) }))
   await page.route(/\/api\/state\/shortcuts/, (r) => r.fulfill({ json: { pinned: given.pinned ?? [], recent: given.recent ?? [] } }))
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   if (given.objects.length) await expect(tree(page).locator('[data-sb-item]').first()).toBeVisible()
 }
 

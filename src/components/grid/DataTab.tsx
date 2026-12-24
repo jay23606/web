@@ -9,6 +9,7 @@ import { Select } from '../shell/Select'
 import { Sql } from '../shell/Sql'
 import { apart } from '../../utils/bidi'
 import { markOrder } from '../../utils/visible'
+import { gridNames } from '../../utils/columns'
 import { FilterBar } from './FilterBar'
 import { Grid, show, type GridRow, type Range } from './Grid'
 import { useHeldResults } from './useHeldResults'
@@ -30,7 +31,7 @@ import { SortDialog } from './SortDialog'
 import { TabMenu } from '../shell/TabMenu'
 import { Tree } from './Tree'
 import { match } from '../shell/Palette'
-import { Layer, MENU, at as place } from '../shell/Layer'
+import { Layer, MENU, at as place, panelKeys, useKeepFocus, useReturnFocus } from '../shell/Layer'
 import { BulkUpdateDialog } from '../tools/BulkUpdateDialog'
 import { ColumnDialog, planMoveColumn } from '../tools/ColumnDialogs'
 import { copyText, formatRows, plainText, readClip, withoutHeader, type CopyFormat } from '../../utils/copy'
@@ -166,7 +167,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const schemaNames = useMemo(() => (cols.data ?? []).map((c) => c.Name), [cols.data])
   const colNames = useMemo(() => [...schemaNames, ...extra], [schemaNames, extra])
   const colTips = useMemo(() => Object.fromEntries((cols.data ?? []).map((c) => [c.Name, columnTip(c)])), [cols.data]) // header tooltips: type, nullable, default, key
-  const visible = useMemo(() => colNames.filter((n) => !hidden.includes(n)), [colNames, hidden])
+  const gridCols = useMemo(() => gridNames(colNames, cols.data ?? []), [colNames, cols.data])
+  const visible = useMemo(() => gridCols.filter((n) => !hidden.includes(n)), [gridCols, hidden])
   const hasActive = filters.Filters.some((f) => f.Enabled)
   const nActive = filters.Filters.filter((f) => f.Enabled).length
 
@@ -359,7 +361,9 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     return cur.Desc ? rest : [...rest, { Column: col, Desc: true }]
   })())
 
-  const addRow = () => { record(); const id = nextId.current++; setInserts((l) => [...l, { id, vals: {} }]); setSelected('n' + id); setFocusCell({ row: 'n' + id, col: Math.max(0, res?.columns.findIndex((c) => !c.pk) ?? 0), n: ++focusN.current }) } // the grid scrolls to the new row
+  // the cursor goes to a row as an arrow key takes it there: the grid shows the row and drops the shift-selected rectangle. setSelected alone does neither
+  const goTo = (key: string, col = cc()) => { setSelected(key); setFocusCell({ row: key, col, n: ++focusN.current }) }
+  const addRow = () => { record(); const id = nextId.current++; setInserts((l) => [...l, { id, vals: {} }]); goTo('n' + id, Math.max(0, res?.columns.findIndex((c) => !c.pk) ?? 0)) }
   // the row actions cover the shift-selected rows, else the cursor row
   useEffect(() => { setMarked((m) => (m.size ? new Set() : m)) }, [rowsQ.data])
   const picked = selectedRows(rows, cursor.range, selected, marked), keepRows = picked.length > 0 && picked.every((r) => r.state === 'deleted')
@@ -384,7 +388,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       const { like, from } = r.state === 'new' ? inserts.find((n) => 'n' + n.id === r.key)! : { like: w?.like ?? res.docs?.[rowIdx(r.key)], from: r.key }
       return { id: nextId.current++, like, from, vals: r.state === 'new' ? { ...editedAll[r.key] } : { ...dupVals(res.columns, r.cells, editedAll[r.key], show, like), ...w?.vals } }
     })
-    setInserts((l) => [...l, ...add]); setSelected('n' + add[0].id)
+    setInserts((l) => [...l, ...add]); goTo('n' + add[0].id)
   }
   const del = () => {
     if (!picked.length) return
@@ -526,7 +530,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     if (c >= res.columns.length) { c = 0; r++ } else if (c < 0) { c = res.columns.length - 1; r-- }
     const row = rows[r]
     if (!row) return
-    setSelected(row.key); setFocusCell({ row: row.key, col: c, n: ++focusN.current })
+    goTo(row.key, c)
     setCell({ row: row.key, col: res.columns[c].name, readOnly: !res.editable || stale || row.state === 'deleted' })
   }
   const clipRows = async () => { // clipboard text -> rows of cells
@@ -538,7 +542,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     const lines = withoutHeader(await clipRows(), res.columns.map((c) => c.name)); if (!lines.length) return
     record()
     const made = lines.map((cells) => { const id = nextId.current++; return { id, vals: Object.fromEntries(cells.slice(0, res.columns.length).map((v, i) => [res.columns[i].name, asVal(v)])) } })
-    setInserts((l) => [...l, ...made]); setSelected('n' + made[made.length - 1].id)
+    setInserts((l) => [...l, ...made]); goTo('n' + made[made.length - 1].id)
     notify(`Pasted ${made.length} row${made.length === 1 ? '' : 's'}`)
   }
   async function pasteCells() {
@@ -567,7 +571,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     const at = Math.max(0, rows.findIndex((r) => r.key === selected))
     const hit = findNext((r, c) => cellValue(rows[r], c), rows.length, colNames2, f, { r: at, c: cc() }, dir)
     if (!hit) return notify(`"${f.text}" is not in the loaded rows`)
-    setSelected(rows[hit.r].key); setFocusCell({ row: rows[hit.r].key, col: hit.c, n: ++focusN.current })
+    goTo(rows[hit.r].key, hit.c)
   }
   const replaceCell = (r: GridRow, ci: number, f: FindState) => {
     if (r.state === 'deleted' || !res) return false
@@ -620,7 +624,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     next_page: () => { if (hasNext) change<number>(setOffset)(offset + page) },
     prev_page: () => { if (offset > 0) change<number>(setOffset)(Math.max(0, offset - page)) },
     find: () => { if (view === 'data') openFind() }, find_next: () => stepFind(1), find_prev: () => stepFind(-1),
-    first_row: () => rows[0] && setSelected(rows[0].key), last_row: () => rows.length && setSelected(rows[rows.length - 1].key),
+    first_row: () => rows[0] && goTo(rows[0].key), last_row: () => rows.length && goTo(rows[rows.length - 1].key),
     count_exact: () => setExact(true), show_data: () => setView('data'), show_structure: () => setView('structure'),
     show_json: () => info.caps.Document && setView('json'),
     bulk_update: () => { if (info.caps.NoEdit || info.caps.NoBulkUpdate) return notify(cannot(info.driver, 'update rows in bulk')); if (!rowsQ.data?.editable) return notify(readOnlyWhy); if (!hasActive) return notify('Add a filter first: a bulk update needs one'); setDlg('bulk') },
@@ -664,7 +668,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         </div>
         <div className="tool-group">
           {view === 'data' && <button className={showBar ? 'btn-on' : ''} aria-pressed={showBar} onClick={() => setShowBar(!showBar)} title={showBar ? 'Hide the filter bar' : 'Show the filter bar'}>Filters{nActive > 0 && <span className="ml-1.5 inline-block min-w-[16px] px-1 rounded-sm bg-accent text-on-accent font-mono text-caption leading-[15px] text-center font-semibold align-[1px]">{nActive}</span>}</button>}
-          {view === 'data' && <ColumnsMenu all={colNames} hidden={hidden} onChange={change<string[]>(setHidden)} ref={colsMenu} />}
+          {view === 'data' && <ColumnsMenu all={gridCols} hidden={hidden} onChange={change<string[]>(setHidden)} ref={colsMenu} />}
           <Select look="bar" aria-label="View" value={view} onChange={(v) => setView(v as View)} options={[{ value: 'data', label: 'Data' }, { value: 'structure', label: 'Structure' }, { value: 'ddl', label: 'DDL' }, ...(info.caps.Document ? [{ value: 'json', label: 'JSON' }, { value: 'tree', label: 'Tree' }] : [])]} />
           {view === 'data' && <button onClick={openFind} title="Find in the loaded rows (/)">Find</button>}
         </div>
@@ -820,30 +824,39 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
 }
 
 // ColumnsMenu picks the columns to show. It is a popover in the shared Layer, so it closes on an outside click and Escape like every menu.
-function ColumnsMenu({ all, hidden, onChange, ref }: { all: string[]; hidden: string[]; onChange: (h: string[]) => void; ref?: React.Ref<{ toggle: () => void }> }) {
-  const [q, setQ] = useState('')
+type ColumnsProps = { all: string[]; hidden: string[]; onChange: (h: string[]) => void }
+function ColumnsMenu({ ref, ...p }: ColumnsProps & { ref?: React.Ref<{ toggle: () => void }> }) {
+  const { all, hidden } = p
   const [open, setOpen] = useState<CSSProperties | null>(null)
   const btn = useRef<HTMLButtonElement>(null)
   const toggle = () => { const r = btn.current?.getBoundingClientRect(); setOpen((o) => (o || !r ? null : place(r, { width: 256, height: 380 }))) }
   useImperativeHandle(ref, () => ({ toggle }))
-  const shown = q ? all.filter((c) => c.toLowerCase().includes(q.toLowerCase())) : all
   return (
     <>
       <button ref={btn} aria-haspopup="dialog" aria-expanded={!!open} title="Choose the columns to show" onClick={toggle}>Columns{hidden.length && all.length ? <span className="font-mono text-caption text-accent-ink"> {all.length - hidden.length}/{all.length}</span> : ''}</button>
-      {open && <Layer onClose={() => setOpen(null)}>
-      <div className={`${MENU} w-64 p-2 flex flex-col gap-1.5`} style={open} role="dialog" aria-label="Columns to show" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(null); btn.current?.focus() } }}>
+      {open && <Layer onClose={() => setOpen(null)}><ColumnsPanel {...p} style={open} /></Layer>}
+    </>
+  )
+}
+
+// The panel has the focus while it is open, and gives it back to where it was opened from: the button, or the grid when a key opened it.
+function ColumnsPanel({ all, hidden, onChange, style }: ColumnsProps & { style: CSSProperties }) {
+  const [q, setQ] = useState('')
+  useReturnFocus()
+  const box = useKeepFocus<HTMLDivElement>(false) // Show all and Hide all grey themselves out
+  const shown = q ? all.filter((c) => c.toLowerCase().includes(q.toLowerCase())) : all
+  return (
+      <div ref={box} tabIndex={-1} className={`${MENU} w-64 p-2 flex flex-col gap-1.5 focus:outline-none`} style={style} role="dialog" aria-label="Columns to show" onKeyDown={panelKeys}>
         {all.length > 8 ? <label className="flex flex-none items-center gap-1.5 h-7 px-2 rounded-md bg-canvas border border-rule text-ink-3 focus-within:border-ink"><Icon n="search" /><input autoFocus className="flex-1 min-w-0 border-0 bg-transparent p-0 font-sans text-body text-ink focus-visible:outline-none" placeholder="Find a column" aria-label="Find a column" value={q} onChange={(e) => setQ(e.target.value)} /></label> : null}
         <div className="flex gap-1"><button className="btn-ghost" onClick={() => onChange([])} disabled={!hidden.length}>Show all</button><button className="btn-ghost" onClick={() => onChange(all.slice(1))} disabled={all.length < 2} title="Keep only the first column">Hide all</button></div>
         <div className="max-h-[300px] overflow-auto overscroll-contain">
-          {shown.map((c) => (
-            <label key={c} className="flex items-center gap-2 h-[26px] px-1.5 rounded-sm font-mono text-small hover:bg-soft-2 cursor-pointer"><input type="checkbox" checked={!hidden.includes(c)} disabled={!hidden.includes(c) && all.length - hidden.length <= 1} onChange={(e) => onChange(e.target.checked ? hidden.filter((h) => h !== c) : [...hidden, c])} /><span className="truncate">{c}</span></label>
+          {shown.map((c, i) => (
+            <label key={c} className="flex items-center gap-2 h-[26px] px-1.5 rounded-sm font-mono text-small hover:bg-soft-2 cursor-pointer"><input type="checkbox" autoFocus={i === 0 && all.length <= 8} checked={!hidden.includes(c)} disabled={!hidden.includes(c) && all.length - hidden.length <= 1} onChange={(e) => onChange(e.target.checked ? hidden.filter((h) => h !== c) : [...hidden, c])} /><span className="truncate">{c}</span></label>
           ))}
           {!shown.length && <div className="px-1.5 py-1 text-ink-2">No column matches.</div>}
         </div>
         <div className="text-caption text-ink-3 px-1.5">Hidden columns stay hidden next time you open this table.</div>
       </div>
-      </Layer>}
-    </>
   )
 }
 

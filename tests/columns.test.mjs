@@ -1,7 +1,7 @@
 // Run: node --test tests/columns.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { columnsIn, moved } from '../src/utils/columns.ts'
+import { columnsIn, gridNames, moved } from '../src/utils/columns.ts'
 
 const widths = Array(500).fill(100), lefts = widths.map((_, i) => i * 100)
 
@@ -21,4 +21,8 @@ test('until the view is worked out again, what it shows is drawn', () => {
     for (let i = 0; i < 500; i++) if (lefts[i] < left + width && lefts[i] + 100 > left) assert.ok(drawn.includes(i), `column ${i} at ${left}, ${width} wide`)
   }
   assert.ok(!moved(old, { left: 5100, width: 800 }) && moved(old, { left: 5300, width: 800 }) && moved(old, { left: 4700, width: 800 }) && moved(old, { left: 5000, width: 1200 }))
+})
+
+test('hiding a column does not bring an INVISIBLE one into the grid', () => {
+  assert.deepEqual(gridNames(['ID', 'SECRET', 'late'], [{ Name: 'ID' }, { Name: 'SECRET', Invisible: true }]), ['ID', 'late'])
 })

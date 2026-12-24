@@ -19,7 +19,7 @@ async function open(page: Page, db: string, made: string) {
   await page.goto('/')
   await put(page, [...await conns(page), { Name: 'moving', Driver: 'sqlite', Host: '', Database: await file(page, db) }])
   await page.reload()
-  await row(page, 'moving').getByRole('button', { name: 'Connect', exact: true }).click()
+  await row(page, 'moving').getByRole('button', { name: /^Connect to / }).click()
   await run(page, `create table if not exists ${made} (a int)`)
   await expect(page.getByText('Statement executed').last()).toBeVisible()
 }
@@ -45,7 +45,7 @@ test('a deleted connection takes its workspace with it, and a new one of its nam
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('moving')
   await page.getByRole('textbox', { name: 'File path' }).fill(await file(page, 'v1.db'))
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(row(page, 'moving').getByRole('button', { name: 'Connect', exact: true })).toBeVisible()
+  await expect(row(page, 'moving').getByRole('button', { name: /^Connect to / })).toBeVisible()
 })
 
 test('Resume after an edit says that the workspace is on the old file, and opens the new one', async ({ page }) => {
