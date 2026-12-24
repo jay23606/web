@@ -20,6 +20,7 @@ import { LOCK_EVENT } from '../components/shell/Lock'
 import { ImportDialog } from '../components/tools/ImportDialog'
 import { filterMenu, whyNot } from '../utils/menus'
 import { stillRuns, type ProcRow } from '../utils/processes'
+import { useDropped } from '../utils/dropped'
 import { openRecentFile, openSqlFile, revealPath, sqlText } from '../utils/files'
 import { QueryTab } from '../components/query/QueryTab'
 import type { Query } from '../utils/querybuild'
@@ -39,7 +40,7 @@ import { Layer, MENU, at as place, menuKeys, useReturnFocus } from '../component
 import { copyText } from '../utils/copy'
 import { choose } from '../utils/going'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
-import { MODAL, Machine, canon, contextOf, display, focusTab, inTextField, keyForModal, keysLocked, modalOpen, moveFocus, noteFocus } from '../utils/keys'
+import { MODAL, Machine, canon, contextOf, display, focusTab, inTextField, keyForModal, keysLocked, modalOpen, moveFocus, noteFocus, offered } from '../utils/keys'
 import { stopSends } from '../hooks/useSend'
 import { carriedOf, hold, otherServer, reconnectText, stopsText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
@@ -354,6 +355,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     return () => { for (const name of Object.keys(vars)) body.style.removeProperty(name) }
   }, [worn])
   if (info.error && gone) { ended.current = true; return <Ended sid={sid} error={info.error} /> }
+  const dropped = useRef<(f: File) => void>(() => {}) // a file dropped on the sidebar, the top bar or a pane without a tab (a tab takes its own)
+  useDropped((f) => dropped.current(f), modalOpen)
   if (!info.data || !meta.data) return <div className="flex flex-col h-full" role="status"><div className={PROGRESS} aria-label="Connecting" /><div className={EMPTY}>Connecting…</div></div>
   const i = info.data
   saveNow.current = () => {
@@ -451,6 +454,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (/\.sql$/i.test(f.name)) return void sqlText(f).then(newQuery, (e) => notify(e.message))
     notify(t.kind === 'table' ? 'Drop a CSV, JSON or SQL file to import it into this table' : 'Drop a .sql file to open it')
   }
+  dropped.current = (f) => { if (/\.sql$/i.test(f.name)) sqlText(f).then(newQuery, (e) => notify(e.message)); else notify('Drop a .sql file to open it, or a CSV, JSON or SQL file on a table to import it') }
   // Log out: asks about unsent changes like closing every tab, closes this browser tab's sessions, forgets the token and the login cookie
   const logOut = async () => { if (await okToDrop(tabs)) signOut() }
   // Close other connections: every other open workspace of this browser tab is disconnected; this one stays
@@ -1016,7 +1020,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {recentDlg && <RecentDialog onClose={() => setRecentDlg(false)} onPick={(e) => openRecentFile(e).then(withFile, (e) => notify(e.message))} />}
       {palette && <PaletteHost sid={sid} info={i} dbs={dbs.data?.databases ?? []} bindings={bindings} onTable={(o, nt) => openObj(o, true, undefined, !!nt)} onSql={newQuery} onDb={switchDb} onAction={(a) => act.current(a)} onNotify={notify} onClose={() => setPalette(false)} />}
       {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => { const closed = afterPlan(plan.then); setPlan(null); objectsChanged(qc, sid); qc.invalidateQueries(); notify(closed ? `Changes sent.${closed}` : 'Changes sent') }} />}
-      {pending && machine.current && <WhichKey prefix={km!.prefix} ctx={pending} keys={machine.current.bindings(pending)} help={km!.bindings.find((b) => b.Action === 'help' && !b.NoPrefix)?.Key} supported={supported} />}
+      {pending && machine.current && <WhichKey prefix={km!.prefix} ctx={pending} keys={machine.current.bindings(pending).filter(offered())} help={km!.bindings.find((b) => b.Action === 'help' && !b.NoPrefix)?.Key} supported={supported} />}
       {tool === 'search' && <SearchDialog sid={sid} info={i} onClose={() => setTool('')} onOpen={openHit} />}
       {tool === 'users' && <UsersDialog sid={sid} info={i} onPlan={setPlan} onClose={() => setTool('')} />}
       {(tool === 'backup' || tool === 'restore') && <BackupDialog sid={sid} info={i} restore={tool === 'restore'} notify={notify} onClose={() => setTool('')} />}
@@ -1164,10 +1168,11 @@ function PaletteHost({ sid, info, dbs, bindings, onTable, onSql, onDb, onAction,
 export function Help({ km, onClose }: { km: Meta['keymap']; onClose: () => void }) {
   const [q, setQ] = useState('')
   const [ctx] = useState(contextOf) // read before the search box takes focus
+  const [has] = useState(offered)
   const ctxs = ctx === 'global' ? ['global'] : [ctx, 'global']
   const t = q.trim().toLowerCase()
   const hit = (b: Meta['keymap']['bindings'][number]) => !t || b.Desc.toLowerCase().includes(t) || b.Key.toLowerCase().includes(t) || b.Action.includes(t.replace(/\s+/g, '_'))
-  const n = km.bindings.filter((b) => ctxs.includes(b.Context) && hit(b)).length
+  const n = km.bindings.filter((b) => ctxs.includes(b.Context) && has(b) && hit(b)).length
   return (
     <Dialog title="Key bindings" onClose={onClose} wide>
       <div className="sticky top-0 z-10 -mx-[18px] px-[18px] pb-2 bg-panel"><p className="text-ink-2 mt-0 mb-2.5 text-pretty">Press <kbd>{display(km.prefix)}</kbd> then a key. <kbd>Esc</kbd> cancels, pressing the prefix twice sends it to the page. Greyed bindings only exist in the terminal UI.</p>
@@ -1175,7 +1180,7 @@ export function Help({ km, onClose }: { km: Meta['keymap']; onClose: () => void 
       {t && !n && <p className="text-ink-2 my-2">No binding matches.</p>}
       <div className="columns-[400px] gap-x-8">
         {ctxs.map((c) => {
-          const list = km.bindings.filter((b) => b.Context === c && hit(b))
+          const list = km.bindings.filter((b) => b.Context === c && has(b) && hit(b))
           return list.length ? (
             <section key={c}>
               <h3 className="mt-3 mb-1.5 text-caption font-semibold text-ink-3 break-after-avoid">{c[0].toUpperCase() + c.slice(1)}</h3>

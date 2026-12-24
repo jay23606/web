@@ -19,7 +19,7 @@ const file = (part: string) => new RegExp(`/assets/${part}-[\\w-]{8}\\.js$`)
 
 async function connect(page: Page) {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // shop, the last by name
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click() // shop, the last by name
   await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
 }
 const anything = async (page: Page, label: string) => {
@@ -223,7 +223,7 @@ test('a part that does not load says so, and loads when it is tried again', asyn
 test('a workspace whose code does not load says so', async ({ page }) => {
   await page.route(file('Workspace'), (r) => r.abort())
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await expect(page.getByRole('alert').filter({ hasText: 'The workspace could not be loaded.' })).toBeVisible()
   await page.unroute(file('Workspace'))
   await page.getByRole('button', { name: 'Try again' }).click()
@@ -247,4 +247,20 @@ test('a quick load shows no loading state, a slow one does', async ({ page }) =>
   await expect(page.getByRole('status').filter({ hasText: 'Loading…' })).toBeVisible()
   go()
   await expect(page.getByRole('status').filter({ hasText: 'Loading…' })).toHaveCount(0)
+})
+
+test('the help of the query builder lists only what the builder does', async ({ page }) => {
+  await connect(page)
+  await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+  await page.locator('.cm-content:visible').last().click()
+  const help = page.getByRole('dialog', { name: 'Key bindings' })
+  await page.keyboard.press('Control+d'); await page.keyboard.press('?')
+  await expect(help.getByText('toggle line comment')).toBeVisible() // the editor of a query has it
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+d'); await page.keyboard.press('Shift+Q')
+  await page.locator('[data-offers]').click({ position: { x: 5, y: 5 } })
+  await page.keyboard.press('Control+d'); await page.keyboard.press('?')
+  await expect(help.getByText('run all statements')).toBeVisible()
+  await expect(help.getByText('set row limit')).toBeVisible()
+  await expect(help.getByText('toggle line comment')).toHaveCount(0)
 })

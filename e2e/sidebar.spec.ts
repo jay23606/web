@@ -30,7 +30,7 @@ async function open(page: Page, given: Given) {
   await page.route(/\/object\/columns\?/, (r) => r.fulfill({ json: Array.from({ length: 10 }, (_, i) => ({ Name: `col_${i}`, Type: 'text', PK: i === 0 })) }))
   await page.route(/\/api\/state\/shortcuts/, (r) => r.fulfill({ json: { pinned: given.pinned ?? [], recent: given.recent ?? [] } }))
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   if (given.objects.length) await expect(tree(page).locator('[data-sb-item]').first()).toBeVisible()
 }
 
@@ -417,4 +417,65 @@ test('an entry of a database\'s menu closes the list too: its dialog has the foc
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
   await expect(button).toBeFocused()
+})
+
+// The two presses of a double click at one place of the screen, the second one once the list has moved under the pointer.
+test('after a double click the keys act on the table that was double-clicked, though the list moved', async ({ page }) => {
+  const given: Given = { objects: tables(9), pinned: ['.' + name(8)], recent: ['.' + name(7), '.' + name(6)] }
+  await open(page, given)
+  await page.route('**/api/state/touch', (r) => { const k = r.request().postDataJSON().Item as string; given.recent = [k, ...given.recent!.filter((x) => x !== k)]; return r.fulfill({ json: {} }) })
+  const press = async (k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }
+  const asked = page.getByRole('dialog'), marks = page.getByRole('toolbar', { name: 'Marked items' })
+  const names = () => tree(page).locator('[data-sb-item] .flex-1').allInnerTexts()
+  for (let i = 0; i < 9; i++) { // the pinned one, the two recent ones and six of the tables: each is opened for the first time
+    given.recent = ['.' + name(7), '.' + name(6)]
+    await page.getByRole('button', { name: 'Refresh the list' }).click()
+    await expect.poll(names).toEqual([8, 7, 6, 0, 1, 2, 3, 4, 5, 6, 7, 8].map(name))
+    const want = (await names())[i], b = (await tree(page).locator('[data-sb-item]').nth(i).boundingBox())!, at = [b.x + 60, b.y + b.height / 2] as const
+    await page.mouse.click(...at)
+    await expect.poll(async () => (await names())[1]).toBe(want) // Recent has it at its top
+    await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 })
+    await press('Delete')
+    await expect(asked).toContainText(`Delete ${want}?`)
+    await page.keyboard.press('Escape')
+    await expect(asked).toHaveCount(0)
+    await press('Alt+Delete')
+    await expect(asked).toContainText(`Truncate ${want}?`)
+    await page.keyboard.press('Escape')
+    await expect(asked).toHaveCount(0)
+    await press('Space')
+    await expect(marks).toBeVisible()
+    expect([...new Set(await tree(page).locator('[data-sb-item][aria-selected=true] .flex-1').allInnerTexts())]).toEqual(['● ' + want])
+    await marks.getByRole('button', { name: 'Clear' }).click()
+  }
+})
+
+test('the second press on Pin does not pin the table that moved under the pointer', async ({ page }) => {
+  const given: Given = { objects: tables(5), pinned: ['.' + name(4)] }
+  await open(page, given)
+  const pins: string[] = []
+  await page.route('**/api/state/pin', (r) => { const k = r.request().postDataJSON().Item as string; pins.push(k); given.pinned = given.pinned!.includes(k) ? given.pinned!.filter((x) => x !== k) : [...given.pinned!, k]; return r.fulfill({ json: {} }) })
+  const row = item(page, name(2))
+  await row.hover()
+  const b = (await row.getByRole('button', { name: `Pin ${name(2)}` }).boundingBox())!
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
+  await expect(item(page, name(2))).toHaveCount(2)
+  await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 })
+  await page.keyboard.press('Control+d'); await page.keyboard.press('Delete')
+  await expect(page.getByRole('dialog')).toContainText(`Delete ${name(2)}?`)
+  expect(pins).toHaveLength(1)
+})
+
+test('a double click on a Redis key opens that key only', async ({ page }) => {
+  const given: Given = { objects: ['k1', 'k2', 'k3'].map(table), caps: { Editor: 'redis' } }
+  await open(page, given)
+  const touched: string[] = []
+  await page.route('**/api/state/touch', (r) => { const k = r.request().postDataJSON().Item as string; touched.push(k); given.recent = [k, ...(given.recent ?? []).filter((x) => x !== k)]; return r.fulfill({ json: {} }) })
+  const b = (await item(page, 'k3').boundingBox())!
+  await page.mouse.click(b.x + 60, b.y + b.height / 2)
+  await expect(item(page, 'k3')).toHaveCount(2)
+  await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 })
+  await page.keyboard.press('Control+d'); await page.keyboard.press('Delete')
+  await expect(page.getByRole('dialog')).toContainText('Delete k3?')
+  expect(new Set(touched)).toEqual(new Set(['.k3']))
 })
