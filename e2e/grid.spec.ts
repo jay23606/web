@@ -769,6 +769,28 @@ test('a row that is duplicated, pasted or added is shown, in a table and in a re
   await check(page.getByRole('grid', { name: 'Table data' }), ['Shift+D', 'v', 'i'])
 })
 
+test('a theme with a colour for the selected cell: only the cursor\'s cell has it, with a ring in the text colour, and the rest of the row its tint', async ({ page }) => {
+  await page.route('**/api/meta', async (r) => {
+    const res = await r.fetch(), meta = await res.json(), theme = await (await page.request.get('/api/theme?name=Rose%20Pine%20Dawn')).json()
+    await r.fulfill({ response: res, json: { ...meta, theme } })
+  })
+  await connect(page)
+  await runSQL(page, "select 1 as a, null as b, 'x' as c")
+  const grid = page.getByRole('grid', { name: 'Query result' }).last()
+  const look = (c: number) => cell(grid, 0, c).evaluate((el) => { const s = getComputedStyle(el); return { ground: s.backgroundColor, text: s.color, ring: s.boxShadow.match(/([a-z]+\([^)]*\)) 0px 0px 0px 1\.5px inset/)?.[1] } })
+  await cell(grid, 0, 0).click()
+  await page.keyboard.press('ArrowRight')
+  const accent = 'rgb(86, 148, 159)', ink = await page.locator('body').evaluate((b) => getComputedStyle(b).color)
+  await expect.poll(() => look(1)).toEqual({ ground: accent, text: 'rgb(0, 0, 0)', ring: ink })
+  for (const c of [0, 2]) {
+    const l = await look(c)
+    expect(l.ring).toBeUndefined()
+    expect(l.text).toBe(ink)
+    expect(l.ground).not.toBe(accent)
+    expect(l.ground).not.toBe('rgba(0, 0, 0, 0)') // the row is marked
+  }
+})
+
 test('the focus stays in the table when Undo, Discard all and Send changes go away', async ({ page }) => {
   await connect(page)
   await runSQL(page, "drop table if exists stay; create table stay (id integer primary key, v text); insert into stay values (1, 'one'), (2, 'two'), (3, 'three')")

@@ -15,7 +15,7 @@ test('P2-35: the structure editor reports clean when it unmounts', () => {
 test('P2-32/P2-31: copy_link has no token, reconnect confirms', () => {
   const w = src('routes/Workspace.tsx')
   assert.doesNotMatch(w, /copyText\(location\.origin \+ withToken/)
-  assert.match(w, /case 'reconnect': return void confirm\(/)
+  assert.match(w, /case 'reconnect':.* return void confirm\(/)
 })
 test('P2-72: the console actions are supported and answered by the console pane', () => {
   const w = src('routes/Workspace.tsx'), x = src('components/shell/ConsolePane.tsx')

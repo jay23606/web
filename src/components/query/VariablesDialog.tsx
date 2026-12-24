@@ -30,7 +30,7 @@ export function VariablesDialog({ sid, asked, init, format: first_fmt, onFormat,
         {of.byStatement ? of.byStatement.map((s) => ( // each statement has its own ones
           <div key={s.params[0]} role="group" aria-label={s.statement}><div className="mt-4 mb-1 font-mono text-small text-ink-2 truncate" title={s.statement}><Sql sid={sid} text={s.statement} /></div>{s.params.map(field)}</div>
         )) : names.map(field)}
-        <div className={HINT}>Numbers and NULL are used as they are; anything else is quoted.</div>
+        <div className={HINT}>NULL and plain numbers (42, 3.5) are used as they are. Anything else is text, exactly as typed.</div>
         {err && <div className="text-del mt-1">{err}</div>}
         <div className={ACTIONS}><button type="button" onClick={onClose}>Cancel</button><button type="submit" className="btn-primary" disabled={names.length === 0}>Run</button></div>
       </form>
