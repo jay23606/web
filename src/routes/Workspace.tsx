@@ -80,7 +80,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const qc = useQueryClient()
   const nav = useNavigate()
   // the server refuses a session whose connection was edited or deleted since (410), but not to the page that shows it already (open=1)
-  const info = useQuery({ queryKey: ['session', sid], queryFn: () => api<SessionInfo>('GET', `/sessions/${sid}${qc.getQueryData(['session', sid]) ? '?open=1' : ''}`), retry: false, gcTime: 0 })
+  const shows = useRef(false) // not whether the cache has it: a metrics board reads other sessions too
+  const info = useQuery({ queryKey: ['session', sid], queryFn: () => api<SessionInfo>('GET', `/sessions/${sid}${shows.current ? '?open=1' : ''}`).then((r) => { shows.current = true; return r }), retry: false, gcTime: 0 })
   const meta = useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('GET', '/meta'), staleTime: Infinity })
   const dbs = useQuery({ queryKey: ['dbs', sid, info.data?.database], queryFn: () => api<{ databases: string[] }>('GET', `/sessions/${sid}/databases`), enabled: !!info.data, gcTime: 0 })
 
@@ -325,7 +326,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onDown, true) }
   }, [km])
   // an ended login is asked for over this page (main.tsx), and one failed request does not end a workspace that is up
-  const gone = info.error && !(info.error instanceof ApiError && info.error.status === 401 && info.error.body.login) && (!info.data || (info.error instanceof ApiError && info.error.status === 404))
+  const gone = info.error && !(info.error instanceof ApiError && info.error.status === 401 && info.error.body.login) && (!info.data || (info.error instanceof ApiError && (info.error.status === 404 || (info.error.status === 410 && !shows.current))))
   // The connection's colour is the accent; without one the tag's colour is. A preset colour is drawn as the theme's colour of that
   // name, so it changes with the theme (themed). The workspace's own element wears it, and so does the page's body while the
   // workspace is on it: menus and prompts are put at the end of the page (Layer, Prompts), outside that element, and the dot of
