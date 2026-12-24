@@ -6,6 +6,7 @@ import { reformat } from '../../utils/jsonText'
 import { keepBreaks } from '../../utils/lineBreaks'
 import { manyLines } from '../../utils/failure'
 import { isLarge } from '../../utils/binary'
+import { isCut } from '../../utils/cutcell'
 import { hardToType, ownWay } from '../../utils/bidi'
 import { markOrder } from '../../utils/visible'
 import { Icon } from '../shell/Icon'
@@ -39,7 +40,7 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
   const hitRef = useRef<HTMLDivElement | null>(null)
   const under = useRef<HTMLPreElement>(null) // the coloured copy of a JSON value being edited
   useEffect(() => { hitRef.current?.scrollIntoView({ block: 'nearest' }) }, [follow, best])
-  const begin = (name: string, val: string | null) => { if (!editable) return; if (manyLines(val) || isLarge(val) || hardToType(val ?? '')) return onOpen(name); setEditing(name); setDraft(val ?? '') }
+  const begin = (name: string, val: string | null) => { if (!editable) return; if (manyLines(val) || isLarge(val) || isCut(val) || hardToType(val ?? '')) return onOpen(name); setEditing(name); setDraft(val ?? '') }
   const commit = (name: string, val: string | null) => { setEditing(null); const v = keepBreaks(val ?? '', draft); if (v !== (val ?? '')) onSet(name, v) }
   const quick = (name: string, v: Val) => { setEditing(null); onSet(name, v) }
   return (
