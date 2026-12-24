@@ -206,3 +206,44 @@ test('a connection that does not open says what to check, and shows the error it
   await expect(box.getByText('connect shop: something odd')).toBeVisible()
   await expect(box.getByText('Technical details')).toHaveCount(0)
 })
+
+// Drops a file the way the browser does; says whether the page took it (else the browser opens it in a tab of its own).
+const dropOn = (page: Page, selector: string, name: string, text: string) => page.evaluate(([selector, name, text]) => {
+  const dt = new DataTransfer(); dt.items.add(new File([text], name))
+  const at = document.querySelector(selector)!, ev = (t: string) => { const e = new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }); at.dispatchEvent(e); return e.defaultPrevented }
+  return [ev('dragover'), ev('drop')]
+}, [selector, name, text])
+
+test('the path of a database file opens the form for it, and one that is not there says so and keeps the text', async ({ page }) => {
+  await page.goto('/')
+  const box = page.getByRole('textbox', { name: 'Connection URL' })
+  await box.fill('/no/such/folder/shop.db')
+  await box.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('there is no file /no/such/folder/shop.db')
+  await expect(page.getByRole('alert')).toContainText('sqlite:///no/such/folder/shop.db')
+  await expect(box).toHaveValue('/no/such/folder/shop.db')
+  await box.fill('shop')
+  await box.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('or be the path of a SQLite or DuckDB file')
+  const path = await page.evaluate(async () => ((await (await fetch('/api/connections')).json()) as { Driver: string; Database: string }[]).find((c) => c.Driver === 'sqlite')!.Database)
+  await box.fill(path)
+  await box.press('Enter')
+  const form = page.getByRole('dialog')
+  await expect(form.getByLabel('File path')).toHaveValue(path)
+})
+
+test('a file dropped where nothing takes files does not replace the page', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Connect', exact: true }).first()).toBeVisible()
+  expect(await dropOn(page, 'h1', 'shop.db', 'SQLite format 3')).toEqual([true, true])
+  await expect(page.getByRole('alert')).toContainText('paste its path')
+  await page.getByRole('button', { name: 'Connect', exact: true }).first().click()
+  await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
+  expect(await dropOn(page, '[data-ctx="sidebar"]', 'a.sql', 'select 4711')).toEqual([true, true])
+  await expect(page.getByText('select 4711').first()).toBeVisible()
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible()
+  expect(await dropOn(page, 'h1', 'b.sql', 'select 4712')).toEqual([true, true])
+  await expect(page).toHaveURL(/\/sql$/)
+  await expect(page.getByText('select 4712').first()).toBeVisible()
+})
