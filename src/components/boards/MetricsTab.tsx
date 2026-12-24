@@ -1,7 +1,7 @@
 // Metrics board tab.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Layer, MENU, at as place } from '../shell/Layer'
+import { Layer, MENU, at as place, useFocusHome, useReturnFocus } from '../shell/Layer'
 import { api, ApiError, download, exportFormats, saveBlob, watchJob, type BoardInfo, type BoardPanel, type ObjRef, type PanelOut, type SessionInfo } from '../../utils/api'
 import { ask, askMatch, Dialog, openSession } from '../shell/Dialogs'
 import { enterSubmits } from '../../utils/forms'
@@ -153,8 +153,10 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
     } catch (e) { notify(msg(e)) }
   }
   const importDone = () => { if (importInto && importInto.sid !== sid) show(importInto.sid, null); setImportInto(null) }
+  // Connect goes away once the connection is open, and the errors button when the panels are well again
+  const refreshBtn = useRef<HTMLButtonElement>(null), connectBtn = useRef<HTMLButtonElement>(null), noteFocus = useFocusHome(() => connectBtn.current ?? refreshBtn.current)
   return (
-    <div className="flex-1 min-h-0 flex flex-col">
+    <div className="flex-1 min-h-0 flex flex-col" onFocusCapture={noteFocus}>
       <div className="toolbar bg-canvas">
         {!!list.data?.some((b) => !b.error) && <Select placeholder="Pick a board" look="bar" aria-label="Board" value={name} onChange={setName} options={(list.data ?? []).filter((b) => !b.error).map((b) => b.name)} />}
         {board?.vars.map((v) => (
@@ -165,14 +167,11 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
         {conns.length > 1 && <label className="flex items-center gap-1.5 text-ink-2">Run on
           <Select look="bar" placeholder="Pick one" aria-label="Run on connection" value={conns.find((c) => others[c] === runSid) ?? ''} onChange={(c) => setPicked({ board: name, sid: others[c] })} options={conns} /></label>}
         {bound && runSid && runSid !== boardSession(bound, info.name, sid, others) && <span className="text-edit text-small" role="status">This board belongs to {bound}</span>}
-        <button onClick={() => { run(); loadOpts() }} disabled={!board || !runSid}>Refresh</button>
+        <button ref={refreshBtn} onClick={() => { run(); loadOpts() }} disabled={!board || !runSid}>Refresh</button>
         {ranAt && runSid && <span className="text-ink-2 text-small" role="status">Updated {ranAt.toLocaleTimeString()}</span>}
         {failed.length > 0 && <span className="relative">
           <button ref={errsBtn} className="btn-danger" aria-expanded={errsOpen} aria-haspopup="true" onClick={() => setErrsOpen(!errsOpen)}>{failed.length} error{failed.length === 1 ? '' : 's'}</button>
-          {errsOpen && <Layer onClose={() => setErrsOpen(false)}><div className={`${MENU} w-[min(420px,90vw)] p-2.5 overscroll-contain`} style={errsBtn.current ? place(errsBtn.current.getBoundingClientRect(), { width: 420, height: 300 }) : undefined} role="dialog" aria-label="Panel errors" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setErrsOpen(false) } }}>
-            {failed.map((p) => <div key={p.title} className="mb-1.5"><b className="font-medium">{p.title}</b><div className="text-del text-small whitespace-pre-wrap">{p.error}</div></div>)}
-            <button className="btn-ghost" autoFocus onClick={() => setErrsOpen(false)}>Close</button>
-          </div></Layer>}
+          {errsOpen && <PanelErrors failed={failed} under={errsBtn.current} onClose={() => setErrsOpen(false)} />}
         </span>}
         {(runSid ? actions : []).map((a) => a.Kind === 'button'
           ? <button key={a.Title} className="btn-primary" onClick={() => runPanel(a.Target ?? '')} title={`Runs the panel ${a.Target}`}>{a.Title}</button>
@@ -202,7 +201,7 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
       {err && <div className="p-2.5 text-del">{err}</div>}
       {board && !runSid && <div className="px-8 py-14 max-w-[56ch] text-ink-2 text-title leading-normal" role="status">
         <p className="m-0">connection "{bound}" is not open: connect to it first (this board runs there)</p>
-        <button className="btn-primary mt-4" onClick={connect}>Connect to {bound}</button></div>}
+        <button ref={connectBtn} className="btn-primary mt-4" onClick={connect}>Connect to {bound}</button></div>}
       <div ref={box} className="flex-1 min-h-0 overflow-auto overscroll-contain p-3 grid gap-3 content-start" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {order.map((i, at) => {
           const p = panels[i], span = Math.min(cols, layout.span[i] ?? 1)
@@ -236,6 +235,16 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
       {publish && board && <PublishDialog what={{ title: `Publish board ${board.name}`, name: board.name, board: board.name }} notify={notify} onClose={() => setPublish(false)} />}
       {importInto && <ImportDialog sid={importInto.sid} table={importInto.obj} notify={notify} onClose={importDone} onDone={() => run()} />}
     </div>
+  )
+}
+
+function PanelErrors({ failed, under, onClose }: { failed: PanelOut[]; under: HTMLElement | null; onClose: () => void }) {
+  useReturnFocus()
+  return (
+    <Layer onClose={onClose}><div className={`${MENU} w-[min(420px,90vw)] p-2.5 overscroll-contain`} style={under ? place(under.getBoundingClientRect(), { width: 420, height: 300 }) : undefined} role="dialog" aria-label="Panel errors" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
+      {failed.map((p) => <div key={p.title} className="mb-1.5"><b className="font-medium">{p.title}</b><div className="text-del text-small whitespace-pre-wrap">{p.error}</div></div>)}
+      <button className="btn-ghost" autoFocus onClick={onClose}>Close</button>
+    </div></Layer>
   )
 }
 
