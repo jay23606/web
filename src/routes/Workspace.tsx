@@ -354,9 +354,10 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     for (const [name, v] of Object.entries(vars)) body.style.setProperty(name, v)
     return () => { for (const name of Object.keys(vars)) body.style.removeProperty(name) }
   }, [worn])
-  if (info.error && gone) { ended.current = true; return <Ended sid={sid} error={info.error} /> }
   const dropped = useRef<(f: File) => void>(() => {}) // a file dropped on the sidebar, the top bar or a pane without a tab (a tab takes its own)
   useDropped((f) => dropped.current(f), modalOpen)
+  // No hook below this line: the page is drawn without what follows once the session has ended.
+  if (info.error && gone) { ended.current = true; dropped.current = () => {}; return <Ended sid={sid} error={info.error} /> }
   if (!info.data || !meta.data) return <div className="flex flex-col h-full" role="status"><div className={PROGRESS} aria-label="Connecting" /><div className={EMPTY}>Connecting…</div></div>
   const i = info.data
   saveNow.current = () => {
@@ -569,10 +570,10 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   }
   // plugin shortcuts (plugin:<name>): run through POST /plugins/run and apply the effects, as the Plugins dialog does
   // the grid cursor's cell value (the TUI's Cell); the active data tab answers the event
-  const gridCell = () => { const o: { v?: string } = {}; window.dispatchEvent(new CustomEvent('manydb:cell', { detail: o })); return o.v ?? '' }
+  const gridCell = async () => { const o: { v?: string | Promise<string> } = {}; window.dispatchEvent(new CustomEvent('manydb:cell', { detail: o })); return o.v ?? '' }
   pluginRun.current = async (name) => {
     const c = contextOf(), cur = tabs.find((t) => t.id === active), context = c === 'editor' ? 'editor' : c === 'sidebar' ? 'sidebar' : c === 'global' ? '' : 'grid'
-    const selection = window.getSelection()?.toString() ?? '', cell = context === 'grid' ? gridCell() : ''
+    const selection = window.getSelection()?.toString() ?? '', cell = context === 'grid' ? await gridCell() : ''
     try {
       const r = await api<{ output?: string; text?: string; effects?: { Kind?: string; kind?: string; Text?: string; text?: string; Ref?: ObjRef; ref?: ObjRef }[] }>('POST', `/sessions/${sid}/plugins/run`, { Name: name, Context: context, Object: cur?.kind === 'table' ? cur.obj : undefined, Selection: selection, Cell: cell })
       for (const ef of r.effects ?? []) {
@@ -640,9 +641,10 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       }
     }
   }
-  const onPlugin = () => {
-    const c = contextOf(), cur = tabs.find((t) => t.id === active)
-    setPluginCtx({ context: c === 'editor' ? 'editor' : c === 'sidebar' ? 'sidebar' : c === 'global' ? '' : 'grid', object: cur?.kind === 'table' ? cur.obj : undefined, selection: window.getSelection()?.toString() ?? '', cell: c === 'editor' || c === 'sidebar' || c === 'global' ? '' : gridCell() })
+  const onPlugin = async () => {
+    const c = contextOf(), cur = tabs.find((t) => t.id === active), selection = window.getSelection()?.toString() ?? ''
+    const cell = c === 'editor' || c === 'sidebar' || c === 'global' ? '' : await gridCell()
+    setPluginCtx({ context: c === 'editor' ? 'editor' : c === 'sidebar' ? 'sidebar' : c === 'global' ? '' : 'grid', object: cur?.kind === 'table' ? cur.obj : undefined, selection, cell })
     setTool('plugins')
   }
   const insertSql = (text: string) => {
