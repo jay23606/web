@@ -575,12 +575,12 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const r = root.current?.querySelector<HTMLElement>(`[data-h="${col}"]`)?.getBoundingClientRect()
     if (cur?.columns[col]) setHmenu({ col: ids[col], x: r ? r.left : 40, y: r ? r.bottom : 120 })
   }
-  // result grid cell menu actions: the grid's keymap actions, answered here
   const quickLook = () => {
     if (!cur?.hasRows || !gridRows.length) return notify('Nothing to look at: this result has no rows')
     const r = gridRows.find((x) => x.key === sel); if (!r) return notify('Select a cell first')
     setCell({ row: r.key, col: ids[Math.min(colRef.current, ids.length - 1)], readOnly: true })
   }
+  // result grid cell menu actions: the grid's keymap actions, answered here
   const cellActs = (): Record<string, () => void> => ({
     quick_look: quickLook,
     add_row: addRow, duplicate_rows: duplicate, delete_rows: delRows, set_value: setValue,
