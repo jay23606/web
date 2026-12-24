@@ -1,7 +1,7 @@
 // Run: node --test tests/pending.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyPend, pendCount, pendOf, setEdit, editedMap, leftOver, savedPart, deleteOrder, onNewRows, toggleDelete, dupVals, insertsBody, planBody, selectedRows, takeStep, discardQuestion } from '../src/utils/pending.ts'
+import { emptyPend, pendCount, pendOf, setEdit, editedMap, leftOver, savedPart, deleteOrder, onNewRows, toggleDelete, dupVals, wholeRows, insertsBody, planBody, selectedRows, takeStep, discardQuestion } from '../src/utils/pending.ts'
 
 const cols = [{ name: 'id', pk: true }, { name: 'name' }]
 const cells = [['1', 'a'], ['2', null]]
@@ -37,6 +37,11 @@ test('dupVals leaves out a field the document does not hold; a real null is copi
   assert.deepEqual(dupVals(doc, row, undefined, show, json), { id: '1', a: { $: 'null' } })
   assert.deepEqual(dupVals(doc, row, { b: { $: 'null' }, c: 'x' }, show, json), { id: '1', a: { $: 'null' }, b: { $: 'null' }, c: 'x' })
   assert.deepEqual(Object.keys(dupVals(doc, row, undefined, show, undefined)), ['id', 'a', 'b', 'c'])
+})
+test('engine#571: rows read without the hidden columns are found in the whole page', () => {
+  const full = { columns: [{ name: 'id' }, { name: 'hid' }, { name: 'v' }], cells: [['1', 'a', null], ['2', 'b', 'NULL'], ['3', 'c', 'x'], ['3', 'd', 'x'], ['4', 'e', 'y'], ['4', 'e', 'y']] }
+  // 2 has the word NULL and not a NULL; the two rows 3 differ in hid; the two rows 4 are the same; 9 is gone
+  assert.deepEqual(wholeRows([{ name: 'v' }, { name: 'id' }], [['NULL', '2'], [null, '1'], [null, '2'], ['x', '3'], ['y', '4'], ['x', '9']], full), [1, 0, -1, -1, 5, -1])
 })
 test('setEdit does not mutate', () => {
   const p = emptyPend(); setEdit(p, 'r0', 'name', 'x'); assert.equal(pendCount(p), 0)

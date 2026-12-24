@@ -116,6 +116,18 @@ export function dupVals(columns: Col[], cells: (string | null)[], edited: Record
   return vals
 }
 
+// wholeRows finds rows that were read without the hidden columns in the same page read with all of them (WholeRows in the engine's
+// internal/db/wholerow.go): the index of each, or -1 when no row has its values any more, or several have that differ in a hidden column.
+export function wholeRows(columns: Col[], rows: (string | null)[][], full: { columns: Col[]; cells: (string | null)[][] }): number[] {
+  const place = columns.map((c) => full.columns.findIndex((f) => f.name === c.name)), id = (r: (string | null)[]) => JSON.stringify(r.map((v) => v ?? null))
+  const found = new Map<string, number>()
+  full.cells.forEach((r, i) => {
+    const k = id(place.map((p) => r[p])), j = found.get(k)
+    found.set(k, j !== undefined && (j < 0 || id(full.cells[j]) !== id(r)) ? -1 : i)
+  })
+  return rows.map((r) => found.get(id(columns.map((_, i) => r[i]))) ?? -1)
+}
+
 // insertsBody: rowOf is the row number a key has in the result that is sent along, below 0 = it is not in it.
 export const insertsBody = (ins: Insert[], rowOf: (key: string) => number) => ({
   inserts: ins.map((n) => n.vals),
