@@ -194,10 +194,10 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const autoSave: string = meta.data?.config.editor.AutoSaveTabs || 'none'
   const schedule = () => { if (!saveReady.current || autoSave === 'none') return; clearTimeout(saveTimer.current); saveTimer.current = setTimeout(() => saveNow.current(), 800) }
   // a reload comes back to the tabs this browser tab had open (per session, editor text included); only a fresh session reads auto_save_tabs
-  const restored = useRef(false)
+  const restored = useRef(false), [tabsBack, setTabsBack] = useState(false) // tabsBack: they are in tabs
   useEffect(() => {
     if (!info.data || !meta.data || restored.current) return
-    restored.current = true
+    restored.current = true; setTabsBack(true)
     const was = loadTabs(sid)
     if (!was?.tabs.length) return
     const { v: sv, gone } = tabsFor(was, info.data.database)
@@ -231,10 +231,10 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const deepRun = useRef<() => void>(() => {})
   const deepDone = useRef(false)
   useEffect(() => { // the route named a table or a saved query: open it once the workspace is up
-    if (!target || deepDone.current || !info.data || !meta.data) return
+    if (!target || deepDone.current || !tabsBack) return // not before the restored tabs are there: the link's can be one of them
     deepDone.current = true
-    if (!(reloaded() && loadTabs(sid)?.tabs.length)) deepRun.current() // after a reload the link's tab is among the restored ones
-  }, [info.data, meta.data]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!(reloaded() && loadTabs(sid)?.tabs.length)) deepRun.current() // a reload shows what was in front
+  }, [tabsBack]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!info.data || !meta.data || saveReady.current) return
     if (restored.current && loadTabs(sid)?.tabs.length) return
@@ -589,14 +589,18 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       if (r.text) { if (r.output === 'sql') insertSql(r.text); else setDetails(r.text) }
     } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
+  // a link whose tab is open shows that one: the browser's Back comes to the same link again
   deepRun.current = async () => {
     if (!target) return
+    const open = (is: (t: Tab) => boolean) => { const t = tabsNow.current.find(is); if (t) { toPane(t.pane); setActive(t.pane, t.id) } return !!t }
     if (target.kind === 't') {
       const db = target.database, on = showing(sid)?.database ?? i.database
       if (db !== undefined && db !== on && !(await confirm(`Switch to ${db}?`, `The link is to ${target.table} on ${db}. This workspace is on ${on}.`, `Switch to ${db}`, `Stay on ${on}`) && await switchDb(db))) return
       const ref: ObjRef = { Schema: target.schema === '-' ? '' : target.schema, Name: target.table, Kind: 'table' }
-      return target.filter ? openHit(ref, target.filter) : openObj(ref)
+      if (open((t) => t.kind === 'table' && sameRef(t.obj, ref) && JSON.stringify(t.filters) === JSON.stringify(target.filter))) return
+      return target.filter ? openHit(ref, target.filter) : openObj(ref, true, undefined, true)
     }
+    if (open((t) => t.kind === 'query' && t.saved?.Path === target.path)) return
     try {
       const q = (await api<(SavedRef & { SQL: string })[]>('GET', '/queries')).find((x) => x.Path === target.path)
       q ? newQuery(q.SQL, false, q) : notify(`No saved query ${target.path}`)
