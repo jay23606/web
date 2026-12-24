@@ -97,7 +97,7 @@ test('Try again gives the focus to the part that came back, and keeps it when th
   await page.keyboard.press('Enter')
   await expect(item(page, 'customers')).toBeVisible()
   await expect(said).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Create' })).toBeFocused() // the first control of the sidebar
+  await expect(page.getByTitle(/switch connection/).first()).toBeFocused() // the first control of the sidebar
 })
 
 test('a metrics board keeps the focus when its errors are closed and when its connection is opened', async ({ page }) => {
