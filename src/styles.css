@@ -177,10 +177,14 @@
 @utility seg { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 8px; background: color-mix(in srgb, var(--ink) 8%, transparent); & > button { background: transparent; padding: 1px 8px; color: var(--ink-2); } & > button:is([aria-pressed='true'], [aria-selected='true'], [aria-checked='true'], .btn-on) { background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--rule-2); } }
 
 /* theme surfaces. The grid keys apply only when the theme sets them (theme.ts adds the attribute).
-   A selected cell carries data-selected; the class match is for the cells of before that attribute. */
+   cell_selection is the cursor's cell only (aria-selected): it is often the accent, and on the whole row it hid the cursor. Its
+   ring is the text colour, so that it shows where the theme's other colours are close to each other. The other selected cells
+   (data-selected) keep the tint of the accent, with the text colour also for NULL marks and JSON. */
 html[data-grid-line] [role='grid'] { --rule: var(--grid-line); }
-html[data-cell-selection] [role='grid'] [role='gridcell'][data-selected] { background-color: var(--cell-selection) !important; }
-html[data-cell-selection] [role='grid'] [role='gridcell'][data-selected], html[data-cell-selection] [role='grid'] [role='gridcell'][data-selected] * { color: var(--cell-selection-fg, inherit) !important; }
+html[data-cell-selection] [role='grid'] { --cell-ring: var(--ink); }
+html[data-cell-selection] [role='grid'] [role='gridcell'][data-selected], html[data-cell-selection] [role='grid'] [role='gridcell'][data-selected] * { color: var(--ink) !important; }
+html[data-cell-selection] [role='grid'] [role='gridcell'][data-selected][aria-selected='true'] { background-color: var(--cell-selection) !important; }
+html[data-cell-selection] [role='grid'] [role='gridcell'][data-selected][aria-selected='true'], html[data-cell-selection] [role='grid'] [role='gridcell'][data-selected][aria-selected='true'] * { color: var(--cell-selection-fg, inherit) !important; }
 /* [web] auto_hide_scrollbars: thin bars show only while the pointer is over the scroller */
 html.scrollbars-auto * { scrollbar-color: transparent transparent; }
 html.scrollbars-auto *:hover { scrollbar-color: var(--rule-2) transparent; }

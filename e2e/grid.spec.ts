@@ -769,6 +769,28 @@ test('a row that is duplicated, pasted or added is shown, in a table and in a re
   await check(page.getByRole('grid', { name: 'Table data' }), ['Shift+D', 'v', 'i'])
 })
 
+test('a theme with a colour for the selected cell: only the cursor\'s cell has it, with a ring in the text colour, and the rest of the row its tint', async ({ page }) => {
+  await page.route('**/api/meta', async (r) => {
+    const res = await r.fetch(), meta = await res.json(), theme = await (await page.request.get('/api/theme?name=Rose%20Pine%20Dawn')).json()
+    await r.fulfill({ response: res, json: { ...meta, theme } })
+  })
+  await connect(page)
+  await runSQL(page, "select 1 as a, null as b, 'x' as c")
+  const grid = page.getByRole('grid', { name: 'Query result' }).last()
+  const look = (c: number) => cell(grid, 0, c).evaluate((el) => { const s = getComputedStyle(el); return { ground: s.backgroundColor, text: s.color, ring: s.boxShadow.match(/([a-z]+\([^)]*\)) 0px 0px 0px 1\.5px inset/)?.[1] } })
+  await cell(grid, 0, 0).click()
+  await page.keyboard.press('ArrowRight')
+  const accent = 'rgb(86, 148, 159)', ink = await page.locator('body').evaluate((b) => getComputedStyle(b).color)
+  await expect.poll(() => look(1)).toEqual({ ground: accent, text: 'rgb(0, 0, 0)', ring: ink })
+  for (const c of [0, 2]) {
+    const l = await look(c)
+    expect(l.ring).toBeUndefined()
+    expect(l.text).toBe(ink)
+    expect(l.ground).not.toBe(accent)
+    expect(l.ground).not.toBe('rgba(0, 0, 0, 0)') // the row is marked
+  }
+})
+
 test('the focus stays in the table when Undo, Discard all and Send changes go away', async ({ page }) => {
   await connect(page)
   await runSQL(page, "drop table if exists stay; create table stay (id integer primary key, v text); insert into stay values (1, 'one'), (2, 'two'), (3, 'three')")
@@ -853,4 +875,47 @@ test('the chart key shows the chart and brings the rows back, with the focus; no
   await page.keyboard.press('Enter')
   await expect(grid.locator('[data-rk]')).toHaveCount(1)
   await expect(grid).toBeFocused()
+})
+
+test('a cell opened while the rows are read again says so, and can be edited when they are there', async ({ page }) => {
+  await connect(page)
+  await item(page, 'customers').click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), dialog = page.getByRole('dialog'), value = dialog.getByRole('textbox', { name: 'Value of name' })
+  const name = (n: string) => grid.getByRole('gridcell', { name: n, exact: true })
+  await expect(name('Bob')).toBeVisible()
+  let change = (_: { cells: string[][] }) => {}, go = () => {}
+  await page.route(/\/sessions\/[^/]+\/rows$/, async (r) => { const a = await r.fetch(), json = await a.json(); change(json); await new Promise<void>((ok) => { go = ok }); await r.fulfill({ response: a, json }) })
+  const reload = async () => { const asked = page.waitForRequest(/\/rows$/); await page.getByRole('button', { name: 'Reload', exact: true }).first().click(); await asked }
+
+  change = (j) => { j.cells.find((c) => c[1] === 'Bob')![1] = 'Bobby' } // somebody else changed it
+  await reload()
+  await name('Bob').dblclick()
+  await expect(dialog.getByText('The rows are being read again.')).toBeVisible()
+  await expect(value).toHaveValue('Bob')
+  await expect(value).not.toBeEditable()
+  await expect.poll(async () => { go(); return page.getByRole('dialog', { name: 'Edit name' }).count() }).toBe(1)
+  await expect(value).toHaveValue('Bobby')
+  await expect(value).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(grid).toBeFocused()
+
+  // closed before the rows are there: it stays closed; asked for to look at only: it stays read only
+  await reload()
+  await name('Bobby').dblclick()
+  await page.keyboard.press('Escape')
+  await name('Ann').click({ modifiers: ['ControlOrMeta'] })
+  await expect(value).toHaveValue('Ann')
+  await expect(dialog.getByText('The rows are being read again.')).toHaveCount(0)
+  await expect.poll(async () => { go(); return page.getByRole('button', { name: 'Add row', exact: true }).count() }).toBe(1)
+  await expect(value).not.toBeEditable()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
+  change = (j) => { j.cells = j.cells.filter((c) => c[1] !== 'Bob') }
+  await reload()
+  await name('Bobby').dblclick()
+  await expect(dialog.getByText('The rows are being read again.')).toBeVisible()
+  await expect.poll(async () => { go(); return dialog.count() }).toBe(0)
+  await expect(page.getByText('The row of that cell is not on the page any more')).toBeVisible()
 })

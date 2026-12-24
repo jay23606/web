@@ -1,5 +1,5 @@
 // The dialogs as they stand on the page: what is said is not covered by the button row, and at phone width nothing is cut off.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 test.afterEach(async ({ page }) => { // the server holds a limited number of sessions
   await page.evaluate(async () => {
@@ -207,4 +207,53 @@ test('a change that is being sent is not closed away, and Cancel stops it', asyn
   answer!(false) // it was through before the server heard of it
   await expect(page.getByText('Changes sent', { exact: true })).toBeVisible()
   await expect(staged).toHaveCount(0)
+})
+
+test('nothing throws a change away, or the tab it is in, while it is being sent', async ({ page }) => {
+  let answer = () => {}
+  await page.route(/\/sessions\/[^/]+\/apply$/, async (r) => { await new Promise<void>((done) => { answer = done }); await r.fulfill({ json: { ok: true } }) })
+  await connect(page)
+  await page.getByRole('treeitem', { name: 'customers', exact: true }).last().click()
+  const table = page.getByRole('grid', { name: 'Table data' }), staged = page.getByRole('region', { name: 'Staged changes' }), said = page.getByText('A change is still being sent.')
+  const edit = async (cell: Locator) => {
+    await cell.dblclick()
+    await page.getByRole('dialog').getByRole('textbox', { name: 'Value of name' }).fill('Unsent')
+    await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
+  }
+  const refused = async (what: string, act: () => Promise<unknown>) => {
+    await expect(said, what).toHaveCount(0) // of the one before
+    await act()
+    await expect(said, what).toBeVisible()
+    await expect(page.getByRole('dialog'), what).toHaveCount(0) // and no question whether to discard it
+    await page.evaluate(() => document.querySelector<HTMLElement>('[aria-label=Dismiss]')?.click()) // it may just have gone by itself
+  }
+  await edit(table.getByRole('gridcell', { name: 'Ann', exact: true }))
+  await staged.getByRole('button', { name: 'Send changes' }).click()
+  await expect(staged.getByRole('button', { name: 'Sending…' })).toBeVisible()
+  await refused('sort', () => table.getByRole('columnheader', { name: /city/ }).click())
+  await refused('reload', () => page.getByRole('button', { name: 'Reload', exact: true }).first().click())
+  await refused('undo', () => staged.getByRole('button', { name: /^Undo change to/ }).click())
+  await refused('close the tab', async () => { await table.focus(); await key(page, 'w') })
+  await refused('disconnect', () => page.getByRole('button', { name: 'Disconnect', exact: true }).first().click())
+  await refused('back', () => page.goBack())
+  await expect(staged.getByRole('button', { name: 'Sending…' })).toBeVisible()
+
+  // another tab goes on, and a result has the same gate
+  await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+  await page.locator('.cm-content').last().click()
+  await page.keyboard.insertText('select id, name from customers')
+  const run = page.getByRole('toolbar', { name: 'Query toolbar' }).last().getByRole('button', { name: 'Run all' })
+  await run.click()
+  const result = page.getByRole('grid').last()
+  await expect(result.getByRole('gridcell', { name: 'Bob', exact: true })).toBeVisible()
+  answer() // of the table's change
+  await expect(page.getByText('Changes sent', { exact: true })).toBeVisible()
+  await edit(result.getByRole('gridcell', { name: 'Bob', exact: true }))
+  const bar = page.getByRole('toolbar', { name: 'Edit the result' })
+  await bar.getByRole('button', { name: /^Send changes/ }).click()
+  await expect(bar.getByRole('button', { name: 'Sending…' })).toBeVisible()
+  await refused('run again', () => run.click())
+  await refused('undo in the result', () => bar.getByRole('button', { name: 'Undo', exact: true }).click())
+  answer()
+  await expect(page.getByText('Changes sent', { exact: true })).toBeVisible()
 })
