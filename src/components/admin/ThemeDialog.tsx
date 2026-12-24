@@ -6,6 +6,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api, type Meta } from '../../utils/api'
 import { Dialog } from '../shell/Dialogs'
 import { Icon } from '../shell/Icon'
+import { pointerMoved } from '../shell/Layer'
 import { onAccent, themeStyle } from '../../utils/theme'
 
 export function ThemeDialog({ names, value, onPick, onClose }: { names: string[]; value: string; onPick: (name: string) => void; onClose: () => void }) {
@@ -29,7 +30,7 @@ export function ThemeDialog({ names, value, onPick, onClose }: { names: string[]
           <ul ref={list} id="theme-list" role="listbox" aria-label="Themes" className="flex-1 min-h-0 overflow-y-auto overscroll-contain m-0 p-0 list-none">
             {shown.map((n) => (
               <li key={n} id={'theme-' + n} role="option" aria-selected={n === cur} className={`flex items-baseline gap-2 px-2 py-1 rounded-sm cursor-pointer ${n === cur ? 'bg-soft-2 text-ink' : 'text-ink-2 hover:text-ink'}`}
-                onMouseEnter={() => setCur(n)} onClick={() => pick(n)}>
+                onMouseMove={(e) => { if (n !== cur && pointerMoved(e)) setCur(n) }} onClick={() => pick(n)}>
                 <span className="flex-1 min-w-0 truncate font-mono text-small">{n}</span>{n === value && <span className="text-caption text-ink-2">current</span>}
               </li>
             ))}

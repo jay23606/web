@@ -90,6 +90,10 @@ export function useKeepFocus<T extends HTMLElement>(quiet: boolean) {
   return box
 }
 
+// pointerMoved: the pointer itself moved over the element. A list that the arrow keys scroll slides under a resting pointer, and the browser
+// sends mouseenter and mousemove for that too; a highlight that follows them jumps back to the pointer. Use it in onMouseMove, not onMouseEnter.
+export const pointerMoved = (e: React.MouseEvent) => e.movementX !== 0 || e.movementY !== 0
+
 // menuKeys: the arrow, Home and End keys of a menu panel move between its items (put it on the role=menu element).
 export function menuKeys(e: React.KeyboardEvent<HTMLElement>) {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return

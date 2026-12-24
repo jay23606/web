@@ -12,6 +12,7 @@ import { layersOpen, useReturnFocus } from './Layer'
 import { Icon } from './Icon'
 import { ACTIONS } from './ui'
 import { saveFailed } from '../../utils/failure'
+import { useHeldPlan } from '../../hooks/useHeldPlan'
 import { WAITING, useSend } from '../../hooks/useSend'
 
 export { ask, askMatch, askSecret, confirm } from '../../utils/prompts'
@@ -151,15 +152,17 @@ export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: s
   const [password, setPassword] = useState('')
   const [err, setErr] = useState('')
   const { send: apply, stop, sending } = useSend(sid, setErr), busy = !!sending
+  const sent = useHeldPlan(sid, plan.planId)
   const sql = plan.statements.map((s) => s.display).join('\n')
   const send = async () => {
     setErr('')
     try { await apply(plan.planId, password) } catch (e) { setErr(saveFailed(e)); onFailed?.(e); return }
+    sent()
     onApplied()
   }
   return (
     <Dialog title={`Send ${plan.statements.length} statement${plan.statements.length === 1 ? '' : 's'}?`} onClose={() => !busy && onClose()}>
-      <On sid={sid} />
+      <On sid={sid} text={onPlace(sid, plan.schema)} />
       {!!plan.warnings?.length && <ul className="m-0 mb-2.5 pl-4 text-ink-2" aria-label="Warnings">{plan.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
       <pre><Sql sid={sid} text={sql} /></pre>
       {!plan.transactions && <div className="text-ink-2">This database applies statements one at a time. If one fails, the ones before it stay applied.</div>}
