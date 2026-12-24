@@ -403,6 +403,27 @@ test.describe('SQL editor', () => {
     await expect(res.getByText('The query returned no rows.')).toBeVisible()
   })
 
+  test('the menu of a result: quick look opens the cell, and without rows it says so, as copying does', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, 'select name from customers')
+    const grid = page.getByRole('grid', { name: 'Query result' }).last(), pick = (name: string) => page.getByRole('menuitem', { name, exact: true }).click()
+    await grid.locator('[data-rk]').first().locator('[data-c="0"]').click({ button: 'right' })
+    await pick('Quick look')
+    await expect(page.getByRole('dialog').getByLabel('Value of name')).toHaveValue(/./)
+    await page.keyboard.press('Escape')
+    await runSQL(page, 'select id, name from customers where 1 = 0')
+    const none = page.getByRole('grid', { name: 'Query result' }).last()
+    await none.click()
+    await page.keyboard.press('Shift+F10')
+    await pick('Quick look')
+    await expect(page.getByText('Nothing to look at: this result has no rows')).toBeVisible()
+    await none.click()
+    await page.keyboard.press('Shift+F10')
+    await pick('Copy')
+    await pick('Copy rows')
+    await expect(page.getByText('Nothing to copy')).toBeVisible()
+  })
+
   test('the message and the chart replace each other', async ({ page }) => {
     await connect(page, 'shop')
     await runSQL(page, 'select name, id from customers')

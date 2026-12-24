@@ -11,6 +11,7 @@ import { autocompletion, closeCompletion } from '@codemirror/autocomplete'
 import { selectAll, toggleBlockComment, toggleComment } from '@codemirror/commands'
 import { api, ApiError, beacon, download, encPath, findObjects, postQuery, qs, saveBlob, stream, troubled, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type ResultData, type SavedRef, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { BUILDER_KEYS, contextOf } from '../../utils/keys'
+import { useFocusHome } from '../shell/Layer'
 import { copyText, formatRows, plainText, type CopyFormat } from '../../utils/copy'
 import { ChartView } from '../parts'
 import { useVim } from './useVim'
@@ -132,6 +133,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const [cursor, setCursor] = useState<{ col: number; range: Range | null }>({ col: 0, range: null })
   const [rsort, setRsort] = useState<Sort[]>([]) // client-side sort of the loaded rows
   const root = useRef<HTMLDivElement>(null)
+  const noteFocus = useFocusHome(() => root.current?.querySelector<HTMLElement>('[data-ctx=results][tabindex]')) // the rows, or the chart in their place
   const savedAs = useRef(savedTo) // the saved query this tab writes to: [editor] auto_save_queries saves on every change. A shared one is read-only: it only gives the tab its name
   const savedName = () => (savedAs.current ? (savedAs.current.Folder ? savedAs.current.Folder + '/' : '') + savedAs.current.Name : '')
   const writable = () => !!savedAs.current && !savedAs.current.Shared
@@ -318,7 +320,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const doc = v.state.doc
     return (await api<[number, number][]>('POST', '/split', { text: doc.toString(), dialect: info.caps.Dialect })).map(([a, b]) => ({ from: doc.lineAt(a).to, to: b, text: doc.sliceString(a, b) })) // one-line statements get an empty range (from >= to) to keep indexes aligned
   }
-  const foldKeyQ = `?key=${encodeURIComponent(tabKey)}`
+  const foldKeyQ = qs({ key: tabKey, session: sid })
   const saveFolds = (v: EditorView, rs: { from: number; to: number; text: string }[]) => {
     const idx: number[] = [], hashes: string[] = []
     rs.forEach((x, k) => foldedRanges(v.state).between(x.from, x.from, (a) => { if (a === x.from) { idx.push(k); hashes.push(stmtHash(x.text)) } }))
@@ -375,7 +377,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       export: () => { if (cur?.hasRows && !cur.error) setDlg('export'); else notify('Run a query first, then export its result') },
       copy_rows: () => copyRows('Plain'), copy_rows_as: () => { if (cur?.hasRows) setDlg('copyas') }, copy_cells: copyCell,
       copy_cells_as: () => { if (cur?.hasRows) setDlg('cellsas') }, copy_column: () => copyColumn(), column_menu: () => { if (cur?.hasRows && !chart) headerAt(Math.min(colRef.current, cur.columns.length - 1)) },
-      chart: () => { if (cur?.hasRows) setChart(!chart) }, load_more: loadMore,
+      chart: () => { if (cur?.hasRows) setChart(!chart) }, load_more: loadMore, quick_look: quickLook,
       // select_next_occurrence ADDS a caret (CodeMirror keeps the earlier ranges; allowMultipleSelections is on in ext below), unlike the terminal's single jumping cursor
       select_next_occurrence: () => view.current && selectNextOccurrence(view.current), select_all_occurrences: () => view.current && selectSelectionMatches(view.current),
       select_word: selectWord, select_all: () => { const v = view.current; if (v) { v.focus(); selectAll(v) } },
@@ -388,7 +390,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     }
     const away = !cur?.hasRows || cur.error ? '' : msgView ? 'message' : json && cur.docs ? 'JSON' : chart ? 'chart' : ''
     const h = (e: Event) => { if (e.defaultPrevented) return; const a = (e as CustomEvent).detail.action
-      const why = contextOf() === 'results' || /^copy_|^column_menu$/.test(a) ? rowsAway(a, away, { message: 'Message', JSON: 'Rows', chart: 'Chart', '': '' }[away], pendCount(P)) : ''
+      const why = contextOf() === 'results' || /^copy_|^(column_menu|quick_look)$/.test(a) ? rowsAway(a, away, { message: 'Message', JSON: 'Rows', chart: 'Chart', '': '' }[away], pendCount(P)) : ''
       if (why) { e.preventDefault(); return notify(why) }
       const f = acts[a] ?? (canEdit && contextOf() === 'results' ? resActs[a] : undefined); if (f) { e.preventDefault(); f() } }
     // plugin output of type sql lands in the editor of the visible query tab
@@ -525,6 +527,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   }
   const copyRows = (f: CopyFormat) => {
     if (!cur?.hasRows) return
+    if (!gridRows.length) return notify('Nothing to copy')
     const rows = (picked.length ? picked : gridRows.filter((r) => r.state !== 'new')).map(shownRow) // the selected rows, else all of them, in the order on screen
     copyText(formatRows(f, cur.columns, rows, meta.config.csv, info.caps.Dialect, cur.table?.name)).then(() => notify(`Copied ${rows.length} row${rows.length === 1 ? '' : 's'}`), (e) => notify(String(e)))
   }
@@ -549,6 +552,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   }
   const copyColumn = (name?: string) => {
     if (!cur?.hasRows) return
+    if (!sortedRows.length) return notify('Nothing to copy')
     const ci = name ? ids.indexOf(name) : Math.min(colRef.current, cur.columns.length - 1)
     if (ci < 0) return
     copyText(columnText(sortedRows.length, ci, (r, c) => cellVal(sortedRows[r], c))).then(() => notify(`Copied the values of ${ids[ci]}`), (e) => notify(String(e)))
@@ -569,9 +573,14 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const r = root.current?.querySelector<HTMLElement>(`[data-h="${col}"]`)?.getBoundingClientRect()
     if (cur?.columns[col]) setHmenu({ col: ids[col], x: r ? r.left : 40, y: r ? r.bottom : 120 })
   }
+  const quickLook = () => {
+    if (!cur?.hasRows || !gridRows.length) return notify('Nothing to look at: this result has no rows')
+    const r = gridRows.find((x) => x.key === sel); if (!r) return notify('Select a cell first')
+    setCell({ row: r.key, col: ids[Math.min(colRef.current, ids.length - 1)], readOnly: true })
+  }
   // result grid cell menu actions: the grid's keymap actions, answered here
   const cellActs = (): Record<string, () => void> => ({
-    quick_look: () => { const r = gridRows.find((x) => x.key === sel); if (r && cur) setCell({ row: r.key, col: ids[Math.min(colRef.current, ids.length - 1)], readOnly: true }) },
+    quick_look: quickLook,
     add_row: addRow, duplicate_rows: duplicate, delete_rows: delRows, set_value: setValue,
     copy_rows: () => copyRows('Plain'), copy_rows_as: () => setDlg('copyas'), copy_cells: copyCell, copy_cells_as: () => setDlg('cellsas'), copy_column: () => copyColumn(),
     chart: () => setChart(!chart), load_more: loadMore, pin: () => cur && setResults((all) => all.map((x, i) => (i === active ? { ...x, pinned: !x.pinned } : x))), export: () => (cur?.hasRows && !cur.error ? setDlg('export') : notify('Run a query first, then export its result')),
@@ -864,7 +873,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         : cur.hasRows ? (
           json && cur.docs ? <JsonView docs={cur.docs} /> : <>
             {find && <FindBar value={find} columns={ids} editable={canEdit} onChange={setFind} onStep={stepRes} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
-            {chart ? <ChartView sid={sid} notify={notify} stmt={cur.stmt} columns={cur.columns.map((c) => c.name)} cells={cur.cells} />
+            {chart ? <div className="flex-1 min-h-30 flex flex-col outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent)]" data-ctx="results" tabIndex={0} role="group" aria-label="Chart"><ChartView sid={sid} notify={notify} stmt={cur.stmt} columns={cur.columns.map((c) => c.name)} cells={cur.cells} /></div>
               : <Grid colRef={colRef} ctx="results" columns={curCols} rows={gridRows} edited={edited} editable={canEdit} selected={sel} onSelect={setSel} onOpen={setCell} focusCell={focusCell}
                   sort={rsort} onSort={onSortCol} onHeaderMenu={(col, x, y) => setHmenu({ col, x, y })} onCellMenu={(x, y) => setCmenu({ x, y })} zebra={!!cfg(meta, 'table', 'alternatingRows', false)} spatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
                   onCursor={(col, r) => setCursor((c) => (c.col === col && JSON.stringify(c.range) === JSON.stringify(r) ? c : { col, range: r }))} onAddRow={canEdit ? addRow : undefined}
@@ -956,7 +965,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       </div>
       </div>
       {/* editing has a row of its own: beside the tabs it pushed Send changes out of the window */}
-      {canEdit && !chart && !msgView && <div className="toolbar bg-canvas text-small px-1.5! py-1!" role="toolbar" aria-label="Edit the result">
+      {canEdit && !chart && !msgView && <div className="toolbar bg-canvas text-small px-1.5! py-1!" role="toolbar" aria-label="Edit the result" onFocusCapture={noteFocus}>
         <div className="tool-group">
           <button className={SMALL} onClick={addRow}>Add row</button>
           <button className={SMALL} onClick={duplicate} disabled={!picked.length}>Duplicate {rowsText(picked.length)}</button>
@@ -981,7 +990,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         <p className="mt-3 mb-0 flex flex-wrap gap-x-4 gap-y-1.5 text-body text-ink-2"><span><kbd>{MOD}</kbd> <kbd>Enter</kbd> run at the cursor</span><span><kbd>{MOD}</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> run all</span><span><kbd>Tab</kbd> complete</span></p>
       </div>}
       {running && <><div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] after:absolute after:inset-0 after:w-[40%] after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Running" /><div className="p-2.5 text-body text-ink-2">Running…</div></>}
-      {cur && <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${active}`} className="contents"><Boundary name="The result" note={KEPT} of={`${active} ${cur.resultId} ${json} ${chart} ${msgView}`}>{resultsView()}</Boundary></div>}
+      {cur && <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${active}`} className="contents" onFocusCapture={noteFocus}><Boundary name="The result" note={KEPT} of={`${active} ${cur.resultId} ${json} ${chart} ${msgView}`}>{resultsView()}</Boundary></div>}
       </>}
       <Boundary name="This dialog" note={KEPT} dialog onClose={() => { setVars(null); setExplain(null); setDlg(''); setPlan(null); setHmenu(null); setCmenu(null) }}>
       {vars && <VariablesDialog names={vars.names} init={savedVars[sid] ?? {}} format={String(ed.ParamFormat || 'colon')} onClose={() => setVars(null)}
