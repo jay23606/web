@@ -866,6 +866,46 @@ test.describe('editing', () => {
     await expect(page.getByRole('tab', { name: 'ok 1 drop table parts_in' })).toBeVisible()
   })
 
+  test('import: the columns mapped by hand stay mapped when an option changes', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, 'create table people_in (id integer primary key, name text, email text, score numeric, note text)')
+    await expect(page.getByRole('tab', { name: /^ok 1 create table/ })).toBeVisible()
+    await item(page, 'people_in').click()
+    await page.getByRole('button', { name: 'More actions', exact: true }).click()
+    await page.getByRole('menuitem', { name: /^Import/ }).click()
+    const dlg = page.getByRole('dialog', { name: 'Import into people_in' }), at = (c: string) => dlg.getByRole('button', { name: `Map ${c}`, exact: true })
+    await dlg.getByLabel('File', { exact: true }).setInputFiles({ name: 'people.csv', mimeType: 'text/csv', buffer: Buffer.from('name,mail,score,remark\nZed,zed@x.io,,r1\nYan,yan@x.io,5,none\n') })
+    for (const [c, to] of [['mail', 'email'], ['remark', 'note'], ['name', 'skip']]) {
+      await at(c).click()
+      await page.getByRole('menuitemradio', { name: to, exact: true }).click()
+    }
+    const kept = async () => { await expect(at('name')).toHaveText('skip'); await expect(at('mail')).toHaveText('email'); await expect(at('score')).toHaveText('score'); await expect(at('remark')).toHaveText('note') }
+    await kept()
+    const again = async (change: () => Promise<void>) => { const read = page.waitForResponse('**/import/preview'); await change(); await read } // every option reads the preview again
+    await again(() => dlg.getByLabel('Empty is NULL').check())
+    await kept()
+    await again(() => dlg.getByLabel('Keep formula apostrophe').check())
+    await kept()
+    await again(() => dlg.getByLabel('NULL as').fill('none'))
+    await kept()
+    await again(() => dlg.getByLabel('Header row').uncheck())
+    await expect(dlg.getByText('Your choice for mail, remark, name is not used: the file or people_in no longer has the column.')).toBeVisible()
+    await again(() => dlg.getByLabel('Header row').check())
+    await kept()
+    await again(() => dlg.getByLabel('Create the table').check())
+    await expect(at('mail')).toHaveText('mail')
+    await again(() => dlg.getByLabel('Create the table').uncheck())
+    await kept()
+    await dlg.getByRole('button', { name: 'Import', exact: true }).click()
+    await expect(dlg.getByText('Done. 2 rows in 1 batch.')).toBeVisible()
+    await dlg.getByRole('button', { name: 'Close' }).last().click()
+    const rows = page.getByRole('grid', { name: 'Table data' }).getByRole('row')
+    await expect(rows.filter({ hasText: 'zed@x.io' })).toHaveText(/1\s*NULL\s*zed@x\.io\s*NULL\s*r1/)
+    await expect(rows.filter({ hasText: 'yan@x.io' })).toHaveText(/2\s*NULL\s*yan@x\.io\s*5\s*NULL/)
+    await runSQL(page, 'drop table people_in')
+    await expect(page.getByRole('tab', { name: 'ok 1 drop table people_in' })).toBeVisible()
+  })
+
   test('rows are read only while the primary key column is hidden, and the page says why', async ({ page }) => {
     await connect(page, 'masked')
     await item(page, 'customers').click()
@@ -1409,6 +1449,36 @@ test.describe('tools added with the new engines', () => {
   })
 
 
+  test('a panel added to a board shows at once', async ({ page }) => {
+    await connect(page, 'shop')
+    const boards = (method: string, body?: object) => page.evaluate(async ([method, body]) => {
+      const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') }
+      return (await fetch('/api/boards/Grows', { method: method as string, headers, body: body && JSON.stringify(body) })).status
+    }, [method, body] as const)
+    expect(await boards('PUT', { Name: 'Grows', RefreshSecs: 0, Vars: [], Panels: [{ Title: 'Orders', Kind: 'number', Query: 'SELECT count(*) FROM orders' }] })).toBe(200) // it never refreshes by itself
+    try {
+      await anything(page, 'Metrics')
+      const panel = (title: string) => page.locator('section').filter({ has: page.getByRole('button', { name: `Run ${title} alone` }) })
+      await expect(panel('Orders')).toContainText('3')
+      const form = page.getByRole('dialog', { name: 'Add a panel to Grows' })
+      await page.getByRole('button', { name: 'Add panel…' }).click()
+      await form.getByLabel('Panel title').fill('People')
+      await form.getByLabel('Query').fill('SELECT count(*) FROM customers')
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(panel('People')).toContainText('4')
+      await expect(panel('Orders')).toContainText('3')
+
+      await page.getByRole('button', { name: 'Add panel…' }).click() // an input comes with its default
+      await form.getByLabel('Panel title').fill('Town')
+      await form.getByRole('button', { name: 'Kind' }).click()
+      await page.getByRole('menuitemradio', { name: 'input' }).click()
+      await form.getByLabel('Variable').fill('town')
+      await form.getByLabel('Default').fill('Oslo')
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(page.getByRole('textbox', { name: 'Town' })).toHaveValue('Oslo')
+    } finally { await boards('DELETE') }
+  })
+
   test('a board bound to a connection runs there, and nowhere while that connection is not open', async ({ page }) => {
     const boards = (method: string, path: string, body?: object) => page.evaluate(async ([method, path, body]) => {
       const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') }
@@ -1431,6 +1501,34 @@ test.describe('tools added with the new engines', () => {
       await expect(page.getByRole('cell', { name: /shop\.db$/ })).toBeVisible()
       await expect(page.getByText('This board belongs to masked')).toBeVisible()
     } finally { await boards('DELETE', '/Bound') }
+  })
+
+  test('a panel that writes is not saved, and one that a board has already does not hide the others', async ({ page }) => {
+    await connect(page, 'shop')
+    const put = (panels: object[]) => page.evaluate(async (Panels) => { // without the session, as a file written by hand
+      const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') }
+      return (await fetch('/api/boards/Mixed', { method: 'PUT', headers, body: JSON.stringify({ Name: 'Mixed', RefreshSecs: 0, Vars: [], Panels }) })).status
+    }, panels)
+    const good = { Title: 'People', Kind: 'number', Query: 'SELECT count(*) FROM customers' }
+    expect(await put([good])).toBe(200)
+    try {
+      await anything(page, 'Metrics')
+      const panel = (title: string) => page.locator('section').filter({ has: page.getByRole('button', { name: `Run ${title} alone` }) })
+      await expect(panel('People')).toContainText('4')
+      await page.getByRole('button', { name: 'Add panel…' }).click()
+      const form = page.getByRole('dialog', { name: 'Add a panel to Mixed' })
+      await form.getByLabel('Panel title').fill('Bad')
+      await form.getByLabel('Query').fill('DELETE FROM orders WHERE id < 0')
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(page.getByText('panel "Bad" is not read-only; boards only run read-only queries')).toBeVisible()
+      await expect(form.getByLabel('Query')).toHaveValue('DELETE FROM orders WHERE id < 0') // still open
+      await form.getByRole('button', { name: 'Cancel' }).click()
+
+      expect(await put([{ Title: 'Bad', Kind: 'number', Query: 'DELETE FROM orders WHERE id < 0' }, good])).toBe(200)
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+      await expect(panel('Bad')).toContainText('panels must be read-only')
+      await expect(panel('People')).toContainText('4')
+    } finally { await page.evaluate(() => fetch('/api/boards/Mixed', { method: 'DELETE', headers: { Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') } })) }
   })
 
   test('a query and a board are published into a shared folder, and pushed only after a look at what goes', async ({ page }) => {

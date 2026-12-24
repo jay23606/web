@@ -18,6 +18,7 @@ import { CopyAsDialog } from './CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
 import { VariablesDialog } from './VariablesDialog'
 import { Dialog, GateFields, On, PlanDialog, ask, confirm } from '../shell/Dialogs'
+import { SENDING, WAITING, useSend } from '../../hooks/useSend'
 import { Icon } from '../shell/Icon'
 import { ACTIONS } from '../shell/ui'
 import { Select, type SelectHandle } from '../shell/Select'
@@ -149,6 +150,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const nextId = useRef(1)
   const [plan, setPlan] = useState<Plan | null>(null)
   const busy = useRef(false)
+  const { send: apply, stop: stopApply, sending } = useSend(sid, notify)
   const pendingTotal = Object.values(pends).reduce((n, p) => n + pendCount(p), 0)
   useEffect(() => { onDirty?.(pendingTotal > 0, pendingTotal) }, [pendingTotal]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -742,7 +744,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const step = (from: Step[], to: Step[], none: string) => { const p = takeStep(from, to, rid, P); if (!p) return notify(none); setPends((m) => ({ ...m, [rid]: p })) }
   const undo = () => step(hist.current, undone.current, 'Nothing to undo')
   const redo = () => step(undone.current, hist.current, 'Nothing to redo')
-  const discard = async () => { const q = discardQuestion(pendCount(P)); if (!q || (await confirm(q, undefined, 'Discard'))) dropPend(rid) }
+  const discard = async () => { if (busy.current) return notify(SENDING); const q = discardQuestion(pendCount(P)); if (!q || (await confirm(q, undefined, 'Discard'))) dropPend(rid) }
   const makePlan = async (): Promise<Plan | null> => {
     sent.current = P
     try { return await api<Plan>('POST', `/sessions/${sid}/plan`, planBody(rid, curCols, cur!.cells, P)) } catch (e) { txLost(e); if (readAgain(e)) { notify(READ_AGAIN); void refresh(active, cur!, 0) } else notify(e instanceof Error ? e.message : String(e)); return null }
@@ -788,7 +790,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     setPends((m) => ({ ...m, [rid]: p }))
     refresh(was, item, part.inserts.length)
   }
-  const preview = async () => { if (!canEdit || !pendCount(P)) return notify('No pending changes'); const p = await makePlan(); if (p) setPlan(p) }
+  const preview = async () => { if (busy.current) return notify(SENDING); if (!canEdit || !pendCount(P)) return notify('No pending changes'); const p = await makePlan(); if (p) setPlan(p) }
   const commit = async () => {
     if (!canEdit || !pendCount(P)) return notify('No pending changes')
     if (busy.current) return
@@ -796,7 +798,8 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     try {
       const p = await makePlan(); if (!p) return
       if (p.gate.confirm || p.gate.password) return setPlan(p)
-      try { await api('POST', `/sessions/${sid}/apply`, { planId: p.planId, confirmed: true }); applied() } catch (e) { failed(e); notify(saveFailed(e, p.statements)) }
+      try { await apply(p.planId) } catch (e) { failed(e); return notify(saveFailed(e, p.statements)) }
+      applied()
     } finally { busy.current = false }
   }
   // find / replace over the result's rows; replace edits through the pending changes, so it is offered only when the result is editable
@@ -839,7 +842,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         : cur.hasRows ? (
           json && cur.docs ? <JsonView docs={cur.docs} /> : <>
             {find && <FindBar value={find} columns={ids} editable={canEdit} onChange={setFind} onStep={stepRes} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
-            {chart ? <ChartView notify={notify} stmt={cur.stmt} columns={cur.columns.map((c) => c.name)} cells={cur.cells} />
+            {chart ? <ChartView sid={sid} notify={notify} stmt={cur.stmt} columns={cur.columns.map((c) => c.name)} cells={cur.cells} />
               : <Grid colRef={colRef} ctx="results" columns={curCols} rows={gridRows} edited={edited} editable={canEdit} selected={sel} onSelect={setSel} onOpen={setCell} focusCell={focusCell}
                   sort={rsort} onSort={onSortCol} onHeaderMenu={(col, x, y) => setHmenu({ col, x, y })} onCellMenu={(x, y) => setCmenu({ x, y })} zebra={!!cfg(meta, 'table', 'alternatingRows', false)} spatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
                   onCursor={(col, r) => setCursor((c) => (c.col === col && JSON.stringify(c.range) === JSON.stringify(r) ? c : { col, range: r }))} onAddRow={canEdit ? addRow : undefined}
@@ -940,9 +943,10 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         </div>
         <span className="flex-1" />
         <div className="tool-group">
+          {sending ? <>{sending.slow && <span className="text-ink-2 text-small" role="status">{WAITING}</span>}<button className={SMALL} disabled={sending.stopping} onClick={stopApply}>{sending.stopping ? 'Cancelling…' : 'Cancel'}</button></> : <>
           <button className={SMALL} onClick={preview} disabled={!pendCount(P)}>Preview SQL</button>
-          <button className={SMALL} onClick={discard} disabled={!pendCount(P)}>Discard</button>
-          <button className={pendCount(P) ? 'btn-primary text-small px-2! py-px!' : SMALL} onClick={commit} disabled={!pendCount(P)}>Send changes{pendCount(P) ? ` (${pendCount(P)} pending)` : ''}</button>
+          <button className={SMALL} onClick={discard} disabled={!pendCount(P)}>Discard</button></>}
+          <button className={pendCount(P) ? 'btn-primary text-small px-2! py-px!' : SMALL} onClick={commit} disabled={!pendCount(P) || !!sending}>{sending ? 'Sending…' : 'Send changes'}{pendCount(P) && !sending ? ` (${pendCount(P)} pending)` : ''}</button>
         </div>
       </div>}
       {error && <div className="px-3 py-2.5 text-body text-del border-b border-rule bg-[color-mix(in_srgb,var(--del)_8%,transparent)]" role="alert">{downHint(error) && <p className="m-0 mb-1 text-ink">{downHint(error)}</p>}{error}</div>}
@@ -957,7 +961,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         onFormat={async (f) => (await api<{ params: string[] }>('POST', '/params', { Text: vars.body.text, Dialect: info.caps.Dialect, ParamFormat: f, Current: vars.body.current, Offset: vars.body.offset })).params}
         onRun={(v, f) => { savedVars[sid] = { ...savedVars[sid], ...v }; const b = vars.body; setVars(null); send({ ...b, vars: v, paramFormat: f }) }} />}
       {explain && <ExplainDialog sid={sid} body={explain} onSql={onSql} notify={notify} onClose={() => setExplain(null)} />}
-      {dlg === 'export' && cur && <ExportDialog sid={sid} notify={notify} onClose={() => setDlg('')} source={{ mode: 'query', text: cur.stmt, columns: [], limit, resultId: cur.resultId, loaded: cur.cells.length, cut: cur.truncated }} />}
+      {dlg === 'export' && cur && <ExportDialog sid={sid} dialect={info.caps.Dialect} notify={notify} onClose={() => setDlg('')} source={{ mode: 'query', text: cur.stmt, columns: [], limit, resultId: cur.resultId, loaded: cur.cells.length, cut: cur.truncated }} />}
       {dlg === 'setvalue' && cur?.table && live.length > 0 && <SetValueDialog sid={sid} schema={cur.table.schema} col={cur.columns[Math.min(colRef.current, ids.length - 1)].name} dialect={info.caps.Dialect} onClose={() => setDlg('')} onPick={(v) => { const c = cur.columns[Math.min(colRef.current, ids.length - 1)].name; setDlg(''); change((p) => live.reduce((q, r) => setEdit(q, r.key, c, v), p)) }} />}
       {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={applied} onFailed={failed} />}
       {dlg === 'copyas' && <CopyAsDialog onClose={() => setDlg('')} onPick={(f) => { setDlg(''); copyRows(f) }} />}
