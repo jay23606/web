@@ -26,7 +26,7 @@ export function SchemaDiffDialog({ sid, info, onPlan, onClose, notify }: { sid: 
     try {
       if (what === 'plan') {
         const p = await api<Plan>('POST', `/sessions/${sid}/tools/schema-diff`, body)
-        if (p.statements.length) { onClose(); onPlan(p); return }
+        if (p.statements.length) { onClose(); onPlan({ ...p, schema: body.From || undefined }); return }
         setSame('No differences: the two schemas have the same structure.')
       } else {
         const m = await api<Migration & { empty?: boolean }>('POST', `/sessions/${sid}/tools/migration`, { ...body, Drops: drops })

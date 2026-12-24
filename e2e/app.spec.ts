@@ -642,6 +642,23 @@ test.describe('editing', () => {
     await expect(grid.getByRole('gridcell', { name: 'Do', exact: true })).toBeVisible()
   })
 
+  test('a submenu of the cell menu stays open under the pointer, and closes on another entry', async ({ page }) => {
+    await connect(page, 'locked')
+    await item(page, 'customers').click()
+    await page.getByRole('grid', { name: 'Table data' }).getByRole('gridcell', { name: 'Ann', exact: true }).click({ button: 'right' })
+    const menu = page.getByRole('menu', { name: 'Cell menu' }), sub = page.getByRole('menu', { name: 'Copy & paste' })
+    await menu.getByRole('menuitem', { name: 'Copy & paste' }).hover()
+    await sub.getByRole('menuitem').first().hover()
+    // two frames later the page has answered to the pointer
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    await expect(sub).toBeVisible()
+    await sub.getByRole('menuitem').last().hover()
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    await expect(sub).toBeVisible()
+    await menu.getByRole('menuitem', { name: 'Quick look' }).hover()
+    await expect(sub).toHaveCount(0)
+  })
+
   test('a formula is copied with an apostrophe in front, and pasted without it', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await connect(page, 'locked')

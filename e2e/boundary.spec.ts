@@ -1,0 +1,82 @@
+import { expect, test, type Page } from '@playwright/test'
+
+// One component that throws while it is drawn must not take the workspace, and the unsent changes in it, with it (web#267). Nothing in the
+// app throws on demand, so the page is made to: by a wrong answer of the API, or by a function of the browser that the component calls.
+
+test.afterEach(async ({ page }) => { // the server holds a limited number of sessions
+  await page.evaluate(async () => {
+    const open: Record<string, string> = JSON.parse(sessionStorage.getItem('manydb-open') ?? '{}')
+    for (const sid of Object.values(open)) await fetch('/api/sessions/' + sid, { method: 'DELETE', headers: { Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') } }).catch(() => {})
+  }).catch(() => {})
+})
+
+const item = (page: Page, name: string) => page.getByRole('treeitem', { name, exact: true }).last()
+const tray = (page: Page) => page.getByRole('region', { name: 'Staged changes' })
+const cell = (page: Page, name: string) => page.getByRole('grid', { name: 'Table data' }).getByRole('gridcell', { name, exact: true })
+
+async function connect(page: Page) {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // frozen, locked, masked, shop
+  await item(page, 'customers').click()
+}
+async function edit(page: Page, from: string, to: string) {
+  await cell(page, from).dblclick()
+  await page.getByRole('dialog').getByRole('textbox').first().fill(to)
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
+}
+
+test('a dialog that fails says so in its place, and the workspace and its staged changes stay', async ({ page }) => {
+  await page.route('**/api/settings/schema', (r) => r.fulfill({ json: { fields: { not: 'a list' } } }))
+  await connect(page)
+  await edit(page, 'Ann', 'Anna')
+  await page.keyboard.press('Control+d'); await page.keyboard.press(',')
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('This dialog could not be shown. The tabs and their unsent changes are kept.')
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).last().click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(tray(page)).toContainText('Anna')
+  await expect(item(page, 'orders')).toBeVisible()
+})
+
+test('a cell editor that fails leaves the changes of its own tab, which can still be made and sent', async ({ page }) => {
+  await connect(page)
+  await edit(page, 'Paris', 'Lyon')
+  await page.evaluate(() => { const w = window as any, was = TextEncoder.prototype.encode; TextEncoder.prototype.encode = function (s) { if (w.failing) throw new Error('made to fail'); return was.call(this, s) }; w.failing = true })
+  await cell(page, 'Cy').dblclick()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg.getByRole('alert')).toContainText('The editor of this cell could not be shown. Your unsent changes to the rows are kept.')
+  await expect(dlg).toContainText('made to fail')
+  await expect(tray(page)).toContainText('Lyon')
+  await dlg.getByRole('button', { name: 'Try again' }).click() // still failing
+  await expect(dlg.getByRole('alert')).toBeVisible()
+  await page.evaluate(() => { (window as any).failing = false })
+  await dlg.getByRole('button', { name: 'Try again' }).click()
+  await expect(dlg.getByLabel('Value of name')).toHaveValue('Cy')
+  await page.keyboard.press('Escape')
+  await tray(page).getByRole('button', { name: 'Send changes' }).click()
+  await expect(tray(page)).toBeHidden()
+  await edit(page, 'Lyon', 'Paris') // as it was, for the other tests
+  await tray(page).getByRole('button', { name: 'Send changes' }).click()
+  await expect(tray(page)).toBeHidden()
+})
+
+test('a table tab that fails as a whole gets its staged changes back, and the other tabs keep theirs', async ({ page }) => {
+  await connect(page)
+  await edit(page, 'Ann', 'Anna')
+  await item(page, 'orders').click() // in a tab of its own: the first one has changes
+  await expect(cell(page, '10.5')).toBeVisible()
+  await edit(page, '10.5', '11.5')
+  // the tab counts its changes with Object.keys as it is drawn: the second change makes that throw
+  await page.evaluate(() => { const w = window as any, was = Object.keys; w.failing = true; Object.keys = (o: any) => { if (w.failing && o && Object.values(o).some((v: any) => v && typeof v === 'object' && v.total === '666')) throw new Error('made to fail'); return was(o) } })
+  await edit(page, '20', '666')
+  const said = page.getByRole('alert').filter({ hasText: 'This tab could not be shown.' })
+  await expect(said).toContainText('Its unsent changes are kept, and are back after Try again.')
+  await page.getByRole('tab', { name: /customers/ }).click()
+  await expect(tray(page)).toContainText('Anna')
+  await page.getByRole('tab', { name: /orders/ }).click()
+  await page.getByRole('button', { name: 'Close orders (has unsent changes)' }).click() // it still asks
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.evaluate(() => { (window as any).failing = false })
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(tray(page)).toContainText('11.5')
+  await expect(cell(page, '11.5')).toBeVisible()
+})

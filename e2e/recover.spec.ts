@@ -31,11 +31,12 @@ test('a login that ends is asked for over the page, which keeps its unsent chang
   await edit.getByRole('textbox', { name: 'Value of name' }).fill('Bobby')
   await edit.getByRole('button', { name: 'Save', exact: true }).click()
 
-  // the test server has no password, so the ended login is played here
+  // the test server has no password, so the ended login is played here, for the requests of the click only: what the page asks for by
+  // itself every few seconds could find the login ended first, and the sign-in covers the table to click
   let out = true
   await page.route('**/api/**', (r) => {
     if (r.request().url().endsWith('/login')) { out = false; return r.fulfill({ json: { ok: true } }) }
-    return out ? r.fulfill({ status: 401, json: { error: 'unauthorized', login: true } }) : r.continue()
+    return out && r.request().url().includes('orders') ? r.fulfill({ status: 401, json: { error: 'unauthorized', login: true } }) : r.continue()
   })
   const signIn = page.getByRole('heading', { name: 'Sign in again' })
   await item(page, 'orders').click()
