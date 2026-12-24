@@ -10,7 +10,7 @@ import { SearchQuery, findNext, findPrevious, getSearchQuery, openSearchPanel, s
 import { autocompletion, closeCompletion } from '@codemirror/autocomplete'
 import { selectAll, toggleBlockComment, toggleComment } from '@codemirror/commands'
 import { api, ApiError, beacon, download, encPath, findObjects, postQuery, qs, saveBlob, stream, troubled, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type SavedRef, type SessionInfo, type Sort, type Val } from '../../utils/api'
-import { contextOf } from '../../utils/keys'
+import { BUILDER_KEYS, contextOf } from '../../utils/keys'
 import { copyText, formatRows, plainText, type CopyFormat } from '../../utils/copy'
 import { ChartView } from '../parts'
 import { useVim } from './useVim'
@@ -906,7 +906,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         </div>}
       </div>
       </div>
-      {built ? <div data-ctx="editor" onKeyDown={(e) => { if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || !e.currentTarget.contains(e.target as Node)) return; e.preventDefault(); setTimeout(() => runRef.current(true)) /* after the field has taken its text */ }}
+      {built ? <div data-ctx="editor" data-offers={BUILDER_KEYS} onKeyDown={(e) => { if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || !e.currentTarget.contains(e.target as Node)) return; e.preventDefault(); setTimeout(() => runRef.current(true)) /* after the field has taken its text */ }}
         className={showRes && (results.length > 0 || running || error) ? 'h-1/2 flex-none border-b border-rule' : 'flex-1 min-h-0'}>{built.above}</div> : <div className="relative border-b border-rule shrink min-h-20" style={{ height: edPx + 1 }} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
         {/* over the editor, not in the toolbar: a chip there pushes the buttons into a second line */}
         {blockOn && <span className="absolute right-2 top-1 z-[3] px-2 border border-rule-2 rounded-sm bg-panel text-caption text-ink-2 pointer-events-none" role="status">Block selection</span>}
