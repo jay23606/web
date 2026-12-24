@@ -37,7 +37,7 @@ import { Sql } from '../components/shell/Sql'
 import { Layer, MENU, at as place, menuKeys, useReturnFocus } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
-import { MODAL, Machine, canon, contextOf, display, focusTab, inTextField, keyForModal, keysLocked, moveFocus, noteFocus } from '../utils/keys'
+import { MODAL, Machine, canon, contextOf, display, focusTab, inTextField, keyForModal, keysLocked, modalOpen, moveFocus, noteFocus } from '../utils/keys'
 import { stopSends } from '../hooks/useSend'
 import { hold, otherServer, reconnectText, stopsText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
@@ -436,8 +436,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   // a file dropped on a tab: CSV / JSON / SQL onto a table's grid opens the import wizard on that table; a .sql file anywhere else opens in an editor
   const dropFile = (t: Tab, e: React.DragEvent) => {
     const f = e.dataTransfer.files?.[0]
-    if (!f) return
+    if (!f || ownFileField(e)) return
     e.preventDefault()
+    if (modalOpen()) return // a dialog of the tab is in front: nothing behind it takes the file
     if (t.kind === 'table' && t.obj.Kind === 'table' && /\.(csv|tsv|json|sql)$/i.test(f.name)) return setDropImport({ obj: t.obj, file: f })
     if (/\.sql$/i.test(f.name)) return void sqlText(f).then(newQuery, (e) => notify(e.message))
     notify(t.kind === 'table' ? 'Drop a CSV, JSON or SQL file to import it into this table' : 'Drop a .sql file to open it')
@@ -950,7 +951,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
             const shownHere = t.id === actives[t.pane] && (split || t.pane === 0), live = shownHere && t.pane === p // only the focused pane answers keys
             return (
               <div key={t.id} className={`min-h-0 min-w-0 flex flex-col row-start-2 outline-none ${t.pane ? 'col-start-2 border-l border-rule max-[760px]:col-start-1 max-[760px]:row-start-4' : 'col-start-1'}`} hidden={!shownHere} data-pane={t.pane} onMouseDownCapture={() => enterPane(t.pane)} onFocusCapture={(e) => { noteFocus(e.currentTarget, e.target); setFocus(t.pane) }}
-                onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => dropFile(t, e)}>
+                onDragOver={(e) => { if (!e.dataTransfer.types.includes('Files') || ownFileField(e)) return; e.preventDefault(); if (modalOpen()) e.dataTransfer.dropEffect = 'none' }} onDrop={(e) => dropFile(t, e)}>
                 {t.kind === 'table' ? <DataTab sid={sid} info={i} meta={meta.data!} obj={t.obj} initFilters={t.filters} initView={t.view} carry={t.carry} onHold={(get) => { holds.current[t.id] = get }} notify={notify} active={live} onFollow={openHit} onDirty={(d, n) => markDirty(t.id, d, n)} onFilters={(f) => { liveFilters.current[t.id] = f }} onSql={newQuery} onRenamed={(n) => renamedObj(t.obj, n)} />
                   : t.kind === 'query' ? <QueryTab onSql={newQuery} onBuild={() => openBuilder()} sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/tab${t.n}`} initial={t.text} autorun={t.autorun} fresh={t.fresh} notify={notify} shown={live} onCancel={afterCancel} onText={(x) => { texts.current[t.id] = x; schedule(); draft.current.touch() }} onDirty={(d, n) => markDirty(t.id, d, n)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)}
                     saved={t.saved} onSaved={(q) => setTabs((l) => l.map((x) => (x.id === t.id ? { ...x, name: q?.Name ?? x.name, saved: q } as Tab : x)))} />
@@ -1087,6 +1088,9 @@ const FILE_BTN = 'btn-ghost cursor-pointer rounded-md border border-transparent 
 
 let configSaid = false // the numbers of config.toml that were changed are said once, not in every workspace
 const ASK_DB = 'manydb-ask-db' // new_session: focus the database picker once the next workspace has loaded
+
+// a file dropped on a file field is the field's own business
+const ownFileField = (e: React.DragEvent) => e.target instanceof HTMLInputElement && e.target.type === 'file'
 
 // Open Anything: tables and other objects, saved queries, databases and the actions the web UI answers (Cancel running queries among them).
 // Open Anything entries that have no key binding; the labels are the terminal's.
