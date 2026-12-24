@@ -182,7 +182,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const [pending, setPending] = useState<string | null>(null) // context the prefix was pressed in, for which-key
   const machine = useRef<Machine | null>(null)
   const act = useRef<(a: string) => void>(() => {})
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState(''), [said, setSaid] = useState(0) // said counts the messages: one that is said again is new, also for a screen reader
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [details, setDetails] = useState('') // the full text behind a clipped toast
   const seq = useRef(1)
   const queries = useRef(0)
@@ -297,9 +298,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   }, [info.data, meta.data])
 
   // A toast is one short line; a server error can run to pages, so the rest waits behind "Details" and the toast stays until dismissed.
-  const notify = useCallback((m: string) => { setToast(m); setDetails(''); if (m.length <= 140 && !m.includes('\n')) setTimeout(() => setToast((t) => (t === m ? '' : t)), 3500) }, [])
+  const notify = useCallback((m: string) => { clearTimeout(toastTimer.current); setToast(m); setSaid((n) => n + 1); setDetails(''); if (m.length <= 140 && !m.includes('\n')) toastTimer.current = setTimeout(() => setToast(''), 3500) }, [])
   useEffect(() => { // joined to the message that is there ("saved"), and stays until it is dismissed
-    const h = (e: Event) => { const m = 'It ran, but was ' + (e as CustomEvent<string>).detail; setToast((t) => (t ? `${t} · ${m}` : m)); setDetails('') }
+    const h = (e: Event) => { const m = 'It ran, but was ' + (e as CustomEvent<string>).detail; clearTimeout(toastTimer.current); setToast((t) => (t ? `${t} · ${m}` : m)); setDetails('') }
     window.addEventListener('manydb:trouble', h)
     return () => window.removeEventListener('manydb:trouble', h)
   }, [])
@@ -1053,7 +1054,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {toast && (
         // above the status bar and a tab's footer, so its row count, paging and Load more stay in reach
         <div className="fixed bottom-[68px] max-[760px]:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2 bg-[var(--notification-bg,var(--ink))] text-[var(--notification-fg,var(--canvas))] py-1.5 pr-1.5 pl-3.5 rounded-lg z-[60] font-medium max-w-[min(720px,90vw)] shadow-pop motion-safe:animate-rise" role="status">
-          <span className="flex-1 min-w-0">{toast.split('\n').slice(0, 2).map((l, k) => <span key={k} className={k ? 'block truncate font-normal' : toast.includes('\n') ? 'block' : 'block truncate'}>{visible(clip(l.trim(), 140))}</span>)}</span>
+          <span key={said} className="flex-1 min-w-0">{toast.split('\n').slice(0, 2).map((l, k) => <span key={k} className={k ? 'block truncate font-normal' : toast.includes('\n') ? 'block' : 'block truncate'}>{visible(clip(l.trim(), 140))}</span>)}</span>
           {(toast.length > 140 || toast.includes('\n')) && <button className={TOAST_GHOST} onClick={() => setDetails(toast)}>Details</button>}
           <button className={TOAST_GHOST} onClick={() => setToast('')} aria-label="Dismiss"><Icon n="x" /></button>
         </div>
@@ -1215,6 +1216,9 @@ export function Help({ km, onClose }: { km: Meta['keymap']; onClose: () => void 
 
 const ITEM_BTN = 'btn-ghost text-caption px-1.5'
 
+// once leaves out the second click of a double click, which would open or run the same thing again
+const once = (f: () => void) => (e: React.MouseEvent) => { if (e.detail < 2) f() }
+
 // History and saved queries. Click an item to open it in a new tab; the buttons run it, copy it, insert it into the open editor,
 // save it to Queries (history) or rename / delete it. Saved queries group by folder, like the sidebar's objects.
 function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onInsert, onPublish, onClose }: { kind: 'history' | 'queries'; sid: string; conn: string; dir: string; menus?: Meta['menus']; notify: (m: string) => void; onPlan: (p: Plan) => void; onUse: (t: string, q?: SavedRef) => void; onRun: (t: string) => void; onInsert: (t: string) => void; onPublish: (p: Publishing) => void; onClose: () => void }) {
@@ -1317,19 +1321,19 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
         {kind === 'history' && hist.data?.length === 0 && <p className="m-0 px-3 py-3 text-body leading-normal text-ink-2 text-pretty">{q ? 'No statement in the history matches.' : 'Nothing has run on this connection yet. Statements you run and changes you send are kept here.'}</p>}
         {kind === 'queries' && saved.data && list.length === 0 && <p className="m-0 px-3 py-3 text-body leading-normal text-ink-2 text-pretty">No saved queries yet. Use Save query in the editor to keep one, or Import… to add a .sql file.</p>}
         {kind === 'history' && (hist.data ?? []).map((h) => (
-          <div key={h.id} className={HIST} tabIndex={0} onClick={() => onUse(h.sql)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(h.sql); else menuKey(e, { h: { id: h.id, sql: h.sql } }) } }} onContextMenu={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><pre className={HIST_PRE}><Sql sid={sid} text={h.sql} /></pre><div className="text-ink-3 text-caption tabular-nums">{new Date(h.time).toLocaleString()}{h.db && <>, <span className="font-mono">{h.db}</span></>}{h.unknown && <span title="The server did not confirm this commit: look at the rows to see whether it was saved">, may or may not be saved</span>}</div>
+          <div key={h.id} className={HIST} tabIndex={0} onClick={once(() => onUse(h.sql))} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(h.sql); else menuKey(e, { h: { id: h.id, sql: h.sql } }) } }} onContextMenu={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><pre className={HIST_PRE}><Sql sid={sid} text={h.sql} /></pre><div className="text-ink-3 text-caption tabular-nums">{new Date(h.time).toLocaleString()}{h.db && <>, <span className="font-mono">{h.db}</span></>}{h.unknown && <span title="The server did not confirm this commit: look at the rows to see whether it was saved">, may or may not be saved</span>}</div>
             <div className="flex flex-wrap gap-0.5 mt-1" onClick={(e) => e.stopPropagation()}>
-              <button className={ITEM_BTN} onClick={() => rerun(h)}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label="Actions for this statement" onClick={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><Icon n="more" /></button><button className={`${ITEM_BTN} btn-danger`} onClick={() => delHistory(h.id)}>Delete</button>
+              <button className={ITEM_BTN} onClick={once(() => rerun(h))}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label="Actions for this statement" onClick={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><Icon n="more" /></button><button className={`${ITEM_BTN} btn-danger`} onClick={() => delHistory(h.id)}>Delete</button>
             </div></div>
         ))}
         {kind === 'queries' && dragQ && <div className="px-3 py-2 text-small text-ink-2 border-b border-dashed border-accent" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); moveQuery({ Path: dragQ }, ''); setDragQ(null) }}>Drop here to take it out of its folder</div>}
         {kind === 'queries' && list.map((s, k) => (
           <Fragment key={s.Path}>
             {s.Folder && s.Folder !== list[k - 1]?.Folder && <button className={`btn-still flex items-center gap-1.5 w-full px-3 pt-2.5 pb-1 text-left text-caption font-semibold text-ink-3 rounded-none bg-transparent hover:text-ink ${dragQ ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} onDragOver={(e) => { if (dragQ) e.preventDefault() }} onDrop={(e) => { if (dragQ) { e.preventDefault(); moveQuery({ Path: dragQ }, s.Folder); setDragQ(null) } }} aria-expanded={!shut.has(s.Folder)} onClick={() => setShut((o) => { const n = new Set(o); n.has(s.Folder) ? n.delete(s.Folder) : n.add(s.Folder); return n })}><Icon n="caret" size={10} className={shut.has(s.Folder) ? '-rotate-90' : ''} />{s.Folder}<span className="ml-auto font-normal tabular-nums">{list.filter((x) => x.Folder === s.Folder).length}</span></button>}
-            {!shut.has(s.Folder) && <div className={HIST} tabIndex={0} draggable={!s.Shared} onDragStart={() => setDragQ(s.Path)} onDragEnd={() => setDragQ(null)} onClick={() => onUse(s.SQL, s)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(s.SQL, s); else menuKey(e, { s }) } }} onContextMenu={(e) => openMenu(e, { s })}><strong className="flex items-center gap-1 mb-1 font-medium"><span className="flex-1 min-w-0 truncate">{s.Name}{s.Shared && <span className="ml-2 text-ink-3 text-caption font-normal">shared</span>}</span>
+            {!shut.has(s.Folder) && <div className={HIST} tabIndex={0} draggable={!s.Shared} onDragStart={() => setDragQ(s.Path)} onDragEnd={() => setDragQ(null)} onClick={once(() => onUse(s.SQL, s))} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(s.SQL, s); else menuKey(e, { s }) } }} onContextMenu={(e) => openMenu(e, { s })}><strong className="flex items-center gap-1 mb-1 font-medium"><span className="flex-1 min-w-0 truncate">{s.Name}{s.Shared && <span className="ml-2 text-ink-3 text-caption font-normal">shared</span>}</span>
               <button className="btn-ghost text-caption" title="Open the folder of this file in the file manager (a download-free copy of the path when the browser is on another machine)" onClick={(e) => { e.stopPropagation(); reveal(s.Path) }}>Reveal</button></strong><pre className={HIST_PRE}><Sql sid={sid} text={s.SQL} /></pre>
               <div className="flex flex-wrap gap-0.5" onClick={(e) => e.stopPropagation()}>
-                <button className={ITEM_BTN} onClick={() => onUse(s.SQL, s)}>Open</button><button className={ITEM_BTN} onClick={() => onRun(s.SQL)}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label={`Actions for ${s.Name}`} onClick={(e) => openMenu(e, { s })}><Icon n="more" /></button>
+                <button className={ITEM_BTN} onClick={once(() => onUse(s.SQL, s))}>Open</button><button className={ITEM_BTN} onClick={once(() => onRun(s.SQL))}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label={`Actions for ${s.Name}`} onClick={(e) => openMenu(e, { s })}><Icon n="more" /></button>
               </div></div>}
           </Fragment>
         ))}
