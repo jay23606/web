@@ -8,14 +8,14 @@ import { msg } from '../shell/ui'
 
 export type Series = { kind: string; labels: string[]; values: number[]; series?: { name: string; values: number[] }[] }
 
-export function ChartView({ stmt, columns, cells, notify }: { stmt: string; columns: string[]; cells: (string | null)[][]; notify?: (m: string) => void }) {
+export function ChartView({ sid, stmt, columns, cells, notify }: { sid: string; stmt: string; columns: string[]; cells: (string | null)[][]; notify?: (m: string) => void }) {
   const [kind, setKind] = useState('')
   const q = useQuery({ queryKey: ['chart', stmt, columns, cells, kind], queryFn: () => api<Series>('POST', '/chart', { Stmt: stmt, Kind: kind, Columns: columns, Cells: cells }), gcTime: 0 })
   const s = q.data
   const kinds = ['bar', 'line', 'pie']
   const addToBoard = async () => {
     const name = await ask('Metrics board name'); if (!name) return
-    try { await api('POST', '/boards', { Name: name, Query: stmt, Kind: kind || s?.kind }); notify?.(`Added to board ${name}`) } catch (e) { notify?.(msg(e)) }
+    try { await api('POST', '/boards', { Name: name, Query: stmt, Kind: kind || s?.kind, Sid: sid }); notify?.(`Added to board ${name}`) } catch (e) { notify?.(msg(e)) }
   }
   const box = useRef<HTMLDivElement>(null)
   // PNG: the SVG is drawn into a canvas with the CSS variables resolved (an image cannot see the page's :root); a pie is a list of bars, so it is drawn directly.
