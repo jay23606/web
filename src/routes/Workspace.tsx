@@ -36,7 +36,7 @@ import { Select } from '../components/shell/Select'
 import { Layer, MENU, at as place, menuKeys, useReturnFocus } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
-import { Machine, canon, contextOf, display, focusTab, inTextField, keysLocked, moveFocus, noteFocus } from '../utils/keys'
+import { MODAL, Machine, canon, contextOf, display, focusTab, inTextField, keyForModal, keysLocked, moveFocus, noteFocus } from '../utils/keys'
 import { stopSends } from '../hooks/useSend'
 import { hold, otherServer, reconnectText, stopsText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
@@ -308,7 +308,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     const m = (machine.current = new Machine(km))
     const onKey = (e: KeyboardEvent) => {
       if (keysLocked()) return
-      const k = canon(e); if (!k) return
+      const k = canon(e); if (!k || keyForModal(e, k, km.prefix)) return
       const ctx = contextOf(), wasPending = m.pending
       const r = m.feed(ctx, k, inTextField())
       if (r.passthrough) { if (wasPending) setPending(null); return } // the prefix pressed twice ends the key sheet too
@@ -321,7 +321,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     const onDown = () => { if (m.pending) { m.pending = false; setPending(null) } }
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('pointerdown', onDown, true)
-    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onDown, true) }
+    window.addEventListener(MODAL, onDown)
+    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onDown, true); window.removeEventListener(MODAL, onDown) }
   }, [km])
   // an ended login is asked for over this page (main.tsx), and one failed request does not end a workspace that is up
   const gone = info.error && !(info.error instanceof ApiError && info.error.status === 401 && info.error.body.login) && (!info.data || (info.error instanceof ApiError && info.error.status === 404))
