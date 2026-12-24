@@ -74,7 +74,7 @@ test('no shortcut acts behind a dialog', async ({ page }) => {
 
 test('a small menu opened by its key has the focus, keeps the keys from the grid, and gives the focus back', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await item(page, 'customers').click()
   const grid = page.getByRole('grid', { name: 'Table data' }), menu = page.getByRole('dialog', { name: 'Columns to show' }), box = (n: string) => menu.getByRole('checkbox', { name: n, exact: true })
   const bob = grid.getByRole('gridcell', { name: 'Bob', exact: true })
@@ -116,7 +116,7 @@ test('a small menu opened by its key has the focus, keeps the keys from the grid
 test('a menu whose first entry is greyed out puts the focus on the next one', async ({ page }) => {
   await page.route('**/api/meta', async (r) => { const a = await r.fetch(), m = await a.json(); m.menus.grid[0].ui = 'tui'; await r.fulfill({ response: a, json: m }) })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await item(page, 'customers').click()
   await page.getByRole('gridcell', { name: 'Bob', exact: true }).click()
   await page.keyboard.press('Shift+F10')
