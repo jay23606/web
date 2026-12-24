@@ -23,7 +23,7 @@ import { ImportDialog } from '../tools/ImportDialog'
 import { PageDialog } from './PageDialog'
 import { pageBefore } from '../../utils/paging'
 import { SetValueDialog } from './SetValueDialog'
-import { discardQuestion, dupVals, emptyPend, insertsBody, leftOver, lostSources, moveSources, pendCount, rowsText, savedPart, selectedRows, takeStep, toggleMarks, wholeRows, type Insert, type Pend, type Step } from '../../utils/pending'
+import { discardQuestion, dupVals, emptyPend, insertsBody, leftOver, lostSources, moveSources, pendCount, rowsAway, rowsText, savedPart, selectedRows, takeStep, toggleMarks, wholeRows, type Insert, type Pend, type Step } from '../../utils/pending'
 import { SortDialog } from './SortDialog'
 import { TabMenu } from '../shell/TabMenu'
 import { Tree } from './Tree'
@@ -51,6 +51,7 @@ const told = (v: string | null | undefined, max = 2000) => apart(markOrder(clip(
 const NO_COLUMNS: Column[] = [] // one array for all renders: the structure draft starts again with a new one
 // one half of the table toolbar: its groups are apart as a toolbar's are
 const HALF = 'flex flex-wrap items-center gap-x-4 gap-y-1.5 max-[760px]:gap-x-1.5'
+const STRUCT_ACTS = new Set(['add_row', 'delete_rows', 'set_value', 'undo', 'redo', 'commit', 'discard']) // the structure answers these itself
 type View = 'data' | 'structure' | 'json' | 'tree' | 'ddl'
 
 export function DataTab({ sid, info, meta, obj, notify, active, initFilters, initView, carry, onHold, onFollow, onDirty, onFilters, onSql, onRenamed }: { carry?: string; onHold?: (get: () => Carried | null) => void; onSql?: (sql: string) => void; onRenamed?: (name: string) => void; sid: string; info: SessionInfo; meta: Meta; obj: ObjRef; notify: (m: string) => void; active?: boolean; initFilters?: FilterSet; initView?: View; onFollow?: (ref: ObjRef, f: FilterSet) => void; onDirty?: (dirty: boolean, lost?: number) => void; onFilters?: (f: FilterSet) => void }) {
@@ -626,7 +627,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   })
   useEffect(() => {
     if (!active) return
-    const h = (e: Event) => { if (e.defaultPrevented) return; const f = keyActions[(e as CustomEvent).detail.action]; if (f) { e.preventDefault(); f() } } // the sidebar answers first when it holds the marked tables
+    const h = (e: Event) => { if (e.defaultPrevented) return; const a = (e as CustomEvent).detail.action as string
+      const why = view === 'data' || (view === 'structure' && STRUCT_ACTS.has(a)) ? '' : rowsAway(a, { structure: 'structure', ddl: 'DDL', json: 'JSON', tree: 'tree' }[view], 'View › Data', pendCount(now))
+      if (why) { e.preventDefault(); return notify(why) }
+      const f = keyActions[a]; if (f) { e.preventDefault(); f() } } // the sidebar answers first when it holds the marked tables
     window.addEventListener('manydb:action', h)
     return () => window.removeEventListener('manydb:action', h)
   })
