@@ -53,6 +53,8 @@ if (typeof document !== 'undefined') document.addEventListener('focusin', (e) =>
 const focused = () => (document.activeElement && document.activeElement !== document.body ? document.activeElement : lastFocus)
 type Return = { el: Element | null; up?: Return }
 const returns: Return[] = []
+// returnsTo: where the focus goes when the dialog on top closes
+export const returnsTo = () => returns[returns.length - 1]?.el ?? null
 export function useReturnFocus() {
   const [me] = useState<Return>(() => ({ el: focused(), up: returns[returns.length - 1] }))
   useEffect(() => {

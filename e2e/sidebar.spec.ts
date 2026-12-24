@@ -318,6 +318,63 @@ test('Delete, Truncate and Mark by key act on the row with the focus, not on the
   await expect(item(page, name(1)).last()).not.toHaveAttribute('aria-selected', 'true')
 })
 
+test('Mark, Truncate and Delete by key do nothing while no row has the focus', async ({ page }) => {
+  await open(page, { objects: tables(5) })
+  const says = page.getByText('Click an item in the list first'), asked = page.getByRole('dialog'), row = (i: number) => item(page, name(i)).last(), title = tree(page).getByRole('button', { name: /^Tables/ })
+  const nothing = async () => {
+    for (const k of ['Space', 'Alt+Delete', 'Delete']) {
+      await page.keyboard.press('Control+d'); await page.keyboard.press(k)
+      await expect(asked).toHaveCount(0)
+      await expect(page.getByRole('toolbar', { name: 'Marked items' })).toHaveCount(0)
+    }
+    await expect(says).toBeVisible()
+  }
+  await row(1).click()
+  await filter(page).fill(name(2)) // the table clicked is not in the list any more
+  await expect(row(1)).toHaveCount(0)
+  await nothing()
+  await expect(filter(page)).toHaveValue(name(2))
+  await filter(page).fill('')
+  await row(1).focus()
+  await title.focus()
+  await nothing()
+  await row(1).focus()
+  await title.click() // folds the section: the row is gone
+  await nothing()
+  await title.click()
+  await row(1).focus()
+  const box = (await tree(page).boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 20) // empty space under the rows
+  await nothing()
+  // from Open anything they act on the row it was opened from, and from the filter box on none
+  const pick = async () => { await page.keyboard.press('Control+d'); await page.keyboard.press('p'); await page.getByRole('combobox', { name: 'Search' }).fill('^delete item'); await page.keyboard.press('Enter') }
+  await filter(page).focus()
+  await pick()
+  await expect(asked).toHaveCount(0)
+  await row(3).focus()
+  await pick()
+  await expect(asked).toContainText(`Delete ${name(3)}`)
+})
+
+test('one marked table is confirmed by its name, also when the filter hides it', async ({ page }) => {
+  await open(page, { objects: tables(5) })
+  const press = async (k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }, asked = page.getByRole('dialog')
+  await item(page, name(1)).focus()
+  await press('Space')
+  await filter(page).fill(name(2))
+  await press('Alt+Delete')
+  await expect(asked).toHaveCount(0)
+  await item(page, name(2)).focus()
+  await press('Alt+Delete')
+  await expect(asked).toContainText(`Truncate ${name(1)}? This cannot be undone. Type its name to confirm`)
+  await page.keyboard.press('Escape')
+  await item(page, name(2)).focus()
+  await press('Space')
+  await press('Alt+Delete')
+  await expect(asked).toContainText('Truncate 2 tables?')
+  await expect(asked).toContainText(`${name(1)}, ${name(2)}`)
+})
+
 test('a folder of Redis keys with the focus is no target of Delete', async ({ page }) => {
   await open(page, { objects: ['a:1', 'b:1', 'b:2'].map(table), caps: { Editor: 'redis' } })
   const folder = tree(page).getByRole('treeitem', { name: /b/ }).first(), press = async (k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }
