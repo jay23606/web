@@ -225,7 +225,7 @@ test('nothing throws a change away, or the tab it is in, while it is being sent'
     await act()
     await expect(said, what).toBeVisible()
     await expect(page.getByRole('dialog'), what).toHaveCount(0) // and no question whether to discard it
-    await page.evaluate(() => document.querySelector<HTMLElement>('[aria-label=Dismiss]')?.click()) // it may just have gone by itself
+    await page.getByRole('button', { name: 'Dismiss' }).click()
   }
   await edit(table.getByRole('gridcell', { name: 'Ann', exact: true }))
   await staged.getByRole('button', { name: 'Send changes' }).click()
@@ -256,4 +256,20 @@ test('nothing throws a change away, or the tab it is in, while it is being sent'
   await refused('undo in the result', () => bar.getByRole('button', { name: 'Undo', exact: true }).click())
   answer()
   await expect(page.getByText('Changes sent', { exact: true })).toBeVisible()
+})
+
+test('a message that is said again stays its full time from then', async ({ page }) => {
+  await connect(page)
+  await page.getByRole('treeitem', { name: 'customers', exact: true }).last().click()
+  await page.getByRole('grid', { name: 'Table data' }).getByRole('gridcell', { name: 'Ann', exact: true }).click()
+  const said = page.getByText('Nothing to undo', { exact: true }), undo = () => key(page, 'z')
+  await undo()
+  await expect(said).toBeVisible()
+  await said.evaluate((el) => { el.id = 'first' })
+  await page.waitForTimeout(2500)
+  await undo()
+  await expect(page.locator('#first')).toHaveCount(0) // a new element: a screen reader reads it again
+  await page.waitForTimeout(2000) // the first one's time is over
+  await expect(said).toBeVisible()
+  await expect(said).toHaveCount(0)
 })
