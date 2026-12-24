@@ -420,7 +420,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       clearTimeout(ghostTimer.current); setGhost({ tab: curTab, by: id }); ghostTimer.current = setTimeout(() => setGhost(null), DOUBLE_CLICK)
       lastOpen.current = { id, how: 'replaced', was: curTab }
     } else lastOpen.current = { id: addTab({ kind: 'table', obj: o, view }), how: 'added' }
-    api('POST', '/state/touch', { Conn: i.name, Item: recentKey(o) }).then(() => qc.invalidateQueries({ queryKey: ['shortcuts', sid] })).catch(() => {})
+    api('POST', '/state/touch' + qs({ session: sid }), { Conn: i.name, Item: recentKey(o) }).then(() => qc.invalidateQueries({ queryKey: ['shortcuts', sid] })).catch(() => {})
   }
   // the sidebar's "Open in new tab" sends this event: detail { obj, newTab, view }
   openRef.current = openObj
@@ -1006,7 +1006,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
         </Boundary>
         </div>
           <Boundary name="The console" dialog onClose={() => setConsoleOn(false)}>
-          {consoleOn && !zen && <ConsolePane conn={i.name} items={meta.data.menus?.console} notify={notify} onClose={() => setConsoleOn(false)} />}
+          {consoleOn && !zen && <ConsolePane sid={sid} conn={i.name} items={meta.data.menus?.console} notify={notify} onClose={() => setConsoleOn(false)} />}
           </Boundary>
         </div>
       </div>
@@ -1212,7 +1212,7 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
   type QRow = { Path: string; Name: string; Folder: string; SQL: string; Shared?: boolean }
   const [menu, setMenu] = useState<{ x: number; y: number; h?: { id: string; sql: string }; s?: QRow } | null>(null)
   const [dragQ, setDragQ] = useState<string | null>(null) // a saved query being dragged to another folder
-  const hist = useQuery({ queryKey: ['history', conn, q], queryFn: () => api<{ id: string; SQL?: string; sql: string; time: string; db?: string; unknown?: boolean }[]>('GET', '/history' + qs({ conn, q, limit: 200 })), enabled: kind === 'history', gcTime: 0 })
+  const hist = useQuery({ queryKey: ['history', conn, q], queryFn: () => api<{ id: string; SQL?: string; sql: string; time: string; db?: string; unknown?: boolean }[]>('GET', '/history' + qs({ conn, session: sid, q, limit: 200 })), enabled: kind === 'history', gcTime: 0 })
   const saved = useQuery({ queryKey: ['queries'], queryFn: () => api<{ Path: string; Name: string; Folder: string; SQL: string; Shared?: boolean; Modified?: string }[]>('GET', '/queries'), enabled: kind === 'queries', gcTime: 0 })
   const { refetch } = hist
   const rerun = async (h: { sql: string; db?: string }) => { // the list is of the connection: an entry may be of another database, with tables of the same names
@@ -1228,7 +1228,7 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
     const name = await ask('Save query as'); if (!name) return
     try { await postQuery('/queries', { Name: name, SQL: sql }); saved.refetch(); notify('Saved to Queries') } catch (e) { fail('Could not save')(e) }
   }
-  const delHistory = (id: string) => api('DELETE', '/history' + qs({ conn, id })).then(() => hist.refetch(), fail('Could not delete'))
+  const delHistory = (id: string) => api('DELETE', '/history' + qs({ conn, session: sid, id })).then(() => hist.refetch(), fail('Could not delete'))
   const renameQuery = async (s: { Path: string; Name: string }) => {
     const n = (await ask('Rename saved query', s.Name))?.trim()
     if (!n || n === s.Name) return
@@ -1256,7 +1256,7 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
           case 'add_to_queries': return void addToQueries(h.sql)
           case 'copy': return void copy(h.sql)
           case 'undo_commit': return void api<Plan>('POST', `/sessions/${sid}/plan/undo`, { historyId: h.id }).then(onPlan, fail('Could not undo'))
-          case 'clear_all': return void (async () => { if (!(await confirm('Clear history for this connection?', undefined, 'Clear'))) return; try { await api('DELETE', '/history' + qs({ conn, all: 1 })) } catch (e) { fail('Could not clear history')(e) } finally { hist.refetch() } })()
+          case 'clear_all': return void (async () => { if (!(await confirm('Clear history for this connection?', undefined, 'Clear'))) return; try { await api('DELETE', '/history' + qs({ conn, session: sid, all: 1 })) } catch (e) { fail('Could not clear history')(e) } finally { hist.refetch() } })()
         }
       }, whyNot(it)])
     }
@@ -1289,9 +1289,9 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
       <Splitter pane="dr" edge="left" label="Resize the side panel" />
       <div className="flex items-center gap-0.5 h-10 flex-none pl-3 pr-1.5 border-b border-rule"><strong className="flex-1 min-w-[4em] truncate text-body font-semibold" title={kind === 'history' ? 'History' : 'Saved queries'}>{kind === 'history' ? 'History' : 'Saved queries'}</strong>
         {kind === 'history' && <>
-          <button className="btn-ghost" onClick={async () => { try { const f = await download('/history/export' + qs({ conn, format: 'csv' })); saveBlob(f.blob, `${conn}-history.csv`) } catch (e) { fail('Could not save history')(e) } }}>Save as…</button>
-          <label className={FILE_BTN}>Import…<input type="file" accept=".csv,.json" hidden onChange={(e) => readFile(e, async (name, text) => { try { const r = await api<{ imported: number }>('POST', '/history/import', { Conn: conn, Format: name.endsWith('.csv') ? 'csv' : 'json', Content: text }); hist.refetch(); notify(`Imported ${r.imported} new entr${r.imported === 1 ? 'y' : 'ies'}`) } catch (er) { fail('Could not import')(er) } })} /></label>
-          <button className="btn-ghost" onClick={async () => { if (!(await confirm('Clear history for this connection?', undefined, 'Clear'))) return; try { await api('DELETE', '/history' + qs({ conn, all: 1 })) } catch (e) { notify(`Could not clear history: ${e instanceof Error ? e.message : e}`) } finally { hist.refetch() } }}>Clear</button>
+          <button className="btn-ghost" onClick={async () => { try { const f = await download('/history/export' + qs({ conn, session: sid, format: 'csv' })); saveBlob(f.blob, `${conn}-history.csv`) } catch (e) { fail('Could not save history')(e) } }}>Save as…</button>
+          <label className={FILE_BTN}>Import…<input type="file" accept=".csv,.json" hidden onChange={(e) => readFile(e, async (name, text) => { try { const r = await api<{ imported: number }>('POST', '/history/import' + qs({ session: sid }), { Conn: conn, Format: name.endsWith('.csv') ? 'csv' : 'json', Content: text }); hist.refetch(); notify(`Imported ${r.imported} new entr${r.imported === 1 ? 'y' : 'ies'}`) } catch (er) { fail('Could not import')(er) } })} /></label>
+          <button className="btn-ghost" onClick={async () => { if (!(await confirm('Clear history for this connection?', undefined, 'Clear'))) return; try { await api('DELETE', '/history' + qs({ conn, session: sid, all: 1 })) } catch (e) { notify(`Could not clear history: ${e instanceof Error ? e.message : e}`) } finally { hist.refetch() } }}>Clear</button>
         </>}
         {kind === 'queries' && <>
           <label className={FILE_BTN} title="Save a .sql file as a saved query">Import…<input type="file" accept=".sql,text/plain" hidden onChange={(e) => readFile(e, async (name, text) => { try { await postQuery('/queries/import-file', { Name: name, SQL: text }); saved.refetch(); notify('Imported ' + name) } catch (er) { fail('Could not import')(er) } })} /></label>
