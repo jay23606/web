@@ -76,7 +76,7 @@ export const wkt = (p: Parsed) => (p.srid ? `SRID=${p.srid};` : '') + wktOf(p.ge
 
 const digit = (c: number) => (c & 15) + (c > 57 ? 9 : 0) // of '0'-'9', 'a'-'f' and 'A'-'F'
 export function hexBytes(h: string): Uint8Array | null {
-  if (h.length % 2 || !/^[0-9a-f]*$/i.test(h)) return null
+  if (h.length % 2 || /[^0-9a-f]/i.test(h)) return null
   const b = new Uint8Array(h.length / 2)
   for (let i = 0; i < b.length; i++) b[i] = (digit(h.charCodeAt(2 * i)) << 4) | digit(h.charCodeAt(2 * i + 1))
   return b
