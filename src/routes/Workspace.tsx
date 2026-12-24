@@ -37,7 +37,7 @@ import { Sql } from '../components/shell/Sql'
 import { Layer, MENU, at as place, menuKeys, useReturnFocus } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
-import { MODAL, Machine, canon, contextOf, display, focusTab, inTextField, keyForModal, keysLocked, moveFocus, noteFocus } from '../utils/keys'
+import { MODAL, Machine, canon, contextOf, offered, display, focusTab, inTextField, keyForModal, keysLocked, moveFocus, noteFocus } from '../utils/keys'
 import { stopSends } from '../hooks/useSend'
 import { hold, otherServer, reconnectText, stopsText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
@@ -978,7 +978,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {recentDlg && <RecentDialog onClose={() => setRecentDlg(false)} onPick={(e) => openRecentFile(e).then(withFile, (e) => notify(e.message))} />}
       {palette && <PaletteHost sid={sid} info={i} dbs={dbs.data?.databases ?? []} bindings={bindings} onTable={(o, nt) => openObj(o, true, undefined, !!nt)} onSql={newQuery} onDb={switchDb} onAction={(a) => act.current(a)} onNotify={notify} onClose={() => setPalette(false)} />}
       {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => { const closed = afterPlan(plan.then); setPlan(null); objectsChanged(qc, sid); qc.invalidateQueries(); notify(closed ? `Changes sent.${closed}` : 'Changes sent') }} />}
-      {pending && machine.current && <WhichKey prefix={km!.prefix} ctx={pending} keys={machine.current.bindings(pending)} help={km!.bindings.find((b) => b.Action === 'help' && !b.NoPrefix)?.Key} supported={supported} />}
+      {pending && machine.current && <WhichKey prefix={km!.prefix} ctx={pending} keys={machine.current.bindings(pending).filter(offered())} help={km!.bindings.find((b) => b.Action === 'help' && !b.NoPrefix)?.Key} supported={supported} />}
       {tool === 'search' && <SearchDialog sid={sid} info={i} onClose={() => setTool('')} onOpen={openHit} />}
       {tool === 'users' && <UsersDialog sid={sid} info={i} onPlan={setPlan} onClose={() => setTool('')} />}
       {(tool === 'backup' || tool === 'restore') && <BackupDialog sid={sid} info={i} restore={tool === 'restore'} notify={notify} onClose={() => setTool('')} />}
@@ -1119,10 +1119,11 @@ function PaletteHost({ sid, info, dbs, bindings, onTable, onSql, onDb, onAction,
 export function Help({ km, onClose }: { km: Meta['keymap']; onClose: () => void }) {
   const [q, setQ] = useState('')
   const [ctx] = useState(contextOf) // read before the search box takes focus
+  const [has] = useState(offered)
   const ctxs = ctx === 'global' ? ['global'] : [ctx, 'global']
   const t = q.trim().toLowerCase()
   const hit = (b: Meta['keymap']['bindings'][number]) => !t || b.Desc.toLowerCase().includes(t) || b.Key.toLowerCase().includes(t) || b.Action.includes(t.replace(/\s+/g, '_'))
-  const n = km.bindings.filter((b) => ctxs.includes(b.Context) && hit(b)).length
+  const n = km.bindings.filter((b) => ctxs.includes(b.Context) && has(b) && hit(b)).length
   return (
     <Dialog title="Key bindings" onClose={onClose} wide>
       <div className="sticky top-0 z-10 -mx-[18px] px-[18px] pb-2 bg-panel"><p className="text-ink-2 mt-0 mb-2.5 text-pretty">Press <kbd>{display(km.prefix)}</kbd> then a key. <kbd>Esc</kbd> cancels, pressing the prefix twice sends it to the page. Greyed bindings only exist in the terminal UI.</p>
@@ -1130,7 +1131,7 @@ export function Help({ km, onClose }: { km: Meta['keymap']; onClose: () => void 
       {t && !n && <p className="text-ink-2 my-2">No binding matches.</p>}
       <div className="columns-[400px] gap-x-8">
         {ctxs.map((c) => {
-          const list = km.bindings.filter((b) => b.Context === c && hit(b))
+          const list = km.bindings.filter((b) => b.Context === c && has(b) && hit(b))
           return list.length ? (
             <section key={c}>
               <h3 className="mt-3 mb-1.5 text-caption font-semibold text-ink-3 break-after-avoid">{c[0].toUpperCase() + c.slice(1)}</h3>
