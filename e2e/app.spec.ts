@@ -866,6 +866,46 @@ test.describe('editing', () => {
     await expect(page.getByRole('tab', { name: 'ok 1 drop table parts_in' })).toBeVisible()
   })
 
+  test('import: the columns mapped by hand stay mapped when an option changes', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, 'create table people_in (id integer primary key, name text, email text, score numeric, note text)')
+    await expect(page.getByRole('tab', { name: /^ok 1 create table/ })).toBeVisible()
+    await item(page, 'people_in').click()
+    await page.getByRole('button', { name: 'More actions', exact: true }).click()
+    await page.getByRole('menuitem', { name: /^Import/ }).click()
+    const dlg = page.getByRole('dialog', { name: 'Import into people_in' }), at = (c: string) => dlg.getByRole('button', { name: `Map ${c}`, exact: true })
+    await dlg.getByLabel('File', { exact: true }).setInputFiles({ name: 'people.csv', mimeType: 'text/csv', buffer: Buffer.from('name,mail,score,remark\nZed,zed@x.io,,r1\nYan,yan@x.io,5,none\n') })
+    for (const [c, to] of [['mail', 'email'], ['remark', 'note'], ['name', 'skip']]) {
+      await at(c).click()
+      await page.getByRole('menuitemradio', { name: to, exact: true }).click()
+    }
+    const kept = async () => { await expect(at('name')).toHaveText('skip'); await expect(at('mail')).toHaveText('email'); await expect(at('score')).toHaveText('score'); await expect(at('remark')).toHaveText('note') }
+    await kept()
+    const again = async (change: () => Promise<void>) => { const read = page.waitForResponse('**/import/preview'); await change(); await read } // every option reads the preview again
+    await again(() => dlg.getByLabel('Empty is NULL').check())
+    await kept()
+    await again(() => dlg.getByLabel('Keep formula apostrophe').check())
+    await kept()
+    await again(() => dlg.getByLabel('NULL as').fill('none'))
+    await kept()
+    await again(() => dlg.getByLabel('Header row').uncheck())
+    await expect(dlg.getByText('Your choice for mail, remark, name is not used: the file or people_in no longer has the column.')).toBeVisible()
+    await again(() => dlg.getByLabel('Header row').check())
+    await kept()
+    await again(() => dlg.getByLabel('Create the table').check())
+    await expect(at('mail')).toHaveText('mail')
+    await again(() => dlg.getByLabel('Create the table').uncheck())
+    await kept()
+    await dlg.getByRole('button', { name: 'Import', exact: true }).click()
+    await expect(dlg.getByText('Done. 2 rows in 1 batch.')).toBeVisible()
+    await dlg.getByRole('button', { name: 'Close' }).last().click()
+    const rows = page.getByRole('grid', { name: 'Table data' }).getByRole('row')
+    await expect(rows.filter({ hasText: 'zed@x.io' })).toHaveText(/1\s*NULL\s*zed@x\.io\s*NULL\s*r1/)
+    await expect(rows.filter({ hasText: 'yan@x.io' })).toHaveText(/2\s*NULL\s*yan@x\.io\s*5\s*NULL/)
+    await runSQL(page, 'drop table people_in')
+    await expect(page.getByRole('tab', { name: 'ok 1 drop table people_in' })).toBeVisible()
+  })
+
   test('rows are read only while the primary key column is hidden, and the page says why', async ({ page }) => {
     await connect(page, 'masked')
     await item(page, 'customers').click()

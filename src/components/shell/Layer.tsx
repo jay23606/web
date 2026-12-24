@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-// Layer is the one place a floating menu renders: a portal to <body>, so it sits above every dialog, drawer and
+// Layer is the one place a floating menu renders: a portal to the end of the page (LAYERS, inside the part that the lock screen and
+// the sign-in hide: a menu left open goes away with it), so it sits above every dialog, drawer and
 // sticky header whatever its opener's stacking context, with a backdrop that swallows the outside click
 // (the way the OS menus do, so nothing underneath is pressed by accident). It closes on that click, on a
 // right-click outside, on Escape wherever the focus is, when the window loses focus or changes size, and on a page scroll.
+export const LAYERS = 'layers' // the id of the element that Lock renders for them
 let open = 0
 export const layersOpen = () => open > 0 // a dialog under an open menu leaves Escape to the menu
 
@@ -36,7 +38,7 @@ export function Layer({ onClose, children }: { onClose: () => void; children: Re
       <div className="fixed inset-0 z-[70]" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }} aria-hidden />
       {children}
     </div>,
-    document.body,
+    document.getElementById(LAYERS) ?? document.body,
   )
 }
 

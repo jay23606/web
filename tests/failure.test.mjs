@@ -40,3 +40,9 @@ test('the reason of a failed save comes before the statement', () => {
   assert.deepEqual(lines(2, 'locked', { partial: true }).slice(1), ['locked', '', 'Statement 2: DELETE FROM t WHERE id = 2'])
   assert.equal(saveFailed({ status: 400, body: {}, message: 'no such plan' }, sent), 'no such plan')
 })
+test('a save that was cancelled says so only when nothing of it is saved', () => {
+  const said = (body) => saveFailed({ status: 400, message: 'context canceled', body: { cancelled: true, ...body } })
+  assert.equal(said({ partial: false, unknown: false }), 'Cancelled: nothing was saved. Your changes are still here.')
+  assert.match(said({ partial: true }), /^A part of the changes may have been saved\./)
+  assert.match(said({ partial: false, unknown: true }), /^It is not known/)
+})

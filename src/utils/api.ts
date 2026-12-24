@@ -207,6 +207,11 @@ export const documentJSON = (caps: Pick<Caps, 'Dialect'>) => caps.Dialect === 'm
 // keepsFields is importer.KeepsFields: every field of the file goes in under its own name, also one the table does not show yet.
 // Elasticsearch needs a JSON file for that: the text of a CSV cell does not say what type a new field gets.
 export const keepsFields = (caps: Pick<Caps, 'Dialect'>, source: string) => documentJSON(caps) && (source === 'json' || caps.Dialect !== 'elasticsearch')
+const NO_INSERT = ['mongo', 'redis', 'elasticsearch', 'influxql', 'influxsql']
+// exportFormats is export.FormatsFor: SQL only on engines that have an INSERT statement to read the file with.
+export const exportFormats = (dialect: string) => [{ value: 'csv', label: 'CSV' }, { value: 'json', label: 'JSON' }, { value: 'sql', label: 'SQL INSERTs' }, { value: 'xlsx', label: 'Excel (xlsx)' }, { value: 'parquet', label: 'Parquet' }].filter((f) => f.value !== 'sql' || !NO_INSERT.includes(dialect))
+// sqlStructure is export.SQLStructure: PartiQL has no statement that creates or drops a table.
+export const sqlStructure = (dialect: string) => dialect !== 'partiql'
 export type SessionInfo = {
   id: string; name: string; driver: string; caps: Caps; serverInfo: string; database: string; schema: string
   level: string; levelLabel: string; rowLimit: number; color: string; tag: string; encoding?: string
