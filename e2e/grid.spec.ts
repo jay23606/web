@@ -381,6 +381,35 @@ test('a page that is reloaded, and a result that is run again, are given back to
   await expect.poll(() => back).toEqual([shown[0], shown[1], shown[3]])
 })
 
+test('a preview that is cancelled is given back to the server, one that is sent is not', async ({ page }) => {
+  const made: string[] = [], back: string[] = []
+  page.on('response', async (r) => { if (r.url().endsWith('/plan')) made.push((await r.json()).planId) })
+  page.on('request', (r) => { if (r.method() === 'DELETE' && r.url().includes('/plans/')) back.push(r.url().split('/').pop()!) })
+  await connect(page)
+  await runSQL(page, 'create table if not exists previewed (id integer primary key, name text); insert or replace into previewed values (1, \'one\')')
+  await expect(page.getByRole('tab', { name: /^ok 2 insert/ })).toBeVisible()
+  await runSQL(page, 'select * from previewed')
+  await page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell', { name: 'one', exact: true }).dblclick()
+  const edit = page.getByRole('dialog', { name: 'Edit name' })
+  await edit.getByRole('textbox', { name: 'Value of name' }).fill('uno')
+  await edit.getByRole('button', { name: 'Save', exact: true }).click()
+  const preview = async (n: number, button: string) => {
+    await page.evaluate(() => { window.dispatchEvent(new CustomEvent('manydb:action', { cancelable: true, detail: { action: 'preview' } })) })
+    const dialog = page.getByRole('dialog', { name: 'Send 1 statement?' })
+    await expect(dialog).toBeVisible()
+    await expect.poll(() => made.length).toBe(n)
+    await page.waitForTimeout(100) // an open dialog keeps its preview
+    expect(back).toEqual(made.slice(0, n - 1))
+    await dialog.getByRole('button', { name: button, exact: true }).click()
+    await expect(dialog).toBeHidden()
+  }
+  await preview(1, 'Cancel')
+  await expect.poll(() => back).toEqual(made)
+  await preview(2, 'Send changes')
+  await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell', { name: 'uno', exact: true })).toBeVisible()
+  expect(back).toEqual([made[0]])
+})
+
 test('changes on rows that the server has dropped stay, and are sent after the rows were read again', async ({ page }) => {
   await connect(page)
   await runSQL(page, 'create table if not exists dropped (id integer primary key, name text); insert or replace into dropped values (1, \'one\'), (2, \'two\')')
