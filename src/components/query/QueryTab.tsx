@@ -17,7 +17,7 @@ import { ChartView } from '../parts'
 import { useVim } from './useVim'
 import { CopyAsDialog } from './CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
-import { VariablesDialog } from './VariablesDialog'
+import { VariablesDialog, type Params } from './VariablesDialog'
 import { Dialog, GateFields, On, PlanDialog, ask, confirm } from '../shell/Dialogs'
 import { WAITING, useSend } from '../../hooks/useSend'
 import { Icon } from '../shell/Icon'
@@ -126,7 +126,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const [json, setJson] = useState(false)
   const [sel, setSel] = useState<string | null>(null)
   const [cell, setCell] = useState<CellTarget | null>(null)
-  const [vars, setVars] = useState<{ names: string[]; body: Record<string, unknown> } | null>(null)
+  const [vars, setVars] = useState<{ asked: Params; body: Record<string, unknown>; explain?: boolean; refused?: string } | null>(null)
   const [dlg, setDlg] = useState<'' | 'export' | 'copyas' | 'cellsas' | 'setvalue' | 'sort'>('')
   const [cmenu, setCmenu] = useState<{ x: number; y: number } | null>(null) // the result cell menu
   const [hmenu, setHmenu] = useState<{ x: number; y: number; col: string } | null>(null) // the column header menu
@@ -160,7 +160,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const pendingTotal = Object.values(pends).reduce((n, p) => n + pendCount(p), 0)
   useEffect(() => { onDirty?.(pendingTotal > 0, pendingTotal) }, [pendingTotal]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
-  const [explain, setExplain] = useState<{ Text: string; Current?: boolean; Offset?: number } | null>(null)
+  const [explain, setExplain] = useState<Record<string, unknown> | null>(null)
   const [pinId] = useState(() => pinIdOf(tabKey)) // kept when the connection is renamed: an open transaction is under this id
   const [pinned, setPinned] = useState(false) // this tab keeps one dedicated connection (BEGIN, SET and temp tables carry over)
   const pinnedRef = useRef(false); pinnedRef.current = pinned
@@ -244,7 +244,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         api<{ note: string }>('GET', `/sessions/${sid}/exec/late?run=${encodeURIComponent(run)}`).then((r) => { if (r.note) setError((now) => (now === said ? `${said} ${r.note}` : now)) }, () => {})
       }
       else if (e instanceof ApiError && e.status === 422 && e.body.params) {
-        setVars({ names: e.body.params, body })
+        setVars({ asked: e.body as Params, body })
       } else if (e instanceof ApiError && refused) {
         setGate({ body, gate: e.body.gate, statements: e.body.statements ?? [], on: e.body.on, label: e.body.level ?? '', error: password ? e.message : undefined })
       } else setError(e instanceof Error ? e.message : String(e))
@@ -298,14 +298,17 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   useEffect(() => () => ctrl.current?.abort(), [])
   useEffect(() => { if (autorun) setTimeout(() => runRef.current(true)) }, []) // the assistant's Run: through the normal path, so safe mode applies
 
+  // the body of a run: the selection, else the whole text (all) or the statement at the cursor. Run, the dialog for parameters and Explain all start here
+  const scope = (v: EditorView, all: boolean): Record<string, unknown> => {
+    const doc = v.state.doc.toString(), sel = v.state.selection.main
+    if (!sel.empty) return { text: v.state.sliceDoc(sel.from, sel.to) }
+    if (all) return { text: doc }
+    // the server cuts statements at byte offsets, so convert the cursor from UTF-16 units
+    return { text: doc, current: true, offset: new TextEncoder().encode(doc.slice(0, sel.head)).length }
+  }
   const run = (all: boolean) => {
     if (built) return void built.write().then((t) => send({ text: t, vars: {} }), (e) => notify(e instanceof Error ? e.message : String(e))) // its values are final: a :name in one is not a parameter
-    const v = view.current; if (!v) return
-    const doc = v.state.doc.toString(), sel = v.state.selection.main
-    if (!sel.empty) return send({ text: v.state.sliceDoc(sel.from, sel.to) })
-    if (all) return send({ text: doc })
-    // the server cuts statements at byte offsets, so convert the cursor from UTF-16 units
-    send({ text: doc, current: true, offset: new TextEncoder().encode(doc.slice(0, sel.head)).length })
+    if (view.current) send(scope(view.current, all))
   }
   const runRef = useRef(run); runRef.current = run
   const closeGate = () => { setGate(null); setPassword('') } // a password typed for a run that was called off must not wait in the box for the next one
@@ -453,11 +456,6 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const name = await ask('Save SQL as', 'query.sql'); if (!name) return
     saveBlob(new Blob([lower ? second : text], { type: 'text/plain;charset=utf-8' }), /\.\w+$/.test(name) ? name : name + '.sql')
   }
-  // the selection if there is one, else the whole text
-  const target = () => {
-    const v = view.current!, sel = v.state.selection.main
-    return sel.empty ? { from: 0, to: v.state.doc.length } : { from: sel.from, to: sel.to }
-  }
   // beautify / uglify: the selection, else the statement under the cursor (trimmed), else the whole text, like the terminal's reformat
   const stmtTarget = async (v: EditorView) => {
     const sel = v.state.selection.main, doc = v.state.doc.toString()
@@ -480,19 +478,17 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   }
   const explainNow = () => {
     const v = view.current; if (!v) return
-    const sel = v.state.selection.main
-    if (!sel.empty) return setExplain({ Text: v.state.sliceDoc(sel.from, sel.to) })
-    const doc = v.state.doc.toString()
-    setExplain({ Text: doc, Current: true, Offset: new TextEncoder().encode(doc.slice(0, sel.head)).length })
+    setExplain(scope(v, false))
   }
   const findInEditor = () => { if (view.current) { view.current.focus(); openSearchPanel(view.current) } }
+  const paramsOf = async (body: Record<string, unknown>, format?: string) => api<Params>('POST', '/params', { text: body.text, current: body.current, offset: body.offset, dialect: info.caps.Dialect, session: sid, tab: pinId, paramFormat: format })
   const askVars = async () => {
     const v = view.current; if (!v) return
-    const { from, to } = target(), t = v.state.sliceDoc(from, to)
+    const body = scope(v, ed.RunDefault === 'all') // what is asked for is what runs
     try {
-      const r = await api<{ params: string[] }>('POST', '/params', { text: t, dialect: info.caps.Dialect })
-      if (!r.params.length) return notify('No query parameters in the text')
-      setVars({ names: r.params, body: { text: t } })
+      const asked = await paramsOf(body)
+      if (!asked.params.length) return notify(body.current ? 'No query parameters in the statement at the cursor' : 'No query parameters in the text')
+      setVars({ asked, body })
     } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
   // Load more (POST .../exec/page) reads on in the result's open cursor. Without one the server runs the statement
@@ -991,10 +987,10 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       {cur && <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${active}`} className="contents" onFocusCapture={noteFocus}><Boundary name="The result" note={KEPT} of={`${active} ${cur.resultId} ${json} ${chart} ${msgView}`}>{resultsView()}</Boundary></div>}
       </>}
       <Boundary name="This dialog" note={KEPT} dialog onClose={() => { setVars(null); setExplain(null); setDlg(''); setPlan(null); setHmenu(null); setCmenu(null) }}>
-      {vars && <VariablesDialog names={vars.names} init={savedVars[sid] ?? {}} format={String(ed.ParamFormat || 'colon')} onClose={() => setVars(null)}
-        onFormat={async (f) => (await api<{ params: string[] }>('POST', '/params', { Text: vars.body.text, Dialect: info.caps.Dialect, ParamFormat: f, Current: vars.body.current, Offset: vars.body.offset })).params}
-        onRun={(v, f) => { savedVars[sid] = { ...savedVars[sid], ...v }; const b = vars.body; setVars(null); send({ ...b, vars: v, paramFormat: f }) }} />}
-      {explain && <ExplainDialog sid={sid} body={explain} onSql={onSql} notify={notify} onClose={() => setExplain(null)} />}
+      {vars && <VariablesDialog sid={sid} asked={vars.asked} verb={vars.explain ? 'Explain' : 'Run'} init={savedVars[sid] ?? {}} format={String(ed.ParamFormat || 'colon')} onClose={() => { if (vars.refused) notify(vars.refused); setVars(null) }}
+        onFormat={(f) => paramsOf(vars.body, f)}
+        onRun={(v, f) => { savedVars[sid] = { ...savedVars[sid], ...v }; const b = vars.body; setVars(null); const filled = { ...b, vars: v, paramFormat: f }; if (vars.explain) setExplain(filled); else send(filled) }} />}
+      {explain && <ExplainDialog sid={sid} body={explain} onParams={(e) => { setExplain(null); setVars({ asked: e.body, body: explain, explain: true, refused: e.body.refused ? e.message : undefined }) }} onSql={onSql} notify={notify} onClose={() => setExplain(null)} />}
       {dlg === 'export' && cur && <ExportDialog sid={sid} dialect={info.caps.Dialect} notify={notify} onClose={() => setDlg('')} source={{ mode: 'query', text: cur.stmt, columns: [], limit, resultId: cur.resultId, loaded: cur.cells.length, cut: cur.truncated }} />}
       {dlg === 'setvalue' && cur?.table && live.length > 0 && <SetValueDialog sid={sid} schema={cur.table.schema} col={cur.columns[Math.min(colRef.current, ids.length - 1)].name} dialect={info.caps.Dialect} onClose={() => setDlg('')} onPick={(v) => { const c = cur.columns[Math.min(colRef.current, ids.length - 1)].name; setDlg(''); change((p) => live.reduce((q, r) => setEdit(q, r.key, c, v), p)) }} />}
       {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={applied} onFailed={failed} />}
