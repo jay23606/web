@@ -169,3 +169,18 @@ test('the second press of a double click does not reach the row that a quick fai
   expect(asked).toEqual(['shop'])
   await expect(page.getByRole('alert')).toContainText('Could not connect to shop')
 })
+
+test('a number of config.toml that the server had to change is said until it is dismissed', async ({ page }) => {
+  const said = '/home/me/.config/manydb/config.toml: line 2: web.font_size = 5 is out of range (6 to 72, 0 = the default): using 6'
+  await page.route('**/api/meta', async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...(await res.json()), configWarnings: [said] } }) })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect', exact: true }).first().click()
+  const toast = page.getByRole('status').filter({ hasText: 'web.font_size = 5 is out of range' })
+  await expect(toast).toBeVisible()
+  await page.waitForTimeout(4000) // a short toast goes after 3.5 s
+  await toast.getByRole('button', { name: 'Details' }).click()
+  await expect(page.getByRole('dialog').getByText(said, { exact: false })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await toast.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(toast).toBeHidden()
+})
