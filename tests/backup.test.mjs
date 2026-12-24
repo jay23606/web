@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { BACKUP_TOOLS, extraArgs, extraExample, plainName, commonBackupOptions } from '../src/utils/backup.ts'
+import { BACKUP_TOOLS, extraArgs, extraExample, plainName, commonBackupOptions, restoreQuestion } from '../src/utils/backup.ts'
 
 test('extraArgs keeps ticked flags first, splits text, groups quotes, drops repeats', () => {
   assert.deepEqual(extraArgs(['--clean'], '--no-comments "--x=a b" --clean'), ['--clean', '--no-comments', '--x=a b'])
@@ -21,6 +21,12 @@ test('#196: the example is made of options the server accepts, without those tha
 
 test('#196: a path the terminal remembered is no file name for the web', () => {
   assert.deepEqual(['shop.sql', '/tmp/dumps/shop.sql', 'dumps/shop.sql', '~/shop.sql', 'C:\\dumps\\shop.sql', '', undefined].map(plainName), [true, false, false, false, false, false, false])
+})
+
+test('manydb/engine#706: a restore is asked about by the database it writes into', () => {
+  assert.deepEqual(restoreQuestion('pg', 'shop', 'fresh', false), { title: 'Restore into the new database fresh on pg?', note: '' })
+  assert.deepEqual(restoreQuestion('pg', 'shop', '', false), { title: 'Restore into shop on pg?', note: 'This is the open database. What the backup replaces in it cannot be brought back.' })
+  assert.deepEqual(restoreQuestion('crdb', 'shop', 'shop', true), { title: 'Restore into shop on crdb?', note: 'The current shop is kept under another name.' })
 })
 
 const src = (f) => readFileSync(new URL('../src/components/' + f, import.meta.url), 'utf8')
