@@ -36,7 +36,7 @@ import { downHint, READ_AGAIN, readAgain, savedOf, saveFailed } from '../../util
 import { foldedIndexes, loadHashes, saveHashes, stmtHash } from '../../utils/folds'
 import { ItemMenu } from '../grid/ItemMenu'
 import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfind'
-import { deleteOrder, discardQuestion, dupVals, editedMap, emptyPend, leftOver, lostSources, onNewRows, pendCount, pendOf, planBody, rowNo, savedPart, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
+import { deleteOrder, discardQuestion, dupVals, editedMap, emptyPend, leftOver, lostSources, onNewRows, pendCount, pendOf, planBody, rowNo, rowsAway, savedPart, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
 import { CellEditor, type CellTarget } from '../grid/CellEditor'
 import { ExplainDialog } from './ExplainDialog'
 import { atLimit } from '../../utils/cutlist'
@@ -382,7 +382,11 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       ...(second !== null ? { next_pane: () => focusPane(1 - pane), prev_pane: () => focusPane(1 - pane) } : {}),
       invisibles: () => { setFlag('manydb-invisibles', !invis); setInvis(!invis) },
     }
-    const h = (e: Event) => { if (e.defaultPrevented) return; const a = (e as CustomEvent).detail.action; const f = acts[a] ?? (canEdit && contextOf() === 'results' ? resActs[a] : undefined); if (f) { e.preventDefault(); f() } }
+    const away = !cur?.hasRows || cur.error ? '' : msgView ? 'message' : json && cur.docs ? 'JSON' : chart ? 'chart' : ''
+    const h = (e: Event) => { if (e.defaultPrevented) return; const a = (e as CustomEvent).detail.action
+      const why = contextOf() === 'results' || /^copy_|^column_menu$/.test(a) ? rowsAway(a, away, { message: 'Message', JSON: 'Rows', chart: 'Chart', '': '' }[away], pendCount(P)) : ''
+      if (why) { e.preventDefault(); return notify(why) }
+      const f = acts[a] ?? (canEdit && contextOf() === 'results' ? resActs[a] : undefined); if (f) { e.preventDefault(); f() } }
     // plugin output of type sql lands in the editor of the visible query tab
     const ins = (e: Event) => { const v = view.current; if (v) { e.preventDefault(); v.dispatch(v.state.replaceSelection((e as CustomEvent).detail.text)) } }
     // :w saves the query (asks for a name the first time), :q closes the tab unless the text changed since the last write, :q! and :wq as in vim

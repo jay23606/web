@@ -1,7 +1,7 @@
 // Run: node --test tests/pending.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { emptyPend, pendCount, pendOf, setEdit, editedMap, leftOver, savedPart, deleteOrder, onNewRows, toggleDelete, dupVals, wholeRows, insertsBody, planBody, selectedRows, takeStep, discardQuestion } from '../src/utils/pending.ts'
+import { emptyPend, pendCount, pendOf, setEdit, editedMap, leftOver, savedPart, deleteOrder, onNewRows, toggleDelete, dupVals, wholeRows, insertsBody, planBody, rowsAway, selectedRows, takeStep, discardQuestion } from '../src/utils/pending.ts'
 
 const cols = [{ name: 'id', pk: true }, { name: 'name' }]
 const cells = [['1', 'a'], ['2', null]]
@@ -143,4 +143,12 @@ test('a copy names the row it was made from, so the server takes the stored valu
   const gone = onNewRows(p, cols, cells, [['2', null]])
   assert.deepEqual([gone.p.inserts.map((n) => n.from), gone.uncopied, gone.lost], [[undefined, undefined], 1, 0])
   assert.deepEqual(insertsBody(p.inserts, () => -1).from, [-1, -1])
+})
+
+test('an action on rows that are not shown is refused with the way back', () => {
+  assert.equal(rowsAway('delete_rows', 'chart', 'Chart', 0), 'The chart is shown, not the rows: Chart goes back to them')
+  assert.equal(rowsAway('delete_rows', '', '', 0), '')
+  assert.equal(rowsAway('preview', 'chart', 'Chart', 1), '') // it shows the SQL
+  assert.equal(rowsAway('commit', 'chart', 'Chart', 0), '') // "No pending changes" says more
+  assert.match(rowsAway('commit', 'DDL', 'View › Data', 1), /DDL is shown/)
 })

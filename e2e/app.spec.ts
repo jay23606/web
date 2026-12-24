@@ -415,6 +415,28 @@ test.describe('SQL editor', () => {
     await expect(page.getByRole('grid', { name: 'Query result' })).toBeVisible()
   })
 
+  test('an action on rows does nothing while the message or the chart is shown in their place', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, 'select * from customers')
+    const grid = page.getByRole('grid', { name: 'Query result' }), message = page.getByRole('button', { name: 'Message', exact: true })
+    await grid.getByRole('gridcell', { name: 'Bob' }).click()
+    await expect(page.getByRole('button', { name: 'Delete row', exact: true })).toBeEnabled()
+    await message.click()
+    for (const k of ['Delete', 'c', 'z']) {
+      await page.locator('pre[data-ctx=results]').click() // the message is of the results pane: its keys reach the rows
+      await page.keyboard.press('Control+d')
+      await page.keyboard.press(k)
+      await expect(page.getByText('The message is shown, not the rows: Message goes back to them')).toBeVisible()
+      await page.getByRole('button', { name: 'Dismiss' }).click()
+    }
+    await message.click()
+    await expect(page.getByRole('button', { name: 'Send changes' })).toBeDisabled() // nothing was marked
+    await grid.getByRole('gridcell', { name: 'Bob' }).click()
+    await page.keyboard.press('Control+d')
+    await page.keyboard.press('Delete')
+    await expect(page.getByRole('button', { name: 'Send changes' })).toBeEnabled()
+  })
+
   test('negative values have bars that hang from the zero line', async ({ page }) => {
     await connect(page, 'shop')
     await runSQL(page, "-- barchart x: m, y: profit, loss\nselect 'a' as m, 10 as profit, -5 as loss union all select 'b', -20, -10")
