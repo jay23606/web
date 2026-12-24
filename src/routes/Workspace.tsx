@@ -990,8 +990,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {help && <Help km={km!} onClose={() => setHelp(false)} />}
       {toast && (
         // above the status bar and a tab's footer, so its row count, paging and Load more stay in reach
-        <div className="fixed bottom-[68px] max-[760px]:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2 bg-[var(--notification-bg,var(--ink))] text-canvas py-1.5 pr-1.5 pl-3.5 rounded-lg z-[60] font-medium max-w-[min(720px,90vw)] shadow-pop motion-safe:animate-rise" role="status">
-          <span className="flex-1 min-w-0">{toast.split('\n').slice(0, 2).map((l, k) => <span key={k} className={k ? 'block truncate font-normal opacity-85' : toast.includes('\n') ? 'block' : 'block truncate'}>{clip(l.trim(), 140)}</span>)}</span>
+        <div className="fixed bottom-[68px] max-[760px]:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2 bg-[var(--notification-bg,var(--ink))] text-[var(--notification-fg,var(--canvas))] py-1.5 pr-1.5 pl-3.5 rounded-lg z-[60] font-medium max-w-[min(720px,90vw)] shadow-pop motion-safe:animate-rise" role="status">
+          <span className="flex-1 min-w-0">{toast.split('\n').slice(0, 2).map((l, k) => <span key={k} className={k ? 'block truncate font-normal' : toast.includes('\n') ? 'block' : 'block truncate'}>{clip(l.trim(), 140)}</span>)}</span>
           {(toast.length > 140 || toast.includes('\n')) && <button className={TOAST_GHOST} onClick={() => setDetails(toast)}>Details</button>}
           <button className={TOAST_GHOST} onClick={() => setToast('')} aria-label="Dismiss"><Icon n="x" /></button>
         </div>
@@ -1063,7 +1063,7 @@ const SWITCHER = `${MENU} w-max min-w-[240px] max-w-[min(480px,calc(100vw-24px))
 // the top bar's buttons that stay on narrower windows (the rest move into the ⋯ menu below 980px; everything does below 760px)
 const KEEP = new Set(['new_query_tab', 'open_anything', 'help'])
 const SW_ITEM = 'menu-item'
-const TOAST_GHOST = 'btn-ghost text-inherit! opacity-80 flex-none hover:opacity-100 hover:bg-[rgb(128_128_128/0.25)]!'
+const TOAST_GHOST = 'btn-ghost text-inherit! flex-none hover:bg-[rgb(128_128_128/0.25)]!'
 // the menu and close buttons of a tab that is not open show under the pointer; on a phone, where nothing hovers, their room goes to the tab's name
 const TAB_BTN = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 max-[760px]:hidden'
 // the menu button of the tab that is open: where there is a pointer it waits for it (a right click opens the same menu); on a touch screen it is the only way to the menu, so it stays
