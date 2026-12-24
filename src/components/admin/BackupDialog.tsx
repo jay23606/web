@@ -10,7 +10,7 @@ import { commonBackupOptions, extraArgs, extraExample, plainName, type BackupOpt
 import { enterSubmits } from '../../utils/forms'
 import { ACTIONS, ROW, msg } from '../shell/ui'
 import { showing, whereIs } from '../../utils/showing'
-import { visible } from '../../utils/visible'
+import { Sql } from '../shell/Sql'
 
 type Review = { display: string; tool: { Name: string; Path?: string; Found: boolean }; gate?: Gate; levelLabel: string; job?: string; exists?: boolean; create?: { Text: string }[] }
 
@@ -108,10 +108,10 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
           {rev && (
             <div className="mt-3">
               {restore && <On sid={sid} text={newDb ? `Into the new database ${dbName} on ${info.name}` : `Into ${whereIs(sid, '')}`} />}
-              {rev.create && rev.create.length > 0 && <><div className="text-ink-2 mb-1">First this is sent to the server:</div><pre className="wrap-anywhere">{visible(rev.create.map((c) => c.Text).join('\n'))}</pre></>}
+              {rev.create && rev.create.length > 0 && <><div className="text-ink-2 mb-1">First this is sent to the server:</div><pre className="wrap-anywhere"><Sql sid={sid} text={rev.create.map((c) => c.Text).join('\n')} /></pre></>}
               {!rev.tool.Found && <div className="text-del">{rev.tool.Name || 'The backup tool'} {rev.tool.Path ? `was not found at ${rev.tool.Path}` : 'is not on PATH'}. Install it, or set its path.</div>}
               {rev.tool.Found && rev.tool.Path && <div className="text-ink-2 text-small my-2">Tool: <span className="font-mono">{rev.tool.Path}</span></div>}
-              {rev.display && <><div className="text-ink-2 mb-1">{server ? 'The server runs:' : 'This will run:'}</div><pre className="wrap-anywhere">{visible(rev.display)}</pre></>}
+              {rev.display && <><div className="text-ink-2 mb-1">{server ? 'The server runs:' : 'This will run:'}</div><pre className="wrap-anywhere"><Sql sid={sid} text={rev.display} /></pre></>}
               {rev.display && rev.gate && <GateFields gate={rev.gate} label={rev.levelLabel} password={password} setPassword={setPassword} onEnter={() => call(true)} />}
             </div>
           )}
