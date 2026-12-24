@@ -1449,6 +1449,36 @@ test.describe('tools added with the new engines', () => {
   })
 
 
+  test('a panel added to a board shows at once', async ({ page }) => {
+    await connect(page, 'shop')
+    const boards = (method: string, body?: object) => page.evaluate(async ([method, body]) => {
+      const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') }
+      return (await fetch('/api/boards/Grows', { method: method as string, headers, body: body && JSON.stringify(body) })).status
+    }, [method, body] as const)
+    expect(await boards('PUT', { Name: 'Grows', RefreshSecs: 0, Vars: [], Panels: [{ Title: 'Orders', Kind: 'number', Query: 'SELECT count(*) FROM orders' }] })).toBe(200) // it never refreshes by itself
+    try {
+      await anything(page, 'Metrics')
+      const panel = (title: string) => page.locator('section').filter({ has: page.getByRole('button', { name: `Run ${title} alone` }) })
+      await expect(panel('Orders')).toContainText('3')
+      const form = page.getByRole('dialog', { name: 'Add a panel to Grows' })
+      await page.getByRole('button', { name: 'Add panel…' }).click()
+      await form.getByLabel('Panel title').fill('People')
+      await form.getByLabel('Query').fill('SELECT count(*) FROM customers')
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(panel('People')).toContainText('4')
+      await expect(panel('Orders')).toContainText('3')
+
+      await page.getByRole('button', { name: 'Add panel…' }).click() // an input comes with its default
+      await form.getByLabel('Panel title').fill('Town')
+      await form.getByRole('button', { name: 'Kind' }).click()
+      await page.getByRole('menuitemradio', { name: 'input' }).click()
+      await form.getByLabel('Variable').fill('town')
+      await form.getByLabel('Default').fill('Oslo')
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(page.getByRole('textbox', { name: 'Town' })).toHaveValue('Oslo')
+    } finally { await boards('DELETE') }
+  })
+
   test('a board bound to a connection runs there, and nowhere while that connection is not open', async ({ page }) => {
     const boards = (method: string, path: string, body?: object) => page.evaluate(async ([method, path, body]) => {
       const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') }
@@ -1471,6 +1501,34 @@ test.describe('tools added with the new engines', () => {
       await expect(page.getByRole('cell', { name: /shop\.db$/ })).toBeVisible()
       await expect(page.getByText('This board belongs to masked')).toBeVisible()
     } finally { await boards('DELETE', '/Bound') }
+  })
+
+  test('a panel that writes is not saved, and one that a board has already does not hide the others', async ({ page }) => {
+    await connect(page, 'shop')
+    const put = (panels: object[]) => page.evaluate(async (Panels) => { // without the session, as a file written by hand
+      const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') }
+      return (await fetch('/api/boards/Mixed', { method: 'PUT', headers, body: JSON.stringify({ Name: 'Mixed', RefreshSecs: 0, Vars: [], Panels }) })).status
+    }, panels)
+    const good = { Title: 'People', Kind: 'number', Query: 'SELECT count(*) FROM customers' }
+    expect(await put([good])).toBe(200)
+    try {
+      await anything(page, 'Metrics')
+      const panel = (title: string) => page.locator('section').filter({ has: page.getByRole('button', { name: `Run ${title} alone` }) })
+      await expect(panel('People')).toContainText('4')
+      await page.getByRole('button', { name: 'Add panel…' }).click()
+      const form = page.getByRole('dialog', { name: 'Add a panel to Mixed' })
+      await form.getByLabel('Panel title').fill('Bad')
+      await form.getByLabel('Query').fill('DELETE FROM orders WHERE id < 0')
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(page.getByText('panel "Bad" is not read-only; boards only run read-only queries')).toBeVisible()
+      await expect(form.getByLabel('Query')).toHaveValue('DELETE FROM orders WHERE id < 0') // still open
+      await form.getByRole('button', { name: 'Cancel' }).click()
+
+      expect(await put([{ Title: 'Bad', Kind: 'number', Query: 'DELETE FROM orders WHERE id < 0' }, good])).toBe(200)
+      await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+      await expect(panel('Bad')).toContainText('panels must be read-only')
+      await expect(panel('People')).toContainText('4')
+    } finally { await page.evaluate(() => fetch('/api/boards/Mixed', { method: 'DELETE', headers: { Authorization: 'Bearer ' + (sessionStorage.getItem('manydb-token') ?? '') } })) }
   })
 
   test('a query and a board are published into a shared folder, and pushed only after a look at what goes', async ({ page }) => {

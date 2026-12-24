@@ -57,6 +57,7 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
   const valsRef = useRef(vals); valsRef.current = vals
   useEffect(() => { if (!name && list.data?.length) setName(list.data.find((b) => !b.error)?.name ?? '') }, [list.data, name])
   useEffect(() => { setPanels([]); setErr(''); if (board) setVals(panelVals(board.vars, board.panels)) }, [board?.name]) // another board starts empty, not with the last one's panels
+  useEffect(() => { if (board) setVals((v) => ({ ...panelVals(board.vars, board.panels), ...v })) }, [board?.panels]) // a panel added to the board brings its variable, and leaves the others as they were set
   useEffect(() => { if (name) setLayoutState(loadLayout(name)) }, [name])
   useEffect(() => { setPanels([]); setErr('') }, [runSid]) // nor with the numbers of another connection
   const setLayout = (l: Layout) => { setLayoutState(l); try { localStorage.setItem(layoutKey(name), JSON.stringify(l)) } catch { /* private mode: the arrangement lasts until reload */ } }
@@ -93,7 +94,7 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
     }
     if (last() && curBoard.current === mine) setOpts(o)
   }
-  useEffect(() => { loadOpts() }, [board?.name, runSid]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadOpts() }, [board?.name, board?.panels, runSid]) // eslint-disable-line react-hooks/exhaustive-deps
   // exporter: the server runs the panel's query as an export job, then the file downloads like any other export
   const exportPanel = async (p: BoardPanel) => {
     try {
@@ -104,14 +105,14 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
       saveBlob(f.blob, f.name); notify('Export saved')
     } catch (e) { notify(msg(e)) }
   }
-  // refresh while the board is open and on screen; the timer dies with the tab
+  // refresh while the board is open and on screen, and at once when its panels change (one was added); the timer dies with the tab
   useEffect(() => {
     if (!board || !shown) return
     runRef.current()
     if (board.refreshSecs <= 0) return
     const t = setInterval(() => runRef.current(), board.refreshSecs * 1000)
     return () => clearInterval(t)
-  }, [board?.name, board?.refreshSecs, shown, runSid])
+  }, [board?.name, board?.panels, board?.refreshSecs, shown, runSid])
   const ro = useRef<ResizeObserver | null>(null)
   const box = useCallback((el: HTMLDivElement | null) => {
     ro.current?.disconnect(); ro.current = null // the callback ref gets null on unmount: the observer goes with the element
@@ -126,7 +127,8 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
     const n = await ask('Name for the copy', `${board?.shared ? name.slice(name.indexOf('/') + 1) : name} copy`); if (!n) return
     try { await api('POST', '/boards/duplicate', { Name: name, NewName: n }); await list.refetch(); setName(n.trim()); notify(`Copied to ${n.trim()}`) } catch (e) { notify(msg(e)) }
   }
-  const save = (from: string, b: BoardInfo, nameTo = b.name) => api('PUT', `/boards/${encodeURIComponent(from)}`, { Name: nameTo, RefreshSecs: b.refreshSecs, Connection: b.connection ?? '', Vars: b.vars, Panels: b.panels }).then(async () => { await list.refetch(); setName(nameTo) })
+  // on: the session the board runs on; the server asks its dialect whether the panels only read
+  const save = (from: string, b: BoardInfo, nameTo = b.name, on = runSid) => api('PUT', `/boards/${encodeURIComponent(from)}`, { Name: nameTo, RefreshSecs: b.refreshSecs, Connection: b.connection ?? '', Vars: b.vars, Panels: b.panels, Sid: on }).then(async () => { await list.refetch(); setName(nameTo) })
   // rename = save under the new name; the server removes the old file
   const rename = async () => {
     if (!board) return
@@ -230,7 +232,7 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
             </section>)
         })}
       </div>
-      {form && <BoardForm mode={form} board={form === 'panel' ? board : undefined} onClose={() => setForm('')} onSave={async (from, b, n) => { if (form === 'new' && list.data?.some((x) => x.name === n)) return notify(`A board named ${n} already exists`); try { await save(from, b, n); setForm(''); notify('Board saved') } catch (e) { notify(msg(e)) } }} />}
+      {form && <BoardForm mode={form} board={form === 'panel' ? board : undefined} onClose={() => setForm('')} onSave={async (from, b, n) => { if (form === 'new' && list.data?.some((x) => x.name === n)) return notify(`A board named ${n} already exists`); try { await save(from, b, n, form === 'new' ? picked?.sid ?? sid : runSid); setForm(''); notify('Board saved') } catch (e) { notify(msg(e)) } }} />}
       {publish && board && <PublishDialog what={{ title: `Publish board ${board.name}`, name: board.name, board: board.name }} notify={notify} onClose={() => setPublish(false)} />}
       {importInto && <ImportDialog sid={importInto.sid} table={importInto.obj} notify={notify} onClose={importDone} onDone={() => run()} />}
     </div>
