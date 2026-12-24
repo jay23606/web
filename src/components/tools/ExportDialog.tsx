@@ -1,7 +1,7 @@
 // Export a table, query result or selection to a file.
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, download, saveBlob, watchJob, type FilterSet, type Meta, type ObjRef } from '../../utils/api'
+import { api, download, exportFormats, saveBlob, sqlStructure, watchJob, type FilterSet, type Meta, type ObjRef } from '../../utils/api'
 import { enterSubmits } from '../../utils/forms'
 import { CHECK, FIELD, HINT, LABEL } from './form'
 import { Dialog } from '../shell/Dialogs'
@@ -16,7 +16,7 @@ export type ExportSource =
   | { mode: 'table'; ref: ObjRef; filters: FilterSet; sort: { Column: string; Desc: boolean }[]; columns: string[]; limit: number; offset: number }
   | { mode: 'query'; text: string; columns: string[]; limit: number; resultId?: string; loaded: number; cut: boolean } // loaded: the rows on screen, Load more included; cut: the query returns more
 
-export function ExportDialog({ sid, source, onClose, notify }: { sid: string; source: ExportSource; onClose: () => void; notify: (m: string) => void }) {
+export function ExportDialog({ sid, dialect, source, onClose, notify }: { sid: string; dialect: string; source: ExportSource; onClose: () => void; notify: (m: string) => void }) {
   const meta = useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('GET', '/meta'), staleTime: Infinity }).data
   const table = source.mode === 'table'
   const [format, setFormat] = useState('csv')
@@ -65,7 +65,7 @@ export function ExportDialog({ sid, source, onClose, notify }: { sid: string; so
   }
   return (
     <Dialog title={`Export ${table ? source.ref.Name : 'result'}`} onClose={() => { cancel(); onClose() }}>
-      <div className={ROW}><label className={LABEL}>Format</label><Select className={FIELD} look="choice" aria-label="Format" value={format} onChange={setFormat} options={[{ value: 'csv', label: 'CSV' }, { value: 'json', label: 'JSON' }, { value: 'sql', label: 'SQL INSERTs' }, { value: 'xlsx', label: 'Excel (xlsx)' }, { value: 'parquet', label: 'Parquet' }]} /></div>
+      <div className={ROW}><label className={LABEL}>Format</label><Select className={FIELD} look="choice" aria-label="Format" value={format} onChange={setFormat} options={exportFormats(dialect)} /></div>
       {table && <div className={ROW}><label className={LABEL}>Rows</label><Select className={FIELD} look="choice" aria-label="Rows" value={page ? 'page' : 'all'} onChange={(v) => setPage(v === 'page')} options={[{ value: 'all', label: 'Whole table (filters applied)' }, { value: 'page', label: 'Current page only' }]} /></div>}
       {format === 'csv' && meta?.csvWarning && <div className={`${HINT} !text-edit`} role="alert">{meta.csvWarning}</div>}
       {format === 'csv' && <>
@@ -74,7 +74,7 @@ export function ExportDialog({ sid, source, onClose, notify }: { sid: string; so
         <div className={ROW}><label className={LABEL}>Line breaks</label><Select className={FIELD} look="choice" aria-label="Line breaks" value={lineBreak} onChange={setLineBreak} options={[{ value: '', label: 'As in the settings' }, { value: '\n', label: 'LF (Unix)' }, { value: '\r\n', label: 'CRLF (Windows)' }]} /></div>
       </>}
       {!BINARY.has(format) && <label className={CHECK}><input type="checkbox" checked={gzip} onChange={(e) => setGzip(e.target.checked)} />Compress with gzip</label>}
-      {format === 'sql' && table && <>
+      {format === 'sql' && table && sqlStructure(dialect) && <>
         <label className={CHECK}><input type="checkbox" checked={structure} onChange={(e) => setStructure(e.target.checked)} />Include the table structure (CREATE TABLE)</label>
         <label className={CHECK}><input type="checkbox" checked={drop} onChange={(e) => setDrop(e.target.checked)} />Drop the table first</label>
       </>}

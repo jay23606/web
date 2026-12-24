@@ -3,6 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
 const src = readFileSync(new URL('../src/components/tools/ImportDialog.tsx', import.meta.url), 'utf8')
 const body = src.match(/export function autoMap[\s\S]*?\n}\n/)[0]
   .replace('export function autoMap(file: string[], table: string[], match: string, create: boolean): Record<string, string>', 'function autoMap(file, table, match, create)')
@@ -14,6 +15,15 @@ test('autoMap', () => {
   assert.deepEqual(autoMap(['ID', 'x'], ['id', 'y'], 'both', false), { ID: 'id', x: 'y' })
   assert.deepEqual(autoMap(['a', 'b'], ['p', 'q'], 'order', false), { a: 'p', b: 'q' })
   assert.deepEqual(autoMap(['a'], [], 'both', true), { a: 'a' })
+})
+
+test('withPicked: what was mapped by hand stays, as long as both columns are there', () => {
+  const withPicked = new Function(stripTypeScriptTypes(src.match(/export function withPicked[\s\S]*?\n}\n/)[0].replace('export ', '')) + '; return withPicked')()
+  const table = (c, t) => ['email', 'note'].includes(t)
+  assert.deepEqual(withPicked({ name: 'name', mail: '', remark: '' }, { mail: 'email', name: '' }, table), { mapping: { name: '', mail: 'email', remark: '' }, lost: [] })
+  assert.deepEqual(withPicked({ 1: 'id', 2: 'name' }, { mail: 'email' }, table), { mapping: { 1: 'id', 2: 'name' }, lost: ['mail'] }) // the header row is read as data now
+  assert.deepEqual(withPicked({ mail: '' }, { mail: 'gone' }, table), { mapping: { mail: '' }, lost: ['mail'] })
+  assert.deepEqual(withPicked({ constructor: 'x' }, {}, table), { mapping: { constructor: 'x' }, lost: [] })
 })
 
 test('a document engine keeps every field of the file under its own name', () => {
@@ -33,6 +43,14 @@ test('Elasticsearch keeps every field of a JSON file, not of a CSV file', () => 
   const keepsFields = new Function('documentJSON', 'caps', 'source', 'return ' + body('keepsFields')).bind(null, documentJSON)
   const got = (Dialect, source) => keepsFields({ Dialect }, source)
   assert.deepEqual([got('elasticsearch', 'json'), got('elasticsearch', 'csv'), got('mongo', 'csv'), got('partiql', 'json'), got('postgres', 'json')], [true, false, true, true, false])
+})
+
+test('SQL is an export format only where the engine has an INSERT statement', () => {
+  const api = readFileSync(new URL('../src/utils/api.ts', import.meta.url), 'utf8')
+  const exportFormats = new Function(api.match(/const NO_INSERT = .*/)[0] + '\n' + api.match(/export const exportFormats = .*/)[0].replace('export ', '').replace('(dialect: string)', '(dialect)') + '\nreturn exportFormats')()
+  for (const d of ['mongo', 'redis', 'elasticsearch', 'influxql', 'influxsql']) assert.deepEqual(exportFormats(d).map((f) => f.value), ['csv', 'json', 'xlsx', 'parquet'], d)
+  for (const d of ['postgres', 'partiql', 'cql', '']) assert.deepEqual(exportFormats(d).map((f) => f.value), ['csv', 'json', 'sql', 'xlsx', 'parquet'], d)
+  for (const f of ['tools/ExportDialog.tsx', 'tools/MultiExportDialog.tsx']) assert.match(dialog(f), /options=\{exportFormats\(/, f)
 })
 
 const dialog = (f) => readFileSync(new URL('../src/components/' + f, import.meta.url), 'utf8')

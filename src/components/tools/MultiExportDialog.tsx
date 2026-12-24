@@ -1,7 +1,7 @@
 // Export with a table checklist across several schemas, each table to its own file (one download per table: a browser cannot write into a folder).
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, download, qs, saveBlob, watchJob, type DbObject, type Meta, type SessionInfo } from '../../utils/api'
+import { api, download, exportFormats, qs, saveBlob, sqlStructure, watchJob, type DbObject, type Meta, type SessionInfo } from '../../utils/api'
 import { CHECK, FIELD, HINT, LABEL, PICKS } from './form'
 import { Dialog } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
@@ -75,9 +75,9 @@ export function MultiExportDialog({ sid, info, initial, onClose, notify }: { sid
           </div>
         ))}
       </div>
-      <div className={ROW}><label className={LABEL}>Format</label><Select className={FIELD} look="choice" aria-label="Format" value={format} onChange={setFormat} options={[{ value: 'csv', label: 'CSV' }, { value: 'json', label: 'JSON' }, { value: 'sql', label: 'SQL INSERTs' }, { value: 'xlsx', label: 'Excel (xlsx)' }, { value: 'parquet', label: 'Parquet' }]} /></div>
+      <div className={ROW}><label className={LABEL}>Format</label><Select className={FIELD} look="choice" aria-label="Format" value={format} onChange={setFormat} options={exportFormats(info.caps.Dialect)} /></div>
         {!BINARY.has(format) && <label className={CHECK}><input type="checkbox" checked={gzip} onChange={(e) => setGzip(e.target.checked)} />gzip</label>}
-        {format === 'sql' && <label className={CHECK}><input type="checkbox" checked={structure} onChange={(e) => setStructure(e.target.checked)} />structure</label>}
+        {format === 'sql' && sqlStructure(info.caps.Dialect) && <label className={CHECK}><input type="checkbox" checked={structure} onChange={(e) => setStructure(e.target.checked)} />structure</label>}
       {format === 'csv' && <label className={CHECK}><input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} />Header row</label>}
       <div className={ROW}><label className={LABEL}>File name</label><input className="flex-1 min-w-0" aria-label="File name" placeholder={`${meta?.export?.filename || '{table}'} (per table)`} value={pattern} onChange={(e) => setPattern(e.target.value)} onKeyDown={(e) => enterSubmits(e, () => !busy && list.length > 0 && go())} /></div>
       <div className={HINT}>Tokens: <code>{'{connection} {database} {table} {tag} {date} {time}'}</code>.</div>

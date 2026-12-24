@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Layer, MENU, at as place } from '../shell/Layer'
-import { api, ApiError, download, saveBlob, watchJob, type BoardInfo, type BoardPanel, type ObjRef, type PanelOut, type SessionInfo } from '../../utils/api'
+import { api, ApiError, download, exportFormats, saveBlob, watchJob, type BoardInfo, type BoardPanel, type ObjRef, type PanelOut, type SessionInfo } from '../../utils/api'
 import { ask, askMatch, Dialog, openSession } from '../shell/Dialogs'
 import { enterSubmits } from '../../utils/forms'
 import { boardSession, isVarPanel, panelVals, tableRef } from '../../utils/boards'
@@ -50,6 +50,10 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
   const others = openSessions(), bound = board?.connection ?? ''
   // where the board runs; '' while the connection it is bound to is not open. A choice made for another board does not move a bound one
   const runSid = picked && (!bound || picked.board === name) ? picked.sid : boardSession(bound, info.name, sid, others)
+  const runInfo = useQuery({ queryKey: ['session', runSid], queryFn: () => api<SessionInfo>('GET', `/sessions/${runSid}`), enabled: !!runSid && runSid !== sid })
+  const sql = exportFormats((runSid === sid ? info : runInfo.data)?.caps.Dialect ?? '').some((f) => f.value === 'sql')
+  const formats = EXPORT_FORMATS.filter((f) => f.value !== 'sql' || sql) // of the engine the board runs on
+  const formatOf = (p: BoardPanel) => { const f = fmts[p.Title] || p.format || 'csv'; return formats.some((x) => x.value === f) ? f : 'csv' }
   const valsRef = useRef(vals); valsRef.current = vals
   useEffect(() => { if (!name && list.data?.length) setName(list.data.find((b) => !b.error)?.name ?? '') }, [list.data, name])
   useEffect(() => { setPanels([]); setErr(''); if (board) setVals(panelVals(board.vars, board.panels)) }, [board?.name]) // another board starts empty, not with the last one's panels
@@ -93,7 +97,7 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
   // exporter: the server runs the panel's query as an export job, then the file downloads like any other export
   const exportPanel = async (p: BoardPanel) => {
     try {
-      const { job } = await api<{ job: string }>('POST', `/sessions/${runSid}/boards/${encodeURIComponent(board!.name)}/export`, { panel: p.Title, format: fmts[p.Title] || p.format || 'csv', vals: valsRef.current })
+      const { job } = await api<{ job: string }>('POST', `/sessions/${runSid}/boards/${encodeURIComponent(board!.name)}/export`, { panel: p.Title, format: formatOf(p), vals: valsRef.current })
       const j = await watchJob(runSid, job, () => {})
       if (j.error) throw new Error(j.error)
       const f = await download(`/sessions/${runSid}/jobs/${job}/file`)
@@ -173,7 +177,7 @@ export function MetricsTab({ sid, info, shown, notify }: { sid: string; info: Se
           ? <button key={a.Title} className="btn-primary" onClick={() => runPanel(a.Target ?? '')} title={`Runs the panel ${a.Target}`}>{a.Title}</button>
           : a.Kind === 'import' ? <button key={a.Title} onClick={() => importTo(a.Table ?? '')} title={`Import into ${a.Table}`}>{a.Title}</button>
           : a.Kind === 'exporter' ? <span key={a.Title} className="flex items-center gap-1">
-              <Select look="bar" aria-label={`${a.Title} format`} value={fmts[a.Title] || a.format || 'csv'} onChange={(v) => setFmts({ ...fmts, [a.Title]: v })} options={EXPORT_FORMATS} />
+              <Select look="bar" aria-label={`${a.Title} format`} value={formatOf(a)} onChange={(v) => setFmts({ ...fmts, [a.Title]: v })} options={formats} />
               <button onClick={() => exportPanel(a)} title={`Exports the result of ${a.Title}`}>{a.Title}</button></span>
           : a.var ? <label key={a.Title} className="flex items-center gap-1.5 text-ink-2">{a.Title}
               {a.Kind === 'dropdown'
