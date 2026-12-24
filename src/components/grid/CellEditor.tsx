@@ -4,7 +4,8 @@ import { Dialog, ask, confirm } from '../shell/Dialogs'
 import { LongText } from '../parts'
 import { Tree } from './Tree'
 import { colour } from './JsonView'
-import { base64Of, openInWindow, sniff } from '../../utils/binary'
+import { CELL_FULL, MAX_FILE, base64Of, bytesOfHex, hexOfBytes, isBinCell, isLarge, openInWindow, sniff, textOf } from '../../utils/binary'
+import { LargeValue } from './LargeValue'
 import { reformat } from '../../utils/jsonText'
 import { keepBreaks } from '../../utils/lineBreaks'
 import { draw, geomOf, wkt } from '../../utils/wkb'
@@ -13,27 +14,35 @@ import { ACTIONS } from '../shell/ui'
 
 export type CellTarget = { row: string; col: string; readOnly?: boolean }
 
+const START = 64 << 10 // bytes of a large binary value that its Text view reads
+
 const pretty = (t: string) => {
   const s = t.trim()
   return (s.length > 1 && (s[0] === '{' || s[0] === '[') ? reformat(s, 2) : null) ?? t
 }
 
-// Binary cells arrive as \x<hex> (db.FormatValue); everything else is text.
-const isBin = (v: string | null) => v !== null && /^\\x([0-9a-f]{2})*$/i.test(v)
-const hexOf = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(' ')
-const utf8 = (b: Uint8Array) => { try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(b) } catch { return null } } // null = not text
-const bytesOf = (hex: string) => { const h = hex.replace(/\s+/g, ''); return /^([0-9a-f]{2})*$/i.test(h) ? Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16)) : null }
+type Props = { col: string; value: string | null; readOnly?: boolean; onDone: (v: Val | undefined, move?: 1 | -1) => void; imagePreview?: boolean; decodeSpatial?: boolean }
 
-// CellEditor is the popover for one cell: long text and JSON documents do not fit in a grid cell.
+// CellEditor opens one cell. A large value shows its start, size and type (LargeValue), and all of it only when it is asked for.
+export function CellEditor(p: Props) {
+  const [all, setAll] = useState(false)
+  const [file, setFile] = useState<string | null>(null) // the value of a large file loaded into a cell with a small one
+  const large = isLarge(p.value)
+  if (file !== null || (large && !all)) return <LargeValue {...p} loaded={file} onAll={large && p.value!.length <= CELL_FULL ? () => setAll(true) : undefined} />
+  return <Editor {...p} large={large} onLarge={setFile} />
+}
+
+// Editor is the popover for one cell: long text and JSON documents do not fit in a grid cell.
 // Ctrl/Cmd+Enter saves, Esc cancels. JSON opens pretty-printed; saving unchanged text is a no-op.
 // Text / Hex switches the view (hex is editable); binary bytes show as UTF-8 text, read-only.
 // move: the Tab key saved the cell and wants the editor on the next (1) or previous (-1) cell
-export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, decodeSpatial = true }: { col: string; value: string | null; readOnly?: boolean; onDone: (v: Val | undefined, move?: 1 | -1) => void; imagePreview?: boolean; decodeSpatial?: boolean }) {
+// large: a large value of which all was asked for
+function Editor({ col, value, readOnly, onDone, imagePreview = true, decodeSpatial = true, large, onLarge }: Props & { large: boolean; onLarge: (v: string) => void }) {
   const [imgBad, setImgBad] = useState(false) // the bytes look like an image (magic number) but the browser cannot decode them
   const [forceBin, setForceBin] = useState(false) // a binary file was loaded into a cell that held text
-  const origBin = useMemo(() => isBin(value), [value]), bin = origBin || forceBin
-  const orig = useMemo(() => (value === null ? new Uint8Array() : origBin ? bytesOf(value.slice(2))! : new TextEncoder().encode(value)), [value]) // eslint-disable-line react-hooks/exhaustive-deps
-  const origHex = useMemo(() => hexOf(orig), [orig]) // once: a 1 MB value would cost it again on every key
+  const origBin = useMemo(() => isBinCell(value), [value]), bin = origBin || forceBin
+  const orig = useMemo(() => (value === null ? new Uint8Array() : origBin ? bytesOfHex(value.slice(2))! : new TextEncoder().encode(value)), [value]) // eslint-disable-line react-hooks/exhaustive-deps
+  const origHex = useMemo(() => hexOfBytes(orig), [orig]) // once: a 1 MB value would cost it again on every key
   const start = useMemo(() => (value === null || origBin ? '' : pretty(value)), [value, origBin])
   const [text, setText] = useState(start)
   const [base, setBase] = useState(start) // what the text box started from (the value, a loaded file, edited hex): it knows the line breaks
@@ -43,7 +52,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
   const media = useMemo(() => (origBin && imagePreview ? sniff(orig) : null), [value, imagePreview]) // eslint-disable-line react-hooks/exhaustive-deps
   const geo = useMemo(() => (decodeSpatial ? geomOf(value) : null), [value, decodeSpatial])
   const drawing = useMemo(() => (geo ? draw(geo.geom) : null), [geo])
-  const [mode, setMode] = useState<'text' | 'hex' | 'tree' | 'base64' | 'image' | 'wkt' | 'map'>(media?.kind === 'image' ? 'image' : drawing ? 'map' : 'text')
+  const [mode, setMode] = useState<'text' | 'hex' | 'tree' | 'base64' | 'image' | 'wkt' | 'map'>(media?.kind === 'image' ? 'image' : drawing ? 'map' : large && origBin ? 'hex' : 'text')
   const [imgUrl, setImgUrl] = useState('')
   useEffect(() => { // the image is a blob URL made from the cell's bytes, revoked when the dialog goes
     if (media?.kind !== 'image') return
@@ -53,23 +62,24 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
   const openPdf = () => { const u = URL.createObjectURL(new Blob([orig as BlobPart], { type: 'application/pdf' })); window.open(u, '_blank'); setTimeout(() => URL.revokeObjectURL(u), 60_000) }
   const isJson = !bin && jsonLike // the toolbar is decided on open too: its buttons must not come and go under the pointer while JSON is typed
   const [hex, setHex] = useState(origHex)
-  const hexBytes = useMemo(() => bytesOf(hex), [hex])
-  const badHex = mode !== 'hex' ? '' : !hexBytes ? 'Hex needs pairs of 0-9 a-f.' : !bin && utf8(hexBytes) === null ? 'These bytes are not UTF-8 text, and this cell holds text.' : ''
+  const hexBytes = useMemo(() => bytesOfHex(hex), [hex])
+  const badHex = mode !== 'hex' ? '' : !hexBytes ? 'Hex needs pairs of 0-9 a-f.' : !bin && textOf(hexBytes) === null ? 'These bytes are not UTF-8 text, and this cell holds text.' : ''
   const hexDirty = hex !== origHex || forceBin
-  const decoded = (b: Uint8Array) => new TextDecoder().decode(b) // invalid sequences become U+FFFD
+  // invalid sequences become U+FFFD. Of a large value only the start is read: laying out megabytes of what is no text takes minutes
+  const decoded = (b: Uint8Array) => new TextDecoder().decode(large ? b.subarray(0, START) : b)
   const minify = (t: string) => reformat(t, 0) ?? t
   // a text cell has one value behind both views: what was typed in one is there in the other
   const view = (to: typeof mode) => {
     if (badHex) return
-    if (!bin && to === 'hex' && mode !== 'hex') setHex(typed === start ? origHex : hexOf(new TextEncoder().encode(typed)))
-    if (!bin && mode === 'hex' && to !== 'hex') { const t = hexDirty ? utf8(hexBytes!)! : start; if (t !== typed) { setText(t); setBase(t) } }
+    if (!bin && to === 'hex' && mode !== 'hex') setHex(typed === start ? origHex : hexOfBytes(new TextEncoder().encode(typed)))
+    if (!bin && mode === 'hex' && to !== 'hex') { const t = hexDirty ? textOf(hexBytes!)! : start; if (t !== typed) { setText(t); setBase(t) } }
     setMode(to)
   }
   const save = (move?: 1 | -1) => {
     if (mode === 'hex' || bin) { // bytes are edited as hex; the other views of them only show
       if (badHex || !hexBytes) return
       if (!hexDirty) return onDone(undefined, move)
-      return onDone(bin ? '\\x' + Array.from(hexBytes, (x) => x.toString(16).padStart(2, '0')).join('') : utf8(hexBytes)!, move)
+      return onDone(bin ? '\\x' + hexOfBytes(hexBytes, '') : textOf(hexBytes)!, move)
     }
     onDone(typed === start ? undefined : typed, move)
   }
@@ -86,14 +96,17 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
     // shortcut: Tab always moves to the neighbouring cell, so a literal tab is typed by pasting it
     else if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !readOnlyView && !badHex) { e.preventDefault(); save(e.shiftKey ? -1 : 1) }
   }
-  const toHex = (b: Uint8Array) => hexOf(b)
+  const [refused, setRefused] = useState('')
   const load = async (f?: File) => { // "Load from file": text replaces the text, anything else becomes bytes
     if (!f) return
     const b = new Uint8Array(await f.arrayBuffer())
-    const t = utf8(b)
-    if (t !== null && !origBin) { setText(t); setBase(t); setMode('text'); setForceBin(false) } else {
-      if (b.length > 8 << 20) return
-      setForceBin(true); setHex(toHex(b)); setMode('hex')
+    const t = origBin ? null : textOf(b)
+    if (t === null && b.length > MAX_FILE) return setRefused('That file is larger than 8 MB')
+    setRefused('')
+    const v = t ?? '\\x' + hexOfBytes(b, '')
+    if (isLarge(v)) return onLarge(v)
+    if (t !== null) { setText(t); setBase(t); setMode('text'); setForceBin(false) } else {
+      setForceBin(true); setHex(hexOfBytes(b)); setMode('hex')
     }
   }
   const saveFile = async () => {
@@ -121,8 +134,8 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
       </div>
       {mode === 'tree'
         ? <div className="min-h-[40vh] max-h-[60vh] overflow-auto overscroll-contain bg-canvas border border-rule rounded-lg px-3 py-2.5 text-body"><Tree docs={[text]} /></div>
-        : mode === 'image' && imgUrl
-          ? <div className="min-h-[40vh] max-h-[60vh] overflow-auto overscroll-contain bg-canvas border border-rule rounded-lg p-3 grid place-items-center">{imgBad ? <p className="m-0 text-ink-2">This value is not an image the browser can show.</p> : <img src={imgUrl} alt={`${col} (${media?.mime})`} className="max-w-full max-h-[56vh] object-contain" onError={() => setImgBad(true)} />}</div>
+        : mode === 'image'
+          ? <div className="min-h-[40vh] max-h-[60vh] overflow-auto overscroll-contain bg-canvas border border-rule rounded-lg p-3 grid place-items-center">{imgBad ? <p className="m-0 text-ink-2">This value is not an image the browser can show.</p> : imgUrl && <img src={imgUrl} alt={`${col} (${media?.mime})`} className="max-w-full max-h-[56vh] object-contain" onError={() => setImgBad(true)} />}</div>
           : mode === 'map' && drawing
             ? <div className="min-h-[40vh] max-h-[60vh] bg-canvas border border-rule rounded-lg p-3 grid place-items-center">
               <svg role="img" aria-label={`Map of ${col}`} viewBox={drawing.viewBox} className="w-full h-[52vh]" preserveAspectRatio="xMidYMid meet">
@@ -138,7 +151,7 @@ export function CellEditor({ col, value, readOnly, onDone, imagePreview = true, 
               onChange={(e) => (mode === 'hex' ? setHex(e.target.value) : setText(e.target.value))}
               onKeyDown={keys} />
             </div>}
-      {badHex && <div role="alert" className="mt-2 text-del">{badHex}</div>}
+      {(badHex || refused) && <div role="alert" className="mt-2 text-del">{badHex || refused}</div>}
       <div className="flex items-center gap-1.5 flex-wrap mt-3">
         <button className="btn-ghost" onClick={saveFile}>Save to file…</button>
         <button className="btn-ghost" onClick={() => openInWindow(col, mode === 'tree' ? text : shown)} title="Show this value in a window of its own">Open in window</button>

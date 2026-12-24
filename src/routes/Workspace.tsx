@@ -37,11 +37,11 @@ import { Sql } from '../components/shell/Sql'
 import { Layer, MENU, at as place, menuKeys, useReturnFocus } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
-import { MODAL, Machine, canon, contextOf, display, focusTab, inTextField, keyForModal, keysLocked, moveFocus, noteFocus } from '../utils/keys'
+import { MODAL, Machine, canon, contextOf, display, focusTab, inTextField, keyForModal, keysLocked, modalOpen, moveFocus, noteFocus } from '../utils/keys'
 import { stopSends } from '../hooks/useSend'
 import { hold, otherServer, reconnectText, stopsText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
-import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessions, remember, saveTabs, tabsFor } from '../utils/workspaces'
+import { autosave, dropWorkspace, forget, loadTabs, markReopened, noteAutosaved, noteWorkspace, openSessions, remember, saveTabs, tabsFor, toAutosave, type OpenTab } from '../utils/workspaces'
 import { useCutList } from '../hooks/useCutList'
 import { objectsChanged } from '../utils/objects'
 import { dropPrompt } from '../utils/prompts'
@@ -71,7 +71,7 @@ export const SUPPORTED = new Set(['help', 'new_query_tab', 'new_tab', 'close_tab
 // plugin shortcuts are bindings named plugin:<plugin name> (config.KeymapWith); the web runs them through POST /plugins/run
 const supported = (a: string) => SUPPORTED.has(a) || a.startsWith('plugin:')
 
-type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl'; carry?: string } | { kind: 'query'; n: number; text: string; autorun?: boolean; saved?: SavedRef; fresh?: boolean } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' } | { kind: 'assistant'; first?: string } | { kind: 'builder'; first?: ObjRef; query?: Query }
+type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl'; carry?: string } | { kind: 'query'; n: number; text: string; autorun?: boolean; saved?: SavedRef; fresh?: boolean; back?: boolean } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' } | { kind: 'assistant'; first?: string } | { kind: 'builder'; first?: ObjRef; query?: Query }
 type Tab = Body & { id: number; pane: number; name?: string } // pane 0 = left group, 1 = right group; name is a rename
 const PAGES = { builder: 'Query builder', diagram: 'Diagram', metrics: 'Metrics', assistant: 'Assistant' }
 const tabText = (t: Tab): string => (t.name ? t.name : t.kind === 'table' ? t.obj.Name : t.kind === 'query' ? `Query ${t.n}` : String(PAGES[t.kind])) // tabLabel as plain text, for accessible names
@@ -157,9 +157,12 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const setAskDb = (from: string | null) => { try { from ? sessionStorage.setItem(ASK_DB, from) : sessionStorage.removeItem(ASK_DB) } catch { /* private mode */ } }
   const nDbs = dbs.data?.databases.length
   const conflictsShown = useRef(false)
-  useEffect(() => { // plugins whose shortcuts clash with a built-in binding: say so once
-    const c = meta.data?.pluginConflicts
-    if (c?.length && !conflictsShown.current) { conflictsShown.current = true; notify(`Plugin shortcut conflicts: ${c.join('; ')}`) }
+  useEffect(() => { // plugins whose shortcuts clash with a built-in binding, and numbers of config.toml the server had to change: say so once
+    const c = meta.data?.pluginConflicts, w = configSaid ? undefined : meta.data?.configWarnings
+    const lines = [...(w?.length ? [...w, 'Saving the settings writes the numbers used now.'] : []), ...(c?.length && !conflictsShown.current ? [`Plugin shortcut conflicts: ${c.join('; ')}`] : [])]
+    if (c?.length) conflictsShown.current = true
+    if (w?.length) configSaid = true
+    if (lines.length) notify(lines.join('\n'))
   }, [meta.data]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // new_session: once the workspace we switched to has its database list, offer it
     let from: string | null = null
@@ -230,13 +233,14 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (!info.data || !meta.data || saveReady.current) return
     if (restored.current && loadTabs(sid)?.tabs.length) return
     if (autoSave === 'none') { saveReady.current = true; return }
-    api<{ kind: string; name?: string; text?: string; database?: string }[]>('GET', '/state/tabs' + qs({ conn: info.data.name })).then(async (list) => {
+    api<OpenTab[]>('GET', '/state/tabs' + qs({ conn: info.data.name })).then(async (list) => {
       // only a name with two dots needs the schemas, to tell where its schema ends
       const schemas = info.data!.caps.Schemas && list.some((t) => t.kind === 'table' && t.name!.split('.').length > 2) ? (await api<{ schemas: string[] | null }>('GET', `/sessions/${sid}/schemas`)).schemas ?? [] : []
       const here = info.data!.database, away = list.filter((t) => t.kind === 'table' && t.database !== undefined && t.database !== here)
       if (autoSave !== 'first' && away.length) notify(`Not opened again: ${away.map((t) => t.name).join(', ')} of ${away[0].database}. This workspace is on ${here}`)
-      for (const t of autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list) {
-        if (t.kind === 'sql') newQuery(t.text ?? '')
+      noteAutosaved(info.data!.name, list.map((t) => (t.kind === 'sql' ? { kind: t.kind, text: t.text ?? '' } : { kind: t.kind, name: t.name, database: t.database })))
+      for (const t of autoSave === 'first' ? list.filter((x) => x.kind === 'sql') : list) {
+        if (t.kind === 'sql') newQuery(t.text ?? '', false, undefined, true)
         else if (t.kind === 'table' && t.name && !away.includes(t)) openObj({ ...refOfKey(t.name, schemas), Kind: 'table' }, false)
       }
       saveReady.current = true // only after a good read: saving over tabs that failed to load would store []
@@ -346,8 +350,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   if (!info.data || !meta.data) return <div className="flex flex-col h-full" role="status"><div className={PROGRESS} aria-label="Connecting" /><div className={EMPTY}>Connecting…</div></div>
   const i = info.data
   saveNow.current = () => {
-    const list = tabs.flatMap((t): { kind: string; name?: string; text?: string; database?: string }[] => (t.kind === 'query' ? [{ kind: 'sql', text: texts.current[t.id] ?? t.text }] : t.kind === 'table' ? [{ kind: 'table', name: recentKey(t.obj), database: showing(sid)?.database ?? i.database }] : []))
-    api('PUT', '/state/tabs' + qs({ conn: i.name, session: sid }), autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list).then(() => { tabsUnsaved.current = false },
+    const list = tabs.flatMap((t): (OpenTab & { back?: boolean })[] => (t.kind === 'query' ? [{ kind: 'sql', text: texts.current[t.id] ?? t.text, back: t.back }] : t.kind === 'table' ? [{ kind: 'table', name: recentKey(t.obj), database: showing(sid)?.database ?? i.database }] : []))
+    autosave(i.name, toAutosave(autoSave, list), (body) => api('PUT', '/state/tabs' + qs({ conn: i.name, session: sid }), body)).then(() => { tabsUnsaved.current = false },
       (e) => { if (e instanceof ApiError && !tabsUnsaved.current) { tabsUnsaved.current = true; notify(`Could not remember the open tabs: ${e.message}`) } }) // once until it works again; no answer at all is said elsewhere
   }
   persistTabs.current = (carry = {}) => saveTabs(sid, {
@@ -421,8 +425,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     objectsChanged(qc, sid)
   }
   const openHit = (o: ObjRef, filters: FilterSet) => { addTab({ kind: 'table', obj: o, filters }) }
-  const newQuery = (text = '', autorun = false, q?: SavedRef) => {
-    const id = addTab({ kind: 'query', n: ++queries.current, text, autorun, fresh: true, ...(q && { name: q.Name, saved: { Path: q.Path, Name: q.Name, Folder: q.Folder, Shared: q.Shared } }) }); texts.current[id] = text
+  const newQuery = (text = '', autorun = false, q?: SavedRef, back?: boolean) => {
+    const id = addTab({ kind: 'query', n: ++queries.current, text, autorun, fresh: true, back, ...(q && { name: q.Name, saved: { Path: q.Path, Name: q.Name, Folder: q.Folder, Shared: q.Shared } }) }); texts.current[id] = text
   }
   const openBuilder = (first?: ObjRef) => { if (i.caps.QueryBuilder) addTab({ kind: 'builder', first }); else notify('The query builder needs an engine with SQL joins') }
   const openPage = (kind: 'diagram' | 'metrics' | 'assistant', focusOn?: ObjRef) => {
@@ -433,8 +437,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   // a file dropped on a tab: CSV / JSON / SQL onto a table's grid opens the import wizard on that table; a .sql file anywhere else opens in an editor
   const dropFile = (t: Tab, e: React.DragEvent) => {
     const f = e.dataTransfer.files?.[0]
-    if (!f) return
+    if (!f || ownFileField(e)) return
     e.preventDefault()
+    if (modalOpen()) return // a dialog of the tab is in front: nothing behind it takes the file
     if (t.kind === 'table' && t.obj.Kind === 'table' && /\.(csv|tsv|json|sql)$/i.test(f.name)) return setDropImport({ obj: t.obj, file: f })
     if (/\.sql$/i.test(f.name)) return void sqlText(f).then(newQuery, (e) => notify(e.message))
     notify(t.kind === 'table' ? 'Drop a CSV, JSON or SQL file to import it into this table' : 'Drop a .sql file to open it')
@@ -947,7 +952,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
             const shownHere = t.id === actives[t.pane] && (split || t.pane === 0), live = shownHere && t.pane === p // only the focused pane answers keys
             return (
               <div key={t.id} className={`min-h-0 min-w-0 flex flex-col row-start-2 outline-none ${t.pane ? 'col-start-2 border-l border-rule max-[760px]:col-start-1 max-[760px]:row-start-4' : 'col-start-1'}`} hidden={!shownHere} data-pane={t.pane} onMouseDownCapture={() => enterPane(t.pane)} onFocusCapture={(e) => { noteFocus(e.currentTarget, e.target); setFocus(t.pane) }}
-                onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => dropFile(t, e)}>
+                onDragOver={(e) => { if (!e.dataTransfer.types.includes('Files') || ownFileField(e)) return; e.preventDefault(); if (modalOpen()) e.dataTransfer.dropEffect = 'none' }} onDrop={(e) => dropFile(t, e)}>
                 {t.kind === 'table' ? <DataTab sid={sid} info={i} meta={meta.data!} obj={t.obj} initFilters={t.filters} initView={t.view} carry={t.carry} onHold={(get) => { holds.current[t.id] = get }} notify={notify} active={live} onFollow={openHit} onDirty={(d, n) => markDirty(t.id, d, n)} onFilters={(f) => { liveFilters.current[t.id] = f }} onSql={newQuery} onRenamed={(n) => renamedObj(t.obj, n)} />
                   : t.kind === 'query' ? <QueryTab onSql={newQuery} onBuild={() => openBuilder()} sid={sid} info={i} meta={meta.data!} tabKey={`${i.name}/tab${t.n}`} initial={t.text} autorun={t.autorun} fresh={t.fresh} notify={notify} shown={live} onCancel={afterCancel} onText={(x) => { texts.current[t.id] = x; schedule(); draft.current.touch() }} onDirty={(d, n) => markDirty(t.id, d, n)} onTx={(x) => { txOpen.current[t.id] = x }} onClose={() => close(t.id)}
                     saved={t.saved} onSaved={(q) => setTabs((l) => l.map((x) => (x.id === t.id ? { ...x, name: q?.Name ?? x.name, saved: q } as Tab : x)))} />
@@ -1082,7 +1087,11 @@ const HIST_PRE = 'm-0 mb-1 whitespace-pre-wrap [word-break:break-word] font-mono
 // a file picker that looks like the quiet buttons beside it (a label cannot be a button: it holds the file input)
 const FILE_BTN = 'btn-ghost cursor-pointer rounded-md border border-transparent px-1.5 leading-5 font-medium whitespace-nowrap select-none hover:text-ink hover:bg-soft has-focus-visible:outline-2 has-focus-visible:outline-accent'
 
+let configSaid = false // the numbers of config.toml that were changed are said once, not in every workspace
 const ASK_DB = 'manydb-ask-db' // new_session: focus the database picker once the next workspace has loaded
+
+// a file dropped on a file field is the field's own business
+const ownFileField = (e: React.DragEvent) => e.target instanceof HTMLInputElement && e.target.type === 'file'
 
 // Open Anything: tables and other objects, saved queries, databases and the actions the web UI answers (Cancel running queries among them).
 // Open Anything entries that have no key binding; the labels are the terminal's.
