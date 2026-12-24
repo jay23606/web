@@ -41,7 +41,7 @@ import { cutAmong, cutStart, isCut } from '../../utils/cutcell'
 import { columnDef, columnTip, listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
 import { carriedOf, letGo, type Carried } from '../../utils/carry'
-import { downHint, mayHaveSaved, READ_AGAIN, readAgain, savedOf, saveFailed, structureNote } from '../../utils/failure'
+import { cancelled, downHint, mayHaveSaved, READ_AGAIN, readAgain, savedOf, saveFailed, structureNote } from '../../utils/failure'
 import { ItemMenu } from './ItemMenu'
 import { Icon } from '../shell/Icon'
 import { Splitter } from '../shell/Splitter'
@@ -89,7 +89,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set())
   const mark = (keys: string[], on: boolean) => setMarked((m) => { const n = new Set(m); for (const k of keys) { if (on) n.add(k); else n.delete(k) } return n })
   const [detail, setDetail] = useState(false)
-  const [cell, setCell] = useState<(CellTarget & { whole?: string | null }) | null>(null) // whole: the value, when the page has only its start
+  const [cell, setCell] = useState<(CellTarget & { whole?: string | null; waiting?: boolean }) | null>(null) // whole: the value, when the page has only its start; waiting: opened while the rows were read again, so it cannot be edited yet
   const [trayOpen, setTrayOpen] = useState(true)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [planOwn, setPlanOwn] = useState(false) // the open plan was built from the staged cell edits (not from a tool dialog)
@@ -178,11 +178,18 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
 
   const own = useId()
   const readWith = useRef<{ sort: Sort[]; filters: FilterSet; limit: number; offset: number } | null>(null) // what the rows on screen were read with
-  const rowsQ = useQuery({
-    queryKey: ['rows', sid, obj, filters, sort, hidden, offset, limit, nonce, own], // own: a page belongs to one tab, which gives it back to the server
+  // A load that is cancelled leaves the rows of before, with the filters, order and page they were read with, as in the terminal. They are
+  // put under the key of that state (initialData), so nothing is read for it; halted is what was asked for, for Load again.
+  type Asked = { filters: FilterSet; sort: Sort[]; hidden: string[]; offset: number; limit: number }
+  const lastRead = useRef<{ data: ResultData; as: Asked } | null>(null), [halted, setHalted] = useState<Asked | null>(null)
+  const [back, setBack] = useState<{ n: number; key?: string; data?: ResultData }>({ n: 0 }), stateKey = (as: Asked) => JSON.stringify([as, nonce])
+  const kept = back.data && back.key === stateKey({ filters, sort, hidden, offset, limit }) ? back.data : undefined
+  type Page = ResultData & { refused?: { sort: Sort[]; offset: number; why: string } }
+  const loadQ = useQuery<Page>({
+    queryKey: ['rows', sid, obj, filters, sort, hidden, offset, limit, nonce, back.n, own], // own: a page belongs to one tab, which gives it back to the server
     // A sort that the server refuses must not take the rows away, nor lock a table that has it saved: the page is read once more in the
     // order it had, and the sort is dropped when that works (below). When it fails too, it was not the sort: the first error counts.
-    queryFn: async ({ signal }): Promise<ResultData & { refused?: { sort: Sort[]; offset: number; why: string } }> => {
+    queryFn: async ({ signal }): Promise<Page> => {
       const read = (s: Sort[], at: number) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort: s, columns: hidden.length ? visible : [], limit, offset: at, leaveLargeDocs: true, cutCells: true }, signal)
       try { return await read(sort, offset) } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 400 || liveSort(sort, cols.data ?? [])) throw e
@@ -193,7 +200,20 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       }
     },
     enabled: ready && cols.isSuccess, placeholderData: keepPreviousData, gcTime: 0,
+    initialData: kept, staleTime: ({ state }) => (kept && state.data === kept ? Infinity : 0),
   })
+  const stopped = cancelled(loadQ.error) && !!lastRead.current // for the one render until the state of before is back
+  const rowsQ = stopped ? { ...loadQ, data: lastRead.current!.data as Page, error: null, isError: false, isPlaceholderData: true } : loadQ
+  useEffect(() => {
+    if (!stopped) return
+    const { data, as } = lastRead.current!
+    setHalted({ filters, sort, hidden, offset, limit })
+    setBack((b) => ({ n: b.n + 1, key: stateKey(as), data })); setFilters(as.filters); setSort(as.sort); setHidden(as.hidden); setOffset(as.offset); setLimit(as.limit)
+  }, [stopped]) // eslint-disable-line react-hooks/exhaustive-deps
+  const loadHalted = async () => {
+    if (!halted || !(await guard())) return
+    clearPending(); setHalted(null); setFilters(halted.filters); setSort(halted.sort); setHidden(halted.hidden); setOffset(halted.offset); setLimit(halted.limit); setNonce((n) => n + 1)
+  }
   // the documents of a page of large values are read when a view shows them: they are all of the cells once more
   const docsQ = useQuery({
     queryKey: ['docs', sid, obj, filters, sort, hidden, offset, limit, nonce, own],
@@ -204,7 +224,9 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   useHeldResults(sid, [...new Set([rowsQ.data?.resultId, rowsQ.data?.cutId].filter((x) => x !== undefined))])
   useEffect(() => {
     if (!rowsQ.data || rowsQ.isPlaceholderData) return
+    if (rowsQ.data !== back.data) { setHalted(null); if (back.data) setBack({ n: back.n }) } // read since the cancel
     const no = rowsQ.data.refused
+    if (!no) lastRead.current = { data: rowsQ.data, as: { filters, sort, hidden, offset, limit } }
     if (!no) { readWith.current = { sort, filters, limit, offset }; return }
     notify(`Not sorted by ${sort.map((s) => s.Column).join(', ')}: ${no.why}`)
     if (sortChosen.current || saved.data?.sort?.length) setSortChosen(no.sort); else setSort(no.sort) // the default sort is nobody's choice: nothing to save
@@ -254,7 +276,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const guard = async () => !blocked() && (pending === 0 || (await confirm('Discard pending changes?', undefined, 'Discard')))
   // the columns are read again too: the structure draft starts from them, so unsent structure changes are asked about
   const reload = async () => { if (blocked()) return; if (structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; if (await guard()) { clearPending(); setStructNote(''); setNonce((n) => n + 1); cols.refetch() } }
-  const change = <T,>(set: (v: T) => void) => async (v: T) => { if (await guard()) { clearPending(); setOffset(0); set(v) } }
+  const change = <T,>(set: (v: T) => void) => async (v: T) => { if (await guard()) { clearPending(); setOffset(0); set(v); if (loadQ.isError || halted) setNonce((n) => n + 1) } } // the same filters again after a load that failed or was cancelled: they are asked for again
 
   // Row keys follow the primary-key value, so a pending edit stays on its row when a reload reorders or shifts the page.
   // A table without a usable key falls back to the row index, and then every reload drops the pending changes (see below).
@@ -337,10 +359,18 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const opening = useRef(0) // a value that arrives after another cell was opened is not shown
   const openAt = async (t: CellTarget) => {
     const n = ++opening.current, r = rows.find((x) => x.key === t.row), ci = res?.columns.findIndex((c) => c.name === t.col) ?? -1
-    if (!r || !isCut(r.cells[ci]) || editedAll[t.row]?.[t.col] !== undefined) return setCell(t)
+    const at = { ...t, waiting: stale && !t.readOnly }
+    if (!r || !isCut(r.cells[ci]) || editedAll[t.row]?.[t.col] !== undefined) return setCell(at)
     const get = await wholes([r], [ci])
-    if (get && n === opening.current) setCell({ ...t, whole: get(r, ci) })
+    if (n === opening.current) setCell(get ? { ...at, whole: get(r, ci) } : null)
   }
+  useEffect(() => { // the rows are there: the cell that waited for them opens again, with its new value and to be edited
+    if (!cell?.waiting || stale) return
+    const r = res && rows.find((x) => x.key === cell.row)
+    if (r && res.columns.some((c) => c.name === cell.col)) return void openAt({ row: cell.row, col: cell.col, readOnly: !res.editable || r.state === 'deleted' })
+    setCell(null)
+    if (res) notify('The row of that cell is not on the page any more')
+  }, [cell, stale]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // every pending change as a diff line, so nothing is sent unseen
   type Mark = { id: string; kind: 'update' | 'delete' | 'insert'; where: string; col?: string; from?: string | null; to?: string | null; detail?: string; revert: () => void }
@@ -563,7 +593,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     const row = rows[r]
     if (!row) return
     goTo(row.key, c)
-    openAt({ row: row.key, col: res.columns[c].name, readOnly: !res.editable || stale || row.state === 'deleted' })
+    openAt({ row: row.key, col: res.columns[c].name, readOnly: !res.editable || row.state === 'deleted' })
   }
   const clipRows = async () => { // clipboard text -> rows of cells
     try { return readClip(await navigator.clipboard.readText()) } catch { notify('The browser did not allow reading the clipboard'); return [] }
@@ -739,20 +769,22 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         ['Copy rows', () => copyRows('Plain')],
         ['Copy rows as…', () => setDlg('copyas')],
       ] as ([string, () => void] | null)[]).filter((x): x is [string, () => void] => !!x)} />}
-      {showBar && view === 'data' && <FilterBar menu={meta.menus?.filter_bar} sid={sid} obj={obj} value={filters} columns={meta.config.table.FilterColumnSort === 'name' ? [...colNames].sort((a, b) => a.localeCompare(b)) : colNames} operators={ops} onApply={change<FilterSet>(setFilters)} onExport={openExport} active={active} defaults={{ column: cfg<string>(meta, 'table', 'filterDefaultColumn', ''), operator: cfg<string>(meta, 'table', 'filterDefaultOperator', '') }} pk={cols.data?.find((c) => c.PK)?.Name} />}
+      {showBar && view === 'data' && <FilterBar menu={meta.menus?.filter_bar} sid={sid} obj={obj} value={halted?.filters ?? filters} columns={meta.config.table.FilterColumnSort === 'name' ? [...colNames].sort((a, b) => a.localeCompare(b)) : colNames} operators={ops} onApply={change<FilterSet>(setFilters)} onExport={openExport} active={active} defaults={{ column: cfg<string>(meta, 'table', 'filterDefaultColumn', ''), operator: cfg<string>(meta, 'table', 'filterDefaultOperator', '') }} pk={cols.data?.find((c) => c.PK)?.Name} />}
       {find && view === 'data' && res && <FindBar value={find} columns={colNames2} editable={!!res.editable && !stale} onChange={setFind} onStep={stepFind} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
       {(rowsQ.isFetching || cols.isLoading || reading > 0) && <div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] after:absolute after:inset-0 after:w-[40%] after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Loading rows" />}
       {!res && !loadErr && <div className="px-4 py-3 text-ink-2">Loading rows…</div>}
       {loadErr && <div className="px-4 py-3" role="alert">
+        {cancelled(loadErr) ? <p className="m-0 text-ink-2">The load was cancelled.</p> : <>
         {downHint(loadErr.message) && <p className="m-0 mb-1.5 text-ink">{downHint(loadErr.message)}</p>}
-        <div className="font-mono text-small text-del whitespace-pre-wrap wrap-anywhere">{loadErr.message}</div>
-        <button className="mt-2.5" onClick={reload}>Try again</button>
+        <div className="font-mono text-small text-del whitespace-pre-wrap wrap-anywhere">{loadErr.message}</div></>}
+        <button className="mt-2.5" onClick={reload}>{cancelled(loadErr) ? 'Load again' : 'Try again'}</button>
       </div>}
+      {halted && !rowsQ.isFetching && view !== 'structure' && view !== 'ddl' && <div className="px-4 py-1.5 border-b border-rule text-small text-ink-2" role="status">The load was cancelled. These are the rows from before it. <button className="btn-ghost" onClick={loadHalted}>Load again</button></div>}
       {view === 'data' && (
         <div className="flex-1 min-h-38 flex">
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
             <Boundary name="The grid" note={KEPT} of={res}>
-            {res ? <Grid colRef={colRef} columns={res.columns} rows={rows} sort={sort} onSort={onSort} edited={editedAll} editable={res.editable && !stale} onOpen={openCell} pretty={!!meta.config.table.AutoPrettyJSON}
+            {res ? <Grid colRef={colRef} columns={res.columns} rows={rows} sort={sort} onSort={onSort} edited={editedAll} editable={res.editable} onOpen={openCell} pretty={!!meta.config.table.AutoPrettyJSON}
               empty={<div className="sticky left-0 py-14 px-8 max-w-[46ch] text-ink-2 text-title leading-normal font-sans">
                 <p className="m-0">{hasActive ? 'No rows match these filters.' : res.editable ? 'This table has no rows yet.' : 'This table has no rows.'}</p>
                 <p className="mt-3 mb-0 flex gap-2">{hasActive ? <button onClick={() => change<FilterSet>(setFilters)({ Filters: [], Or: false })}>Clear the filters</button> : res.editable ? <button className="btn-primary" onClick={addRow}>Add a row</button> : null}</p>
@@ -827,13 +859,13 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {cell && res && (() => {
         const r = rows.find((x) => x.key === cell.row); const ci = res.columns.findIndex((c) => c.name === cell.col)
         const value = r && ci >= 0 ? show(editedAll[r.key]?.[cell.col], cell.whole ?? r.cells[ci]) : null
-        return r && ci >= 0 ? <CellEditor key={`${cell.row}:${cell.col}`} col={cell.col} readOnly={cell.readOnly || isCut(value)} value={value}
+        return r && ci >= 0 ? <CellEditor key={`${cell.row}:${cell.col}:${!!cell.waiting}`} col={cell.col} readOnly={cell.readOnly || cell.waiting || isCut(value)} note={cell.waiting ? 'The rows are being read again. The cell can be edited when they are there.' : undefined} value={value}
           imagePreview={cfg<boolean>(meta, 'table', 'imagePreview', true) !== false} decodeSpatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
-          onDone={(v, move) => { setCell(null); if (v !== undefined) onEdit(cell.row, cell.col, v); if (move) nextCell(cell, move) }} /> : null
+          onDone={(v, move) => { opening.current++; setCell(null); if (v !== undefined) onEdit(cell.row, cell.col, v); if (move) nextCell(cell, move) }} /> : null
       })()}
       </Boundary>
       <Boundary name="This view" note={KEPT} of={view}>
-      {docsQ.isError && (view === 'json' || view === 'tree') && <div className="p-3 text-del" role="alert">{docsQ.error.message}</div>}
+      {docsQ.isError && (view === 'json' || view === 'tree') && <div className="p-3 text-del" role="alert">{cancelled(docsQ.error) ? <>The load was cancelled. <button className="btn-ghost" onClick={() => docsQ.refetch()}>Load again</button></> : docsQ.error.message}</div>}
       {docsQ.isFetching && <div className="p-3 text-ink-2" role="status">Reading the documents…</div>}
       {view === 'json' && <JsonView docs={docs} />}
       {view === 'tree' && <Tree docs={docs} />}
