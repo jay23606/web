@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib'
 import { expect, test, type Page } from '@playwright/test'
 
 // How the page starts: what it paints before its script is there, and what it loads before it is asked to.
@@ -232,6 +233,17 @@ const dropOn = (page: Page, selector: string, name: string, text: string) => pag
   return [ev('dragover'), ev('drop')]
 }, [selector, name, text])
 
+test('the hints of the URL field are not cut off', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await expect(page.getByText('Or the path of a SQLite or DuckDB file.')).toBeVisible()
+  const [has, needs] = await page.getByRole('textbox', { name: 'Connection URL' }).evaluate((el: HTMLInputElement) => {
+    const c = document.createElement('canvas').getContext('2d')!; c.font = getComputedStyle(el).font
+    return [el.clientWidth, c.measureText(el.placeholder).width]
+  })
+  expect(needs).toBeLessThanOrEqual(has)
+})
+
 test('the path of a database file opens the form for it, and one that is not there says so and keeps the text', async ({ page }) => {
   await page.goto('/')
   const box = page.getByRole('textbox', { name: 'Connection URL' })
@@ -248,6 +260,28 @@ test('the path of a database file opens the form for it, and one that is not the
   await box.press('Enter')
   const form = page.getByRole('dialog')
   await expect(form.getByLabel('File path')).toHaveValue(path)
+})
+
+test('a gzip file dropped on a table, in the sidebar or on its grid, opens the import dialog with it', async ({ page }) => {
+  const gz = gzipSync('name,city\nZed,Bern\n').toString('base64')
+  const drop = (selector: string, name: string) => page.locator(selector).last().evaluate((at, [name, b64]) => {
+    const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name))
+    for (const t of ['dragover', 'drop']) at.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }))
+  }, [name, gz])
+  await page.goto('/')
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
+  const customers = page.getByRole('treeitem', { name: 'customers', exact: true }).last()
+  await customers.click()
+  await expect(page.getByRole('grid', { name: 'Table data' }).getByText('Ann', { exact: true })).toBeVisible()
+  for (const at of ['[role=treeitem][aria-label="customers"], [role=treeitem]:has-text("customers")', '[role=grid]']) {
+    await drop(at, 'people.csv.gz')
+    const dlg = page.getByRole('dialog')
+    await expect(dlg.getByText('Preview of 1 row from people.csv.gz')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dlg).toHaveCount(0)
+    await drop(at, 'a.png')
+    await expect(page.getByText(/Drop a CSV, JSON, SQL or Parquet file/).first()).toBeVisible()
+  }
 })
 
 test('a file dropped where nothing takes files does not replace the page', async ({ page }) => {

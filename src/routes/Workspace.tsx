@@ -20,7 +20,7 @@ import { LOCK_EVENT } from '../components/shell/Lock'
 import { ImportDialog } from '../components/tools/ImportDialog'
 import { filterMenu, whyNot } from '../utils/menus'
 import { stillRuns, type ProcRow } from '../utils/processes'
-import { useDropped } from '../utils/dropped'
+import { DATA_FILES, importable, useDropped } from '../utils/dropped'
 import { openRecentFile, openSqlFile, revealPath, sqlText } from '../utils/files'
 import { QueryTab } from '../components/query/QueryTab'
 import type { Query } from '../utils/querybuild'
@@ -447,17 +447,17 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (ex) { toPane(ex.pane); setActive(ex.pane, ex.id); if (kind === 'diagram') setTabs((l) => l.map((x) => (x.id === ex.id ? { ...x, focus: focusOn } as Tab : x))) } else addTab(kind === 'diagram' ? { kind, focus: focusOn } : { kind })
   }
   const withFile = (f: { name: string; text: string } | null) => { if (f) newQuery(f.text) }
-  // a file dropped on a tab: CSV / JSON / SQL onto a table's grid opens the import wizard on that table; a .sql file anywhere else opens in an editor
+  // a file dropped on a tab: a data file onto a table's grid opens the import wizard on that table; a .sql file anywhere else opens in an editor
   const dropFile = (t: Tab, e: React.DragEvent) => {
     const f = e.dataTransfer.files?.[0]
     if (!f || ownFileField(e)) return
     e.preventDefault()
     if (modalOpen()) return // a dialog of the tab is in front: nothing behind it takes the file
-    if (t.kind === 'table' && t.obj.Kind === 'table' && /\.(csv|tsv|json|sql)$/i.test(f.name)) return setDropImport({ obj: t.obj, file: f })
+    if (t.kind === 'table' && t.obj.Kind === 'table' && importable(f.name)) return setDropImport({ obj: t.obj, file: f })
     if (/\.sql$/i.test(f.name)) return void sqlText(f).then(newQuery, (e) => notify(e.message))
-    notify(t.kind === 'table' ? 'Drop a CSV, JSON or SQL file to import it into this table' : 'Drop a .sql file to open it')
+    notify(t.kind === 'table' ? `Drop a ${DATA_FILES} to import it into this table` : 'Drop a .sql file to open it')
   }
-  dropped.current = (f) => { if (/\.sql$/i.test(f.name)) sqlText(f).then(newQuery, (e) => notify(e.message)); else notify('Drop a .sql file to open it, or a CSV, JSON or SQL file on a table to import it') }
+  dropped.current = (f) => { if (/\.sql$/i.test(f.name)) sqlText(f).then(newQuery, (e) => notify(e.message)); else notify(`Drop a .sql file to open it, or a ${DATA_FILES} on a table to import it`) }
   // Log out: asks about unsent changes like closing every tab, closes this browser tab's sessions, forgets the token and the login cookie
   const logOut = async () => { if (await okToDrop(tabs)) signOut() }
   // Close other connections: every other open workspace of this browser tab is disconnected; this one stays

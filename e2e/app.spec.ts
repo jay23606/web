@@ -1007,6 +1007,26 @@ test.describe('editing', () => {
     await expect(page.getByRole('tab', { name: 'ok 1 drop table people_in' })).toBeVisible()
   })
 
+  test('import: a file with semicolons puts its delimiter in the field, once', async ({ page }) => {
+    await connect(page, 'shop')
+    await item(page, 'customers').click()
+    await page.getByRole('button', { name: 'More actions', exact: true }).click()
+    await page.getByRole('menuitem', { name: /^Import/ }).click()
+    const dlg = page.getByRole('dialog', { name: 'Import into customers' }), delimiter = dlg.getByLabel('Delimiter')
+    await dlg.getByLabel('File', { exact: true }).setInputFiles({ name: 'semi.csv', mimeType: 'text/csv', buffer: Buffer.from('id;name\n901;"a, b"\n902;"say ""x"""\n') })
+    await expect(delimiter).toHaveValue(';')
+    await expect(dlg.getByText('The file looks like it is separated by ";". The field Delimiter has it now.')).toBeVisible()
+    await expect(dlg.getByText('Preview of 2 rows from semi.csv')).toBeVisible()
+    await expect(dlg.getByRole('cell', { name: 'say "x"' })).toBeVisible()
+    await delimiter.fill(',') // the user knows better: it stays, and the error names the delimiter
+    await expect(dlg.getByRole('alert')).toContainText('bare "')
+    await expect(dlg.getByText(/^Read with the delimiter ",".*separated by ";"\.$/)).toBeVisible()
+    await expect(delimiter).toHaveValue(',')
+    await dlg.getByLabel('File', { exact: true }).setInputFiles({ name: 'tabs.tsv', mimeType: 'text/csv', buffer: Buffer.from('id\tname\n901\tx\n') })
+    await expect(delimiter).toHaveValue('\t')
+    await expect(dlg.getByText('Preview of 1 row from tabs.tsv')).toBeVisible()
+  })
+
   test('rows are read only while the primary key column is hidden, and the page says why', async ({ page }) => {
     await connect(page, 'masked')
     await item(page, 'customers').click()
