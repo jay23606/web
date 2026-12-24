@@ -595,7 +595,7 @@ test('rows copied as CSV with Header are pasted without the line of names', asyn
 
 test('the Json view of a page of large documents colours only what is near the view, and holds the text of all', async ({ page }) => {
   const doc = (i: number) => JSON.stringify({ _id: i, mark: `document-${i}`, items: Array.from({ length: 170 }, (_, n) => ({ n, text: 'item <b>', ok: true, none: null })) })
-  await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) s.caps.Document = true; await r.fulfill({ response: a, json: s }) })
+  await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) { s.caps.Document = true; delete s.refused?.show_json; delete s.refused?.show_tree }; await r.fulfill({ response: a, json: s }) })
   await page.route(/\/rows$/, async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), docs: Array.from({ length: 300 }, (_, i) => doc(i)) } }) })
   await connect(page)
   await item(page, 'customers').dblclick()
@@ -675,7 +675,7 @@ test('in forced colours the cursor, a changed cell, the open tab and table, and 
 })
 
 test('the documents of a page of large values are read when the JSON view or a copy of a row needs them', async ({ page }) => {
-  await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) s.caps.Document = true; await r.fulfill({ response: a, json: s }) })
+  await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) { s.caps.Document = true; delete s.refused?.show_json; delete s.refused?.show_tree }; await r.fulfill({ response: a, json: s }) })
   const asked: string[] = []
   await page.route(/\/rows$/, async (r) => { // SQLite has no documents: they are played
     const q = r.request().postDataJSON(), a = await r.fetch(), page = await a.json()
