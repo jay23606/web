@@ -12,7 +12,7 @@ import { Select } from '../components/shell/Select'
 import { Favicon, Mark } from '../components/shell/Mark'
 import { LABELS, Logo } from '../components/shell/Logo'
 import { ACTIONS } from '../components/shell/ui'
-import { forget, lastWorkspaces, markReopened, openSessions, remember, renameConnection, reopenDue } from '../utils/workspaces'
+import { dropConnection, forget, lastWorkspaces, markReopened, openSessions, remember, renameConnection, reopenDue } from '../utils/workspaces'
 import { ago, recentRank } from '../utils/ago'
 import { whyNot } from '../utils/menus'
 import { hint } from '../utils/hint'
@@ -84,7 +84,7 @@ export function Connections() {
     let gone = false
     ;(async () => {
       for (const sid of Object.values(openSessions())) {
-        try { await api('GET', `/sessions/${sid}`) } catch (e) { if (/no such session/i.test(e instanceof Error ? e.message : '')) forget(sid) }
+        try { await api('GET', `/sessions/${sid}`) } catch (e) { if (e instanceof ApiError && e.status === 404) forget(sid) } // not a 410: the connection was edited, and Resume says so
       }
       if (!gone) setOpen(openSessions())
     })()
@@ -99,7 +99,19 @@ export function Connections() {
   const save = useMutation({
     onMutate: () => { setSaveErr(''); setMsg('') },
     mutationFn: (list: Connection[]) => api('PUT', '/connections', list.map(stripLast), undefined, etags['/connections'] ? { 'If-Match': etags['/connections'] } : undefined),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['conns'] }); setEdit(null) },
+    onSuccess: (_, after) => {
+      qc.invalidateQueries({ queryKey: ['conns'] }); setEdit(null)
+      // a deleted connection takes its open workspace with it (a renamed one is still there, in its place), and a new one starts empty
+      const has = (l: Connection[], c: Connection) => l.some((o) => o.Name === c.Name)
+      const renamed = (i: number) => after.length === list.length && !has(list, after[i])
+      for (const c of list.filter((c, i) => !has(after, c) && !renamed(i))) {
+        const sid = openSessions()[c.Name]
+        if (sid) { forget(sid); api('DELETE', `/sessions/${sid}`).catch(() => {}) }
+        dropConnection(c.Name)
+      }
+      if (after.length > list.length) for (const c of after) if (!has(list, c)) dropConnection(c.Name)
+      setOpen(openSessions())
+    },
     onError: (e) => { if (e instanceof ApiError && e.status === 409) { qc.invalidateQueries({ queryKey: ['conns'] }); setEdit(null); setMsg('The connection list changed elsewhere. It was reloaded: make your change again.') } else if (edit) setSaveErr(e.message); else setMsg(`The change was not saved: ${e.message}`) },
   })
   const connect = useMutation({
@@ -147,10 +159,15 @@ export function Connections() {
     if (list.some((c) => c.Source && inGroup(c, g))) return setMsg('Some connections in this group come from a connection source file. Edit that file to move them.')
     save.mutate(list.map((c) => (inGroup(c, g) ? { ...c, Group: n + (c.Group ?? '').slice(g.length) } : c)))
   }
+  // what deleting connections does to their open workspaces (their unsent changes were asked about on the way to this page)
+  const closes = (gone: Connection[]) => {
+    const n = gone.filter((c) => open[c.Name]).map((c) => c.Name)
+    return n.length ? `${n.length === 1 ? `The open workspace of ${n[0]}` : `The open workspaces of ${n.join(', ')}`} will be closed, with the SQL in the tabs and anything still running there.` : undefined
+  }
   const deleteGroup = async (g: string) => {
     const gone = list.filter((c) => inGroup(c, g))
     if (gone.some((c) => c.Source)) return setMsg('Some connections in this group come from a connection source file. Edit that file to remove them.')
-    const t = await askMatch(`Type ${g} to delete this group and its ${gone.length} connection${gone.length === 1 ? '' : 's'}`, g)
+    const t = await askMatch(`Type ${g} to delete this group and its ${gone.length} connection${gone.length === 1 ? '' : 's'}`, g, closes(gone))
     if (t === null) return
     if (t !== g) return setMsg('The name did not match; nothing deleted.')
     save.mutate(list.filter((c) => !inGroup(c, g)))
@@ -196,7 +213,7 @@ export function Connections() {
       case 'connect': return openConn(c)
       case 'edit': return setEdit({ c: structuredClone(c), idx })
       case 'duplicate': return duplicate(c)
-      case 'delete_item': return void confirm(`Delete ${c.Name}?`, undefined, 'Delete').then((ok) => ok && save.mutate(list.filter((_, i) => i !== idx)))
+      case 'delete_item': return void confirm(`Delete ${c.Name}?`, closes([c]), 'Delete').then((ok) => ok && save.mutate(list.filter((_, i) => i !== idx)))
       case 'test': return void testConn(c)
       case 'copy_url': return void copyUrl(c, false)
       case 'copy_url_password': return void copyUrl(c, true)
