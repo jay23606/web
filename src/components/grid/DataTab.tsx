@@ -37,7 +37,7 @@ import { cannot } from '../shell/Logo'
 import { columnDef, columnTip, listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
 import { carriedOf, letGo, type Carried } from '../../utils/carry'
-import { downHint, mayHaveSaved, READ_AGAIN, readAgain, savedOf, saveFailed } from '../../utils/failure'
+import { downHint, mayHaveSaved, READ_AGAIN, readAgain, savedOf, saveFailed, structureNote } from '../../utils/failure'
 import { ItemMenu } from './ItemMenu'
 import { Icon } from '../shell/Icon'
 import { Splitter } from '../shell/Splitter'
@@ -68,7 +68,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const [offset, setOffset] = useState(carried?.offset ?? 0)
   const [limit, setLimit] = useState(carried?.limit ?? info.rowLimit)
   const page = info.rowLimit > 0 ? Math.min(limit, info.rowLimit) : limit // the server never returns more than [general] row_limit rows at once
-  const [nonce, setNonce] = useState(0)
+  const [nonce, setNonce] = useState(0), [structNote, setStructNote] = useState('')
   const [exact, setExact] = useState(false)
   const [ready, setReady] = useState(false)
 
@@ -230,7 +230,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }
   const guard = async () => pending === 0 || (await confirm('Discard pending changes?', undefined, 'Discard'))
   // the columns are read again too: the structure draft starts from them, so unsent structure changes are asked about
-  const reload = async () => { if (structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; if (await guard()) { clearPending(); setNonce((n) => n + 1); cols.refetch() } }
+  const reload = async () => { if (structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; if (await guard()) { clearPending(); setStructNote(''); setNonce((n) => n + 1); cols.refetch() } }
   const change = <T,>(set: (v: T) => void) => async (v: T) => { if (await guard()) { clearPending(); setOffset(0); set(v) } }
 
   // Row keys follow the primary-key value, so a pending edit stays on its row when a reload reorders or shifts the page.
@@ -396,7 +396,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }
   // only the grid's own commit sends the staged edits; a plan from a tool (bulk update, column edit, move column) leaves them staged
   const applied = (own: boolean) => {
-    setPlan(null)
+    setPlan(null); setStructNote('')
     if (!own && renamed.current) { onRenamed?.(renamed.current); return notify(`Renamed to ${renamed.current}`) }
     setNonce((n) => n + 1); cols.refetch()
     if (own) {
@@ -424,6 +424,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const failed = (e: unknown, own: boolean, stmts?: Plan['statements']) => {
     if (own && savedOf(e).length) { const { p } = leftOver(savedPart(sent.current, savedOf(e)), nowRef.current); clearPending(); setPend(p) }
     if (mayHaveSaved(e)) setNonce((n) => n + 1)
+    if (!own && view === 'structure' && mayHaveSaved(e)) { cols.refetch(); setStructNote(structureNote(e)) }
     if (stmts) notify(saveFailed(e, stmts))
   }
 
@@ -765,7 +766,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {view === 'json' && <JsonView docs={res?.docs ?? []} />}
       {view === 'tree' && <Tree docs={res?.docs ?? []} />}
       {view === 'ddl' && <Ddl sid={sid} refQ={refQ} nonce={nonce} />}
-      {view === 'structure' && obj.Kind === 'table' && designer && <StructureEditor sid={sid} caps={info.caps} obj={obj} notify={notify} onPlan={toolPlan} columns={cols.data ?? (cols.isSuccess ? NO_COLUMNS : undefined)} total={total} section={section} selected={structCol} onSelect={setStructCol} nonce={nonce} ctl={structCtl} onDirty={setStructDirty} onSql={onSql} />}
+      {view === 'structure' && obj.Kind === 'table' && designer && <StructureEditor sid={sid} caps={info.caps} obj={obj} notify={notify} onPlan={toolPlan} columns={cols.data ?? (cols.isSuccess ? NO_COLUMNS : undefined)} total={total} section={section} selected={structCol} onSelect={setStructCol} nonce={nonce} note={structNote} ctl={structCtl} onDirty={setStructDirty} onSql={onSql} />}
       {view === 'structure' && !(obj.Kind === 'table' && designer) && <Structure sid={sid} refQ={refQ} caps={info.caps} columns={cols.data ?? []} section={section} obj={obj} total={total} notify={notify} onPlan={toolPlan} selected={structCol} onSelect={setStructCol} onEdit={(c) => setColForm(c)} onSql={onSql} />}
       {colForm && <ColumnDialog sid={sid} obj={obj} col={colForm} onPlan={toolPlan} onClose={() => setColForm(null)} />}
       {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => applied(planOwn)} onFailed={(e) => failed(e, planOwn)} />}

@@ -24,6 +24,7 @@ type Props = {
   columns?: Column[]; total?: { n: number; exact: boolean }; section?: string; selected?: string; onSelect?: (n: string) => void
   creating?: boolean // a new table: starts with one id column and posts old = null
   nonce?: number // changes after a plan was applied, so the draft reloads from the server
+  note?: string // what became of the last change, when it was not saved as a whole
   ctl?: StructureCtl
   onDirty?: (d: boolean) => void
   onSql?: (sql: string) => void // opens a script in a query tab
@@ -48,7 +49,7 @@ const Del = ({ g, onClick, what }: { g?: boolean; onClick: () => void; what: str
 
 // StructureEditor is the TUI's structure view on the web: columns, indexes and foreign keys are edited in place as a draft,
 // and the draft is posted as an old / new TableDef to /structure/plan; the plan then goes through the usual preview / safe-mode / apply dialog.
-export function StructureEditor({ sid, caps, obj, notify, onPlan, columns: given, total, section, selected, onSelect, creating, nonce = 0, ctl, onDirty, onSql }: Props) {
+export function StructureEditor({ sid, caps, obj, notify, onPlan, columns: given, total, section, selected, onSelect, creating, nonce = 0, note, ctl, onDirty, onSql }: Props) {
   const idxQ = useQuery({ queryKey: ['obj', sid, 'indexes', obj, nonce], queryFn: () => api<any[]>('GET', `/sessions/${sid}/object/indexes?${new URLSearchParams({ schema: obj.Schema, name: obj.Name, kind: obj.Kind })}`), enabled: !creating && caps.Indexes, gcTime: 0 })
   const fkQ = useQuery({ queryKey: ['obj', sid, 'fks', obj, nonce], queryFn: () => api<any[]>('GET', `/sessions/${sid}/object/fks?${new URLSearchParams({ schema: obj.Schema, name: obj.Name, kind: obj.Kind })}`), enabled: !creating && caps.ForeignKeys, gcTime: 0 })
   const trgQ = useQuery({ queryKey: ['obj', sid, 'triggers', obj, nonce], queryFn: () => api<any[]>('GET', `/sessions/${sid}/object/triggers?${new URLSearchParams({ schema: obj.Schema, name: obj.Name, kind: obj.Kind })}`), enabled: !creating && caps.Triggers, gcTime: 0 })
@@ -175,6 +176,7 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns: given
       </div>
       <div className={`flex-1 min-h-0 overflow-auto ${creating ? 'px-1 pt-3 pb-1' : 'px-5 pt-[18px] pb-7'}`}>
       {err && <div className="text-del whitespace-pre-wrap mb-3" role="alert">{err}</div>}
+      {note && <div className="text-del whitespace-pre-wrap wrap-anywhere mb-3" role="alert">{note}</div>}
       {failed && <div className="text-del mb-3" role="alert">The {failed} of this table could not be read, so they are not shown here: {msg(idxQ.error ?? fkQ.error ?? trgQ.error)}</div>}
       <dl className={FACTS}>
         <div className={FACT}><dt>Name</dt><dd><input className="[field-sizing:content] min-w-[220px] max-w-[min(48ch,60vw)]" aria-label="Table name" value={d.name} title={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} /></dd></div>
