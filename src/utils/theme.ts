@@ -41,16 +41,21 @@ export function onAccent(hex: string) {
   return l === undefined ? undefined : l > 0.187 ? '#16161e' : '#f6f5f1' // 0.187: both read equally well
 }
 
-/** onNotice is the text colour on a theme's notification_bg: the theme's own text where that has 4.5:1 on it, else black or
- *  white, one of which always has. Undefined when the theme sets no notification_bg: the message is then drawn on the text colour. */
-export function onNotice(c: Record<string, string> | null | undefined) {
-  if (!c?.notification_bg) return undefined
-  const long = (v = '') => v.trim().replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i, '#$1$1$2$2$3$3') // a theme may write #rgb
-  const bg = luminance(long(c.notification_bg)), fg = luminance(long(c.fg))
-  if (bg === undefined) return c.fg || 'var(--ink)'
-  if (fg !== undefined && (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05) >= 4.5) return c.fg
+const long = (v = '') => v.trim().replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i, '#$1$1$2$2$3$3') // a theme may write #rgb
+/** readable is own where that has 4.5:1 on ground, else black or white, one of which always has; unknown when ground is not a colour code. */
+function readable(ground: string, own: string | undefined, unknown: string) {
+  const bg = luminance(long(ground)), fg = luminance(long(own))
+  if (bg === undefined) return own || unknown
+  if (fg !== undefined && (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05) >= 4.5) return own
   return bg > 0.179 ? '#000000' : '#ffffff' // 0.179: both have 4.58:1
 }
+
+/** onNotice is the text colour on a theme's notification_bg: the theme's own text where that can be read on it. Undefined when
+ *  the theme sets no notification_bg: the message is then drawn on the text colour. */
+export const onNotice = (c: Record<string, string> | null | undefined) => (c?.notification_bg ? readable(c.notification_bg, c.fg, 'var(--ink)') : undefined)
+/** onCell is the text colour on a theme's cell_selection: its sel_cell_fg where that can be read on it, as in the terminal. Undefined
+ *  when the theme sets no cell_selection. */
+export const onCell = (c: Record<string, string> | null | undefined) => (c?.cell_selection ? readable(c.cell_selection, c.sel_cell_fg, 'var(--ink)') : undefined)
 
 // applyTheme sets data-theme from theme.name (the server resolves named palettes to dark | light | auto; auto follows
 // prefers-color-scheme), the colour overrides, and the [web] font size and line height on the root.
@@ -71,8 +76,8 @@ export function applyTheme(t: Meta['theme'] | undefined, web?: Meta['web']) {
   }
   for (const [n] of PRESETS) { const v = t?.Colors?.['color.' + n]; v ? root.style.setProperty('--c-' + n, v) : root.style.removeProperty('--c-' + n) }
   // grid_line and cell_selection are applied by an attribute, so the stylesheet only overrides the grid when the theme sets them
-  // a selected cell is painted cell_selection, often the bright accent: its text takes the colour readable on it
-  const selFg = t?.Colors?.sel_cell_fg || onAccent(t?.Colors?.cell_selection ?? '')
+  // the cursor's cell is painted cell_selection, often the bright accent: its text takes the colour readable on it
+  const selFg = onCell(t?.Colors)
   selFg ? root.style.setProperty('--cell-selection-fg', selFg) : root.style.removeProperty('--cell-selection-fg')
   const noticeFg = onNotice(t?.Colors)
   noticeFg ? root.style.setProperty('--notification-fg', noticeFg) : root.style.removeProperty('--notification-fg')
