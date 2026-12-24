@@ -1673,3 +1673,21 @@ test.describe('structure', () => {
     await page.getByRole('button', { name: 'Discard', exact: true }).click()
   })
 })
+
+// {order: 1} in capitals names another field: an editor that holds no SQL has no formatter, by button or by key
+test('beautify is for SQL editors only', async ({ page }) => {
+  await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) Object.assign(s.caps, { Editor: 'mongo', Dialect: 'mongo' }); await r.fulfill({ response: a, json: s }) })
+  await connect(page, 'shop')
+  await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+  const text = 'db.c.deleteMany({order: {$ne: 8}})', editor = page.locator('.cm-content').last()
+  await editor.click()
+  await page.keyboard.insertText(text)
+  await expect(page.getByRole('button', { name: 'Split down', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^(Beautify|Uglify)$/ })).toHaveCount(0)
+  for (const key of ['i', 'Shift+I']) {
+    await page.keyboard.press('Control+d')
+    await page.keyboard.press(key)
+    await expect(page.getByText('beautify works on SQL editors only').first()).toBeVisible()
+    await expect(editor).toHaveText(text)
+  }
+})
