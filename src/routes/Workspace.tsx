@@ -33,6 +33,7 @@ import { SearchDialog } from '../components/tools/SearchDialog'
 import { AssistantTab, AuditDialog, BackupDialog, BuilderTab, DataDiffDialog, DiagramTab, McpDialog, MetricsTab, PluginsDialog, ProcessDialog, PublishDialog, SchedulesDialog, SchemaDiffDialog, SettingsDialog, SharedDialog, UsersDialog } from '../components/parts'
 import { Logo, cannot } from '../components/shell/Logo'
 import { Select } from '../components/shell/Select'
+import { Sql } from '../components/shell/Sql'
 import { Layer, MENU, at as place, menuKeys, useReturnFocus } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
@@ -79,7 +80,9 @@ const tabLabel = (t: Tab) => (t.name ? t.name : t.kind === 'table' ? t.obj.Name 
 export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const qc = useQueryClient()
   const nav = useNavigate()
-  const info = useQuery({ queryKey: ['session', sid], queryFn: () => api<SessionInfo>('GET', `/sessions/${sid}`), retry: false, gcTime: 0 })
+  // the server refuses a session whose connection was edited or deleted since (410), but not to the page that shows it already (open=1)
+  const shows = useRef(false) // not whether the cache has it: a metrics board reads other sessions too
+  const info = useQuery({ queryKey: ['session', sid], queryFn: () => api<SessionInfo>('GET', `/sessions/${sid}${shows.current ? '?open=1' : ''}`).then((r) => { shows.current = true; return r }), retry: false, gcTime: 0 })
   const meta = useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('GET', '/meta'), staleTime: Infinity })
   const dbs = useQuery({ queryKey: ['dbs', sid, info.data?.database], queryFn: () => api<{ databases: string[] }>('GET', `/sessions/${sid}/databases`), enabled: !!info.data, gcTime: 0 })
 
@@ -328,7 +331,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onDown, true); window.removeEventListener(MODAL, onDown) }
   }, [km])
   // an ended login is asked for over this page (main.tsx), and one failed request does not end a workspace that is up
-  const gone = info.error && !(info.error instanceof ApiError && info.error.status === 401 && info.error.body.login) && (!info.data || (info.error instanceof ApiError && info.error.status === 404))
+  const gone = info.error && !(info.error instanceof ApiError && info.error.status === 401 && info.error.body.login) && (!info.data || (info.error instanceof ApiError && (info.error.status === 404 || (info.error.status === 410 && !shows.current))))
   // The connection's colour is the accent; without one the tag's colour is. A preset colour is drawn as the theme's colour of that
   // name, so it changes with the theme (themed). The workspace's own element wears it, and so does the page's body while the
   // workspace is on it: menus and prompts are put at the end of the page (Layer, Prompts), outside that element, and the dot of
@@ -342,12 +345,12 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     for (const [name, v] of Object.entries(vars)) body.style.setProperty(name, v)
     return () => { for (const name of Object.keys(vars)) body.style.removeProperty(name) }
   }, [worn])
-  if (info.error && gone) { ended.current = true; return <Ended sid={sid} message={info.error.message} /> }
+  if (info.error && gone) { ended.current = true; return <Ended sid={sid} error={info.error} /> }
   if (!info.data || !meta.data) return <div className="flex flex-col h-full" role="status"><div className={PROGRESS} aria-label="Connecting" /><div className={EMPTY}>Connecting…</div></div>
   const i = info.data
   saveNow.current = () => {
     const list = tabs.flatMap((t): { kind: string; name?: string; text?: string; database?: string }[] => (t.kind === 'query' ? [{ kind: 'sql', text: texts.current[t.id] ?? t.text }] : t.kind === 'table' ? [{ kind: 'table', name: recentKey(t.obj), database: showing(sid)?.database ?? i.database }] : []))
-    api('PUT', '/state/tabs' + qs({ conn: i.name }), autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list).then(() => { tabsUnsaved.current = false },
+    api('PUT', '/state/tabs' + qs({ conn: i.name, session: sid }), autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list).then(() => { tabsUnsaved.current = false },
       (e) => { if (e instanceof ApiError && !tabsUnsaved.current) { tabsUnsaved.current = true; notify(`Could not remember the open tabs: ${e.message}`) } }) // once until it works again; no answer at all is said elsewhere
   }
   persistTabs.current = (carry = {}) => saveTabs(sid, {
@@ -1034,30 +1037,36 @@ const START_H1 = 'm-0 text-display leading-[1.1] tracking-[-.02em] font-semibold
 
 // Ended is what a reload finds when the server no longer has the session. The tabs this browser tab had are still in its storage, SQL
 // included, so it can connect again with them; they are dropped on the way back to the list.
-function Ended({ sid, message }: { sid: string; message: string }) {
+function Ended({ sid, error: why }: { sid: string; error: Error }) {
   const nav = useNavigate()
   const [{ name, tabs: kept }] = useState(() => ({ name: Object.entries(openSessions()).find(([, s]) => s === sid)?.[0], tabs: loadTabs(sid) }))
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  // 410: the session is there, but its connection was edited or deleted since, so its name means another place now
+  const old: { changed: 'edited' | 'deleted'; on: string } | undefined = why instanceof ApiError && why.status === 410 ? why.body : undefined
+  const conns = useQuery({ queryKey: ['conns'], queryFn: () => api<Connection[]>('GET', '/connections'), enabled: !!old })
+  const can = !!name && (!old || !!conns.data?.some((c) => c.Name === name))
+  const leave = () => { if (old) api('DELETE', `/sessions/${sid}`).catch(() => {}); forget(sid) }
   const again = async () => {
     setBusy(true); setError('')
     try {
       let at = await openSession(name!), tabs = kept
       // the connection was edited, or manydb runs with another configuration: the SQL in the tabs was written for the other server
-      if (tabs?.tabs.length && tabs.place && at.place && tabs.place !== at.place && !(await confirm(`${name} goes to another server now`, 'The open tabs and their SQL are of the one before.', 'Open them here', 'Start without them'))) tabs = null
+      if (old) { if (tabs?.tabs.length && !(await confirm('Take the open tabs along?', `The tabs and their SQL are of the old workspace, on ${old.on}.`, 'Open them here', 'Start without them'))) tabs = null }
+      else if (tabs?.tabs.length && tabs.place && at.place && tabs.place !== at.place && !(await confirm(`${name} goes to another server now`, 'The open tabs and their SQL are of the one before.', 'Open them here', 'Start without them'))) tabs = null
       // not there any more: the tables of the other database stay closed, and the workspace says so (tabsFor)
-      if (tabs?.database && at.database !== tabs.database) at = await api<SessionInfo>('POST', `/sessions/${at.id}/database`, { Name: tabs.database }).catch(() => at)
+      if (!old && tabs?.database && at.database !== tabs.database) at = await api<SessionInfo>('POST', `/sessions/${at.id}/database`, { Name: tabs.database }).catch(() => at)
       if (tabs) saveTabs(at.id, tabs)
-      forget(sid); nav({ to: '/s/$sessionId', params: { sessionId: at.id } })
+      leave(); nav({ to: '/s/$sessionId', params: { sessionId: at.id } })
     } catch (e) { setBusy(false); setError(e instanceof Error ? e.message : String(e)) }
   }
   return (
     <div className="min-h-full"><div className="max-w-[920px] mx-auto px-10 pt-16 pb-20 max-[760px]:px-5 max-[760px]:pt-10 max-[760px]:pb-12">
-      <header><h1 className={START_H1}>This session has ended</h1></header>
-      <p className="mt-3 mb-0 max-w-[56ch] text-title leading-normal text-ink-2 text-pretty">{/no such session/i.test(message) ? 'It was closed, or the server restarted.' : `${message.replace(/^./, (c) => c.toUpperCase()).replace(/\.$/, '')}.`} {name ? (kept?.tabs.length ? 'Connecting again brings back the open tabs and their SQL.' : '') : 'Connect again from the connections list.'}</p>
+      <header><h1 className={START_H1}>{old ? old.changed === 'edited' && name ? `${name} was edited` : `This connection was ${old.changed}` : 'This session has ended'}</h1></header>
+      <p className="mt-3 mb-0 max-w-[56ch] text-title leading-normal text-ink-2 text-pretty">{old ? `This workspace was opened before that and is still on ${old.on}. It is closed when you connect or go back.` : /no such session/i.test(why.message) ? 'It was closed, or the server restarted.' : `${why.message.replace(/^./, (c) => c.toUpperCase()).replace(/\.$/, '')}.`} {old ? '' : name ? (kept?.tabs.length ? 'Connecting again brings back the open tabs and their SQL.' : '') : 'Connect again from the connections list.'}</p>
       {error && <p role="alert" className="mt-4 mb-0 max-w-[56ch] text-del">{error}</p>}
       <p className="mt-6 mb-0 flex flex-wrap gap-2">
-        {name && <button className="btn-primary" disabled={busy} onClick={again}>{busy ? 'Connecting…' : `Connect to ${name} again`}</button>}
-        <button className={name ? '' : 'btn-primary'} onClick={() => { forget(sid); nav({ to: '/' }) }}>Back to connections</button>
+        {can && <button className="btn-primary" disabled={busy} onClick={again}>{busy ? 'Connecting…' : old ? `Connect to ${name} as it is now` : `Connect to ${name} again`}</button>}
+        <button className={can ? '' : 'btn-primary'} onClick={() => { leave(); nav({ to: '/' }) }}>Back to connections</button>
       </p>
     </div></div>
   )
@@ -1245,7 +1254,7 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
         {kind === 'history' && hist.data?.length === 0 && <p className="m-0 px-3 py-3 text-body leading-normal text-ink-2 text-pretty">{q ? 'No statement in the history matches.' : 'Nothing has run on this connection yet. Statements you run and changes you send are kept here.'}</p>}
         {kind === 'queries' && saved.data && list.length === 0 && <p className="m-0 px-3 py-3 text-body leading-normal text-ink-2 text-pretty">No saved queries yet. Use Save query in the editor to keep one, or Import… to add a .sql file.</p>}
         {kind === 'history' && (hist.data ?? []).map((h) => (
-          <div key={h.id} className={HIST} tabIndex={0} onClick={() => onUse(h.sql)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(h.sql); else menuKey(e, { h: { id: h.id, sql: h.sql } }) } }} onContextMenu={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><pre className={HIST_PRE}>{h.sql}</pre><div className="text-ink-3 text-caption tabular-nums">{new Date(h.time).toLocaleString()}{h.db && <>, <span className="font-mono">{h.db}</span></>}{h.unknown && <span title="The server did not confirm this commit: look at the rows to see whether it was saved">, may or may not be saved</span>}</div>
+          <div key={h.id} className={HIST} tabIndex={0} onClick={() => onUse(h.sql)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(h.sql); else menuKey(e, { h: { id: h.id, sql: h.sql } }) } }} onContextMenu={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><pre className={HIST_PRE}><Sql sid={sid} text={h.sql} /></pre><div className="text-ink-3 text-caption tabular-nums">{new Date(h.time).toLocaleString()}{h.db && <>, <span className="font-mono">{h.db}</span></>}{h.unknown && <span title="The server did not confirm this commit: look at the rows to see whether it was saved">, may or may not be saved</span>}</div>
             <div className="flex flex-wrap gap-0.5 mt-1" onClick={(e) => e.stopPropagation()}>
               <button className={ITEM_BTN} onClick={() => rerun(h)}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label="Actions for this statement" onClick={(e) => openMenu(e, { h: { id: h.id, sql: h.sql } })}><Icon n="more" /></button><button className={`${ITEM_BTN} btn-danger`} onClick={() => delHistory(h.id)}>Delete</button>
             </div></div>
@@ -1255,7 +1264,7 @@ function Drawer({ kind, sid, conn, dir, menus, notify, onPlan, onUse, onRun, onI
           <Fragment key={s.Path}>
             {s.Folder && s.Folder !== list[k - 1]?.Folder && <button className={`btn-still flex items-center gap-1.5 w-full px-3 pt-2.5 pb-1 text-left text-caption font-semibold text-ink-3 rounded-none bg-transparent hover:text-ink ${dragQ ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} onDragOver={(e) => { if (dragQ) e.preventDefault() }} onDrop={(e) => { if (dragQ) { e.preventDefault(); moveQuery({ Path: dragQ }, s.Folder); setDragQ(null) } }} aria-expanded={!shut.has(s.Folder)} onClick={() => setShut((o) => { const n = new Set(o); n.has(s.Folder) ? n.delete(s.Folder) : n.add(s.Folder); return n })}><Icon n="caret" size={10} className={shut.has(s.Folder) ? '-rotate-90' : ''} />{s.Folder}<span className="ml-auto font-normal tabular-nums">{list.filter((x) => x.Folder === s.Folder).length}</span></button>}
             {!shut.has(s.Folder) && <div className={HIST} tabIndex={0} draggable={!s.Shared} onDragStart={() => setDragQ(s.Path)} onDragEnd={() => setDragQ(null)} onClick={() => onUse(s.SQL, s)} onKeyDown={(e) => { if (e.target === e.currentTarget) { if (e.key === 'Enter') onUse(s.SQL, s); else menuKey(e, { s }) } }} onContextMenu={(e) => openMenu(e, { s })}><strong className="flex items-center gap-1 mb-1 font-medium"><span className="flex-1 min-w-0 truncate">{s.Name}{s.Shared && <span className="ml-2 text-ink-3 text-caption font-normal">shared</span>}</span>
-              <button className="btn-ghost text-caption" title="Open the folder of this file in the file manager (a download-free copy of the path when the browser is on another machine)" onClick={(e) => { e.stopPropagation(); reveal(s.Path) }}>Reveal</button></strong><pre className={HIST_PRE}>{s.SQL}</pre>
+              <button className="btn-ghost text-caption" title="Open the folder of this file in the file manager (a download-free copy of the path when the browser is on another machine)" onClick={(e) => { e.stopPropagation(); reveal(s.Path) }}>Reveal</button></strong><pre className={HIST_PRE}><Sql sid={sid} text={s.SQL} /></pre>
               <div className="flex flex-wrap gap-0.5" onClick={(e) => e.stopPropagation()}>
                 <button className={ITEM_BTN} onClick={() => onUse(s.SQL, s)}>Open</button><button className={ITEM_BTN} onClick={() => onRun(s.SQL)}>Run</button><button className={ITEM_BTN} aria-haspopup="menu" aria-label={`Actions for ${s.Name}`} onClick={(e) => openMenu(e, { s })}><Icon n="more" /></button>
               </div></div>}

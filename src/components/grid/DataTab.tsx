@@ -5,6 +5,9 @@ import { api, ApiError, beacon, clip, qs, recentKey, type Column, type Filter, t
 import { PlanDialog, confirm } from '../shell/Dialogs'
 import { SENDING, WAITING, useSend } from '../../hooks/useSend'
 import { Select } from '../shell/Select'
+import { Sql } from '../shell/Sql'
+import { apart } from '../../utils/bidi'
+import { markOrder } from '../../utils/visible'
 import { FilterBar } from './FilterBar'
 import { Grid, show, type GridRow, type Range } from './Grid'
 import { useHeldResults } from './useHeldResults'
@@ -43,6 +46,8 @@ import { CENTER, FACT, FACTS, FRAME, H, NONE, TABLE } from './ledger'
 
 type Edits = Record<string, Record<string, Val>>
 const NO_UNDO = 'The structure draft has no undo steps: change the field back, or use Discard'
+// a name or value in the list of staged changes, kept apart from its neighbours (utils/bidi.ts)
+const told = (v: string | null | undefined, max = 2000) => apart(markOrder(clip(v ?? 'NULL', max)))
 const NO_COLUMNS: Column[] = [] // one array for all renders: the structure draft starts again with a new one
 // one half of the table toolbar: its groups are apart as a toolbar's are
 const HALF = 'flex flex-wrap items-center gap-x-4 gap-y-1.5 max-[760px]:gap-x-1.5'
@@ -299,7 +304,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     const at = (key: string) => {
       const n = rowIdx(key)
       const cells = res.cells[n] ?? []
-      return pkIdx.length ? pkIdx.map((i) => `${res.columns[i].name} ${cells[i] ?? 'NULL'}`).join(', ') : `row ${n + 1}`
+      return pkIdx.length ? pkIdx.map((i) => `${told(res.columns[i].name)} ${told(cells[i])}`).join(', ') : `row ${n + 1}`
     }
     const out: Mark[] = []
     for (const key of deletes) out.push({ id: 'd' + key, kind: 'delete', where: at(key), revert: () => setDeletes((s) => { const x = new Set(s); x.delete(key); return x }) })
@@ -315,7 +320,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       }
     }
     for (const n of inserts) {
-      const vals = Object.entries(n.vals).map(([c, v]) => `${c} = ${show(v, null) ?? 'NULL'}`)
+      const vals = Object.entries(n.vals).map(([c, v]) => `${told(c)} = ${told(show(v, null))}`)
       out.push({ id: 'n' + n.id, kind: 'insert', where: 'new row', detail: vals.length ? vals.join(', ') : 'column defaults', revert: () => setInserts((l) => l.filter((x) => x.id !== n.id)) })
     }
     return out
@@ -713,10 +718,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
                   <div className="flex-1 min-h-0 overflow-auto font-mono text-small">
                     {marks.map((m) => (
                       <div className="flex items-center gap-2.5 min-h-[30px] py-0.5 pl-[38px] pr-2.5 border-t border-hair hover:bg-hover max-[760px]:pl-2.5" key={m.id}>
-                        <span className="flex-1 min-w-0 whitespace-nowrap overflow-hidden text-ellipsis" title={m.kind === 'insert' ? m.detail : m.kind === 'update' ? `${m.from ?? 'NULL'}\n→ ${m.to ?? 'NULL'}` : undefined}>
+                        <span className="flex-1 min-w-0 whitespace-nowrap overflow-hidden text-ellipsis" title={m.kind === 'insert' ? m.detail : m.kind === 'update' ? `${told(m.from)}\n→ ${told(m.to)}` : undefined}>
                           {m.kind === 'insert' && <><span className="text-new font-bold">+ </span>{clip(m.detail ?? '', 160)}</>}
                           {m.kind === 'delete' && <del className="text-del decoration-1">remove {m.where}</del>}
-                          {m.kind === 'update' && <><span className="text-ink-2">{m.col} on {m.where}:  </span><del className="text-del decoration-1">{clip(m.from ?? 'NULL', 80)}</del> <ins className="text-edit no-underline">{clip(m.to ?? 'NULL', 80)}</ins></>}
+                          {m.kind === 'update' && <><span className="text-ink-2">{told(m.col)} on {m.where}:  </span><del className="text-del decoration-1">{told(m.from, 80)}</del> <ins className="text-edit no-underline">{told(m.to, 80)}</ins></>}
                         </span>
                         <button className="btn-ghost font-sans text-body" onClick={() => { record(); m.revert() }} aria-label={`Undo change to ${m.where}${m.col ? `, column ${m.col}` : ''}`}>Undo</button>
                       </div>
@@ -845,5 +850,5 @@ function Structure({ sid, refQ, caps, columns, section, obj, total, notify, onPl
 
 function Ddl({ sid, refQ, nonce }: { sid: string; refQ: string; nonce: number }) {
   const q = useQuery({ queryKey: ['ddl', sid, refQ, nonce], queryFn: () => api<{ text: string }>('GET', `/sessions/${sid}/object/ddl${refQ}`), gcTime: 0 })
-  return <pre className={`flex-1 overflow-auto m-0 px-5 py-[18px] text-small leading-[1.6] whitespace-pre-wrap ${q.error ? 'text-del' : ''}`} data-ctx="structure">{q.error ? q.error.message : q.data?.text ?? 'Loading…'}</pre>
+  return <pre className={`flex-1 overflow-auto m-0 px-5 py-[18px] text-small leading-[1.6] whitespace-pre-wrap ${q.error ? 'text-del' : ''}`} data-ctx="structure">{q.error ? q.error.message : q.data ? <Sql sid={sid} text={q.data.text} /> : 'Loading…'}</pre>
 }

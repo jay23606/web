@@ -5,6 +5,7 @@ import { prettyJson, show } from './Grid'
 import { reformat } from '../../utils/jsonText'
 import { keepBreaks } from '../../utils/lineBreaks'
 import { manyLines } from '../../utils/failure'
+import { isLarge } from '../../utils/binary'
 import { Icon } from '../shell/Icon'
 import { Splitter } from '../shell/Splitter'
 
@@ -36,7 +37,7 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
   const hitRef = useRef<HTMLDivElement | null>(null)
   const under = useRef<HTMLPreElement>(null) // the coloured copy of a JSON value being edited
   useEffect(() => { hitRef.current?.scrollIntoView({ block: 'nearest' }) }, [follow, best])
-  const begin = (name: string, val: string | null) => { if (!editable) return; if (manyLines(val)) return onOpen(name); setEditing(name); setDraft(val ?? '') }
+  const begin = (name: string, val: string | null) => { if (!editable) return; if (manyLines(val) || isLarge(val)) return onOpen(name); setEditing(name); setDraft(val ?? '') }
   const commit = (name: string, val: string | null) => { setEditing(null); const v = keepBreaks(val ?? '', draft); if (v !== (val ?? '')) onSet(name, v) }
   const quick = (name: string, v: Val) => { setEditing(null); onSet(name, v) }
   return (
@@ -61,7 +62,7 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
                   {/* JSON keeps the colours it is shown in while it is edited: the textarea's text is transparent over a coloured
                       copy with the same font, padding, wrapping and scroll position (half-typed JSON is coloured token by token) */}
                   <div className="relative bg-canvas rounded-md">
-                  {/^\s*[[{]/.test(draft) && <pre ref={under} aria-hidden className="absolute inset-0 m-0 overflow-hidden [scrollbar-gutter:stable] border border-transparent px-2 py-[3px] leading-5 font-mono [font-stretch:80%] text-small whitespace-pre-wrap break-words pointer-events-none" dangerouslySetInnerHTML={{ __html: colour(draft, null) + '\n' }} />}
+                  {/^\s*[[{]/.test(draft) && <pre ref={under} aria-hidden className="[&_bdi]:[unicode-bidi:normal] absolute inset-0 m-0 overflow-hidden [scrollbar-gutter:stable] border border-transparent px-2 py-[3px] leading-5 font-mono [font-stretch:80%] text-small whitespace-pre-wrap break-words pointer-events-none" dangerouslySetInnerHTML={{ __html: colour(draft, null) + '\n' }} />}
                   <textarea autoFocus className={`relative block w-full font-mono text-small min-h-[3.5em] max-h-[40vh] resize-y [scrollbar-gutter:stable] ${/^\s*[[{]/.test(draft) ? 'bg-transparent! text-transparent caret-[var(--ink)] selection:bg-[color-mix(in_srgb,var(--accent)_30%,transparent)]' : 'bg-canvas'}`} aria-label={`Value of ${c.name}`} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)}
                     onScroll={(e) => { if (under.current) under.current.scrollTop = e.currentTarget.scrollTop }}
                     onBlur={() => commit(c.name, val)}

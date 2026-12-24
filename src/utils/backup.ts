@@ -13,6 +13,9 @@ export function commonBackupOptions(driver: string, restore: boolean): BackupOpt
   return []
 }
 
+// BACKUP_TOOLS names the programs a driver's backup and restore run (backupTools in the terminal UI).
+export const BACKUP_TOOLS: Record<string, string[]> = { postgres: ['pg_dump', 'pg_restore', 'psql'], mysql: ['mysqldump', 'mysql'], mariadb: ['mariadb-dump', 'mariadb', 'mysqldump', 'mysql'], clickhouse: ['clickhouse-client'], mongodb: ['mongodump', 'mongorestore'], redis: ['redis-cli'] }
+
 // extraExample shows two options the tool takes and the dialog has no box for; '' when there are none.
 export function extraExample(o: { options: BackupOption[]; extra: string[] } | undefined): string {
   return (o?.extra ?? []).filter((x) => !/[ =]/.test(x) && !o!.options.some((c) => c.Flag === x)).slice(0, 2).join(' ')
