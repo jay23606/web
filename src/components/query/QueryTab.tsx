@@ -17,7 +17,7 @@ import { ChartView } from '../parts'
 import { useVim } from './useVim'
 import { CopyAsDialog } from './CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
-import { VariablesDialog, type Params } from './VariablesDialog'
+import { PARAM_FORMATS, VariablesDialog, type Params } from './VariablesDialog'
 import { Dialog, GateFields, On, PlanDialog, ask, confirm } from '../shell/Dialogs'
 import { WAITING, useSend } from '../../hooks/useSend'
 import { Icon } from '../shell/Icon'
@@ -126,7 +126,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const [json, setJson] = useState(false)
   const [sel, setSel] = useState<string | null>(null)
   const [cell, setCell] = useState<CellTarget | null>(null)
-  const [vars, setVars] = useState<{ asked: Params; body: Record<string, unknown>; explain?: boolean; refused?: string } | null>(null)
+  const [vars, setVars] = useState<{ asked: Params; body: Record<string, unknown>; format?: string; explain?: boolean; refused?: string } | null>(null)
   const [dlg, setDlg] = useState<'' | 'export' | 'copyas' | 'cellsas' | 'setvalue' | 'sort'>('')
   const [cmenu, setCmenu] = useState<{ x: number; y: number } | null>(null) // the result cell menu
   const [hmenu, setHmenu] = useState<{ x: number; y: number; col: string } | null>(null) // the column header menu
@@ -486,9 +486,11 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const v = view.current; if (!v) return
     const body = scope(v, ed.RunDefault === 'all') // what is asked for is what runs
     try {
-      const asked = await paramsOf(body)
-      if (!asked.params.length) return notify(body.current ? 'No query parameters in the statement at the cursor' : 'No query parameters in the text')
-      setVars({ asked, body })
+      for (const format of new Set([String(ed.ParamFormat || 'colon'), ...PARAM_FORMATS.map(([f]) => f)])) { // the format of the settings first, else whichever finds some, as the terminal does
+        const asked = await paramsOf(body, format)
+        if (asked.params.length) return setVars({ asked, body, format })
+      }
+      notify(body.current ? 'No query parameters in the statement at the cursor' : 'No query parameters in the text')
     } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
   // Load more (POST .../exec/page) reads on in the result's open cursor. Without one the server runs the statement
@@ -987,7 +989,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       {cur && <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${active}`} className="contents" onFocusCapture={noteFocus}><Boundary name="The result" note={KEPT} of={`${active} ${cur.resultId} ${json} ${chart} ${msgView}`}>{resultsView()}</Boundary></div>}
       </>}
       <Boundary name="This dialog" note={KEPT} dialog onClose={() => { setVars(null); setExplain(null); setDlg(''); setPlan(null); setHmenu(null); setCmenu(null) }}>
-      {vars && <VariablesDialog sid={sid} asked={vars.asked} verb={vars.explain ? 'Explain' : 'Run'} init={savedVars[sid] ?? {}} format={String(ed.ParamFormat || 'colon')} onClose={() => { if (vars.refused) notify(vars.refused); setVars(null) }}
+      {vars && <VariablesDialog sid={sid} asked={vars.asked} verb={vars.explain ? 'Explain' : 'Run'} init={savedVars[sid] ?? {}} format={vars.format ?? String(ed.ParamFormat || 'colon')} onClose={() => { if (vars.refused) notify(vars.refused); setVars(null) }}
         onFormat={(f) => paramsOf(vars.body, f)}
         onRun={(v, f) => { savedVars[sid] = { ...savedVars[sid], ...v }; const b = vars.body; setVars(null); const filled = { ...b, vars: v, paramFormat: f }; if (vars.explain) setExplain(filled); else send(filled) }} />}
       {explain && <ExplainDialog sid={sid} body={explain} onParams={(e) => { setExplain(null); setVars({ asked: e.body, body: explain, explain: true, refused: e.body.refused ? e.message : undefined }) }} onSql={onSql} notify={notify} onClose={() => setExplain(null)} />}
