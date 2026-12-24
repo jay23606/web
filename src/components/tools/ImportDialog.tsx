@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api, keepsFields, qs, upload, watchJob, type Column, type Gate, type Job, type ObjRef, type SessionInfo } from '../../utils/api'
 import { previewLength } from '../../utils/forms'
+import { DATA_FILES, importable } from '../../utils/dropped'
 import { CHECK, FIELD, FRAME, HINT, LABEL, TABLE } from './form'
 import { Dialog, GateFields, On } from '../shell/Dialogs'
 import { Select } from '../shell/Select'
@@ -38,7 +39,6 @@ export function withPicked(auto: Record<string, string>, picked: Record<string, 
 
 type Preview = { columns: string[]; rows: string[][]; likelyDelimiter?: string; delimiterNote?: string }
 
-const FILES = /\.(csv|tsv|txt|json|sql|parquet|pq|gz)$/i
 const sourceOf = (file: string) => (/\.json(\.gz)?$/i.test(file) ? 'json' : /\.sql(\.gz)?$/i.test(file) ? 'sql' : /\.(parquet|pq)$/i.test(file) ? 'parquet' : 'csv')
 
 // `file` starts the dialog with a file dropped on the table (the drop zones live in the grid and the sidebar).
@@ -114,7 +114,7 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
     if (!f) return
     e.preventDefault(); e.stopPropagation()
     if (running) return
-    if (!FILES.test(f.name)) return setErr('Drop a CSV, JSON, SQL or Parquet file')
+    if (!importable(f.name)) return setErr(`Drop a ${DATA_FILES}`)
     const one = new DataTransfer(); one.items.add(f); if (field.current) field.current.files = one.files // the field shows its name
     setErr(''); pick(f)
   }

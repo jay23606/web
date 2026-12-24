@@ -89,7 +89,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set())
   const mark = (keys: string[], on: boolean) => setMarked((m) => { const n = new Set(m); for (const k of keys) { if (on) n.add(k); else n.delete(k) } return n })
   const [detail, setDetail] = useState(false)
-  const [cell, setCell] = useState<(CellTarget & { whole?: string | null }) | null>(null) // whole: the value, when the page has only its start
+  const [cell, setCell] = useState<(CellTarget & { whole?: string | null; waiting?: boolean }) | null>(null) // whole: the value, when the page has only its start; waiting: opened while the rows were read again, so it cannot be edited yet
   const [trayOpen, setTrayOpen] = useState(true)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [planOwn, setPlanOwn] = useState(false) // the open plan was built from the staged cell edits (not from a tool dialog)
@@ -337,10 +337,18 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const opening = useRef(0) // a value that arrives after another cell was opened is not shown
   const openAt = async (t: CellTarget) => {
     const n = ++opening.current, r = rows.find((x) => x.key === t.row), ci = res?.columns.findIndex((c) => c.name === t.col) ?? -1
-    if (!r || !isCut(r.cells[ci]) || editedAll[t.row]?.[t.col] !== undefined) return setCell(t)
+    const at = { ...t, waiting: stale && !t.readOnly }
+    if (!r || !isCut(r.cells[ci]) || editedAll[t.row]?.[t.col] !== undefined) return setCell(at)
     const get = await wholes([r], [ci])
-    if (get && n === opening.current) setCell({ ...t, whole: get(r, ci) })
+    if (n === opening.current) setCell(get ? { ...at, whole: get(r, ci) } : null)
   }
+  useEffect(() => { // the rows are there: the cell that waited for them opens again, with its new value and to be edited
+    if (!cell?.waiting || stale) return
+    const r = res && rows.find((x) => x.key === cell.row)
+    if (r && res.columns.some((c) => c.name === cell.col)) return void openAt({ row: cell.row, col: cell.col, readOnly: !res.editable || r.state === 'deleted' })
+    setCell(null)
+    if (res) notify('The row of that cell is not on the page any more')
+  }, [cell, stale]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // every pending change as a diff line, so nothing is sent unseen
   type Mark = { id: string; kind: 'update' | 'delete' | 'insert'; where: string; col?: string; from?: string | null; to?: string | null; detail?: string; revert: () => void }
@@ -563,7 +571,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     const row = rows[r]
     if (!row) return
     goTo(row.key, c)
-    openAt({ row: row.key, col: res.columns[c].name, readOnly: !res.editable || stale || row.state === 'deleted' })
+    openAt({ row: row.key, col: res.columns[c].name, readOnly: !res.editable || row.state === 'deleted' })
   }
   const clipRows = async () => { // clipboard text -> rows of cells
     try { return readClip(await navigator.clipboard.readText()) } catch { notify('The browser did not allow reading the clipboard'); return [] }
@@ -752,7 +760,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
         <div className="flex-1 min-h-38 flex">
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
             <Boundary name="The grid" note={KEPT} of={res}>
-            {res ? <Grid colRef={colRef} columns={res.columns} rows={rows} sort={sort} onSort={onSort} edited={editedAll} editable={res.editable && !stale} onOpen={openCell} pretty={!!meta.config.table.AutoPrettyJSON}
+            {res ? <Grid colRef={colRef} columns={res.columns} rows={rows} sort={sort} onSort={onSort} edited={editedAll} editable={res.editable} onOpen={openCell} pretty={!!meta.config.table.AutoPrettyJSON}
               empty={<div className="sticky left-0 py-14 px-8 max-w-[46ch] text-ink-2 text-title leading-normal font-sans">
                 <p className="m-0">{hasActive ? 'No rows match these filters.' : res.editable ? 'This table has no rows yet.' : 'This table has no rows.'}</p>
                 <p className="mt-3 mb-0 flex gap-2">{hasActive ? <button onClick={() => change<FilterSet>(setFilters)({ Filters: [], Or: false })}>Clear the filters</button> : res.editable ? <button className="btn-primary" onClick={addRow}>Add a row</button> : null}</p>
@@ -827,9 +835,9 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {cell && res && (() => {
         const r = rows.find((x) => x.key === cell.row); const ci = res.columns.findIndex((c) => c.name === cell.col)
         const value = r && ci >= 0 ? show(editedAll[r.key]?.[cell.col], cell.whole ?? r.cells[ci]) : null
-        return r && ci >= 0 ? <CellEditor key={`${cell.row}:${cell.col}`} col={cell.col} readOnly={cell.readOnly || isCut(value)} value={value}
+        return r && ci >= 0 ? <CellEditor key={`${cell.row}:${cell.col}:${!!cell.waiting}`} col={cell.col} readOnly={cell.readOnly || cell.waiting || isCut(value)} note={cell.waiting ? 'The rows are being read again. The cell can be edited when they are there.' : undefined} value={value}
           imagePreview={cfg<boolean>(meta, 'table', 'imagePreview', true) !== false} decodeSpatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
-          onDone={(v, move) => { setCell(null); if (v !== undefined) onEdit(cell.row, cell.col, v); if (move) nextCell(cell, move) }} /> : null
+          onDone={(v, move) => { opening.current++; setCell(null); if (v !== undefined) onEdit(cell.row, cell.col, v); if (move) nextCell(cell, move) }} /> : null
       })()}
       </Boundary>
       <Boundary name="This view" note={KEPT} of={view}>
