@@ -12,7 +12,7 @@ test.afterEach(async ({ page }) => { // the server holds a limited number of ses
 
 test('the sidebar holds the connection and the status line; hidden, a bar above the tabs holds them', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   const side = page.locator('[data-ctx=sidebar]'), tree = page.getByRole('tree', { name: 'Objects' })
   const switcher = page.getByTitle(/: switch connection$/), status = page.getByRole('contentinfo', { name: 'Status' })
   await expect(tree).toBeVisible()
@@ -49,7 +49,7 @@ test('the sidebar holds the connection and the status line; hidden, a bar above 
 
 test('beside the tabs, Open anything gives way by the room the row has and keeps its name; the open tab stays in view', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await expect(page.getByRole('tree', { name: 'Objects' })).toBeVisible()
   const find = page.getByRole('button', { name: 'Open anything', exact: true }).first(), add = page.getByRole('button', { name: 'New query tab' }) // first: an empty workspace offers it in its page too
   await expect(find).toBeVisible()
@@ -75,7 +75,7 @@ test('beside the tabs, Open anything gives way by the room the row has and keeps
 
 test('in a page zoomed to 200% the rows of a result and of a table can be reached', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // shop, the last by name
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click() // shop, the last by name
   const orders = page.getByRole('treeitem', { name: 'orders', exact: true }).last()
   await expect(orders).toBeVisible()
   await page.locator('body').press('Control+d')
@@ -106,4 +106,20 @@ test('in a page zoomed to 200% the rows of a result and of a table can be reache
   await foot.scrollIntoViewIfNeeded()
   await expect(foot).toBeInViewport({ ratio: 1 })
   await foot.click({ trial: true }) // nothing lies over it
+})
+
+test('a table opened by a double click comes into view in a tab bar that scrolls', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
+  const item = (n: string) => page.getByRole('treeitem', { name: n, exact: true }).last(), add = page.getByRole('button', { name: 'New query tab' })
+  await expect(item('customers')).toBeVisible()
+  await item('customers').click()
+  for (let i = 0; i < 9; i++) await add.click()
+  await page.locator('[data-tabbar] [role=tab]').filter({ hasText: 'customers' }).click() // a table tab is showing: the first click of the double click takes its place
+  const open = page.locator('[data-tabbar] [role=tab][aria-selected=true]'), left = async () => (await add.boundingBox())!.x - (await open.boundingBox())!.x - (await open.boundingBox())!.width
+  await expect(open).toContainText('customers')
+  await item('orders').dblclick()
+  await expect(open).toContainText('orders')
+  await expect(open).toBeInViewport({ ratio: 1 })
+  await expect.poll(left).toBeGreaterThanOrEqual(-1) // not under the + either
 })

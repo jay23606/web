@@ -17,9 +17,9 @@ test('a table tab that is replaced or closed gives its rows back', async ({ page
     await call('DELETE', '/' + id)
     if (!r.ok) throw new Error(await r.text())
   }, text)
-  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(4)
+  await expect(page.getByRole('button', { name: /^Connect to / })).toHaveCount(4)
   await sql("drop table if exists heavy; create table heavy (id integer primary key, v text); insert into heavy values (1, hex(zeroblob(750000))), (2, hex(zeroblob(750000)))")
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // shop, the last by name
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click() // shop, the last by name
   const item = (name: string) => page.getByRole('treeitem', { name, exact: true }).last()
   const cell = (name: string) => page.getByRole('grid', { name: 'Table data' }).and(page.locator(':visible')).getByRole('gridcell', { name }).first()
   const cdp = await page.context().newCDPSession(page)

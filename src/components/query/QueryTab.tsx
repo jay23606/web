@@ -9,7 +9,7 @@ import { EditorView as View, crosshairCursor, highlightWhitespace, keymap, recta
 import { SearchQuery, findNext, findPrevious, getSearchQuery, openSearchPanel, selectNextOccurrence, selectSelectionMatches, setSearchQuery } from '@codemirror/search'
 import { autocompletion, closeCompletion } from '@codemirror/autocomplete'
 import { selectAll, toggleBlockComment, toggleComment } from '@codemirror/commands'
-import { api, ApiError, beacon, download, encPath, findObjects, postQuery, qs, saveBlob, stream, troubled, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type SavedRef, type SessionInfo, type Sort, type Val } from '../../utils/api'
+import { api, ApiError, beacon, download, encPath, findObjects, postQuery, qs, saveBlob, stream, troubled, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type ResultData, type SavedRef, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { BUILDER_KEYS, contextOf } from '../../utils/keys'
 import { useFocusHome } from '../shell/Layer'
 import { copyText, formatRows, plainText, type CopyFormat } from '../../utils/copy'
@@ -153,6 +153,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const pendsRef = useRef(pends); pendsRef.current = pends
   const hist = useRef<Step[]>([]), undone = useRef<Step[]>([])
   const pendsNow = useRef(pends); pendsNow.current = pends
+  const resultsNow = useRef(results); resultsNow.current = results
   const sent = useRef<Pend>(emptyPend()) // the changes the last plan was made from
   const nextId = useRef(1)
   const [plan, setPlan] = useState<Plan | null>(null)
@@ -736,20 +737,30 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const c = cur0.find((x) => x.Column === col), rest = additive ? cur0.filter((x) => x.Column !== col) : []
     return !c ? [...rest, { Column: col, Desc: false }] : c.Desc ? rest : [...rest, { Column: col, Desc: true }]
   })
-  const record = () => { hist.current.push({ id: rid, p: P }); undone.current = undone.current.filter((h) => h.id !== rid) } // a new change ends the redo chain
+  const record = () => { hist.current.push({ id: rid, p: pendOf(pendsNow.current, rid) }); undone.current = undone.current.filter((h) => h.id !== rid) } // a new change ends the redo chain
   const change = (f: (p: Pend) => Pend) => { record(); setPends((m) => ({ ...m, [rid]: f(m[rid] ?? emptyPend()) })) }
   const onEditCell = (key: string, col: string, v: Val) => change((p) => setEdit(p, key, col, v))
   const addRow = () => { if (!canEdit) return; const id = nextId.current++; change((p) => ({ ...p, inserts: [...p.inserts, { id, vals: {} }] })); goTo('n' + id) }
   // the row actions cover the shift-selected rows, else the cursor row; each is one undo step
   const picked = selectedRows(gridRows, cursor.range, sel), live = picked.filter((r) => r.state !== 'deleted')
   const keepRows = picked.length > 0 && !live.length
-  const duplicate = () => {
+  const duplicate = async () => {
     if (!canEdit || !picked.length) return notify('Select a row first')
+    // columns the statement did not select: the rows are read with them first, or the copy would lack their values and nobody would see it
+    const loaded = picked.filter((r) => r.state !== 'new'), whole = new Map<string, { vals: Record<string, Val>; like?: string }>(), more = new Set<string>()
+    if (cur?.table?.rest && loaded.length) {
+      try {
+        const full = await api<ResultData>('POST', `/sessions/${sid}/results/${rid}/whole`, { rows: loaded.map((r) => rowNo(r.key)) }), rest = full.columns.map((c) => ({ ...c, auto: c.auto || curCols.some((s) => s.name === c.name) })) // auto: not taken from here
+        loaded.forEach((r, i) => { const vals = dupVals(rest, full.cells[i], undefined, show, full.docs?.[i]); Object.keys(vals).forEach((n) => more.add(n)); whole.set(r.key, { vals, like: full.docs?.[i] }) })
+      } catch (e) { txLost(e); return notify(`Not duplicated: ${e instanceof Error ? e.message : String(e)}`) }
+      if (!resultsNow.current.some((r) => r.resultId === rid)) return // run again meanwhile
+    }
     const add = picked.map((r) => {
-      const { like, from } = r.state === 'new' ? P.inserts.find((n) => 'n' + n.id === r.key)! : { like: cur?.docs?.[rowNo(r.key)], from: r.key }
-      return { id: nextId.current++, like, from, vals: r.state === 'new' ? { ...edited[r.key] } : dupVals(curCols, r.cells, edited[r.key], show, like) }
+      const w = whole.get(r.key), { like, from } = r.state === 'new' ? P.inserts.find((n) => 'n' + n.id === r.key)! : { like: w?.like ?? cur?.docs?.[rowNo(r.key)], from: r.key }
+      return { id: nextId.current++, like, from, vals: r.state === 'new' ? { ...edited[r.key] } : { ...dupVals(curCols, r.cells, edited[r.key], show, like), ...w?.vals } }
     })
     change((p) => ({ ...p, inserts: [...p.inserts, ...add] })); goTo('n' + add[0].id)
+    if (more.size) notify(`Duplicated with ${[...more].join(', ')}, which the result does not show`)
   }
   const delRows = () => {
     if (!canEdit || !picked.length) return notify('Select a row first')

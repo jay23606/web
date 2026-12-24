@@ -27,7 +27,7 @@ test('the start page fetches the workspace before Connect is pressed, but not be
   await (await came).finished()
   expect(code).toHaveLength(1)
   expect(editor).toHaveLength(1) // the workspace imports it
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
   expect(code).toHaveLength(1) // Connect used what was there
 })
@@ -39,7 +39,7 @@ test('with the data saver on, the workspace is fetched when it is opened', async
   await expect(page.getByText('4 connections')).toBeVisible()
   await page.waitForTimeout(2500) // longer than the warm-up waits for an idle moment
   expect(code).toEqual([])
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
 })
 
@@ -54,7 +54,7 @@ test('a warm-up that fails says nothing, and Connect loads the workspace again',
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(thrown).toEqual([])
   await page.unroute(WORKSPACE)
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
 })
 
@@ -161,7 +161,7 @@ test('the second press of a double click does not reach the row that a quick fai
   const asked: string[] = []
   await page.route('**/api/sessions', async (r) => { asked.push(r.request().postDataJSON().Name); await r.fulfill({ status: 502, json: { error: 'connection refused' } }) })
   await page.goto('/')
-  const at = (await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).boundingBox())!, x = at.x + 20, y = at.y + 10
+  const at = (await page.getByRole('button', { name: /^Connect to / }).nth(3).boundingBox())!, x = at.x + 20, y = at.y + 10
   await page.mouse.click(x, y)
   await expect(page.getByRole('alert')).toContainText('Could not connect to shop')
   await page.mouse.move(x, y); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 })
@@ -174,7 +174,7 @@ test('a number of config.toml that the server had to change is said until it is 
   const said = '/home/me/.config/manydb/config.toml: line 2: web.font_size = 5 is out of range (6 to 72, 0 = the default): using 6'
   await page.route('**/api/meta', async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...(await res.json()), configWarnings: [said] } }) })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).first().click()
+  await page.getByRole('button', { name: /^Connect to / }).first().click()
   const toast = page.getByRole('status').filter({ hasText: 'web.font_size = 5 is out of range' })
   await expect(toast).toBeVisible()
   await page.waitForTimeout(4000) // a short toast goes after 3.5 s
@@ -189,7 +189,7 @@ test('a connection that does not open says what to check, and shows the error it
   let json: Record<string, string> = { error: 'connect shop: WRONGPASS invalid username-password pair', advice: 'The user name or password was not accepted.' }
   await page.route(/\/api\/(sessions|connections\/test)$/, (r) => r.fulfill({ status: 400, json }))
   await page.goto('/')
-  const connect = page.getByRole('button', { name: 'Connect', exact: true }).first(), box = page.getByRole('alert')
+  const connect = page.getByRole('button', { name: /^Connect to / }).first(), box = page.getByRole('alert')
   await connect.click()
   await expect(box.getByText('The user name or password was not accepted.')).toBeVisible()
   await expect(box.getByText(/WRONGPASS/)).toBeHidden()
@@ -205,6 +205,24 @@ test('a connection that does not open says what to check, and shows the error it
   await connect.click()
   await expect(box.getByText('connect shop: something odd')).toBeVisible()
   await expect(box.getByText('Technical details')).toHaveCount(0)
+})
+
+test('every row and button of the list says which connection it is for', async ({ page }) => {
+  await page.goto('/')
+  const list = page.getByRole('list', { name: 'Connections' })
+  await expect(list.getByRole('listitem')).toHaveCount(4)
+  await expect(list.getByRole('listitem', { name: 'shop, SQLite', exact: true })).toMatchAriaSnapshot(`
+    - listitem "shop, SQLite":
+      - button "More actions for shop"
+      - button "Connect to shop"
+  `)
+  await list.getByRole('listitem', { name: 'shop, SQLite' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
+  await page.getByTitle(/: switch connection$/).first().click()
+  await page.getByRole('menuitem', { name: 'All connections' }).click()
+  await expect(list.getByRole('listitem', { name: 'shop, SQLite, open', exact: true }).getByRole('button', { name: 'Resume shop', exact: true })).toBeVisible()
+  await expect(list.getByRole('button', { name: 'Connect to masked', exact: true })).toBeVisible()
 })
 
 // Drops a file the way the browser does; says whether the page took it (else the browser opens it in a tab of its own).
@@ -234,10 +252,10 @@ test('the path of a database file opens the form for it, and one that is not the
 
 test('a file dropped where nothing takes files does not replace the page', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('button', { name: 'Connect', exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Connect to / }).first()).toBeVisible()
   expect(await dropOn(page, 'h1', 'shop.db', 'SQLite format 3')).toEqual([true, true])
   await expect(page.getByRole('alert')).toContainText('paste its path')
-  await page.getByRole('button', { name: 'Connect', exact: true }).first().click()
+  await page.getByRole('button', { name: /^Connect to / }).first().click()
   await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
   expect(await dropOn(page, '[data-ctx="sidebar"]', 'a.sql', 'select 4711')).toEqual([true, true])
   await expect(page.getByText('select 4711').first()).toBeVisible()
