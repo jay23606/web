@@ -236,6 +236,7 @@ export type Sort = { Column: string; Desc: boolean }
 export type ResultCol = { name: string; type: string; pk?: boolean; auto?: boolean; id?: string } // auto: the server gives a new row its value; id: tells two result columns of one name apart (columnIds)
 export type ResultData = {
   resultId?: string; columns: ResultCol[]; cells: (string | null)[][]; docs?: string[]; affected: number
+  cutId?: string // some large binary cells are cut (utils/cutcell.ts): the result on the server that has them whole
   docsLeft?: boolean // docs was left out, because it is large: ask for it with onlyDocs
   hasRows: boolean; message?: string; durationMs: number; truncated: boolean; editable: boolean
   unordered?: string // a table page without a fixed order: what to tell the user

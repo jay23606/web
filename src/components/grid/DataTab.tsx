@@ -36,6 +36,7 @@ import { ColumnDialog, planMoveColumn } from '../tools/ColumnDialogs'
 import { copyText, formatRows, plainText, readClip, withoutHeader, type CopyFormat } from '../../utils/copy'
 import { cellsAs, columnText, rectOf, rectSize } from '../../utils/selection'
 import { cannot } from '../shell/Logo'
+import { cutAmong, cutStart, isCut } from '../../utils/cutcell'
 import { columnDef, columnTip, listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
 import { carriedOf, letGo, type Carried } from '../../utils/carry'
@@ -87,7 +88,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set())
   const mark = (keys: string[], on: boolean) => setMarked((m) => { const n = new Set(m); for (const k of keys) { if (on) n.add(k); else n.delete(k) } return n })
   const [detail, setDetail] = useState(false)
-  const [cell, setCell] = useState<CellTarget | null>(null)
+  const [cell, setCell] = useState<(CellTarget & { whole?: string | null }) | null>(null) // whole: the value, when the page has only its start
   const [trayOpen, setTrayOpen] = useState(true)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [planOwn, setPlanOwn] = useState(false) // the open plan was built from the staged cell edits (not from a tool dialog)
@@ -177,7 +178,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     // A sort that the server refuses must not take the rows away, nor lock a table that has it saved: the page is read once more in the
     // order it had, and the sort is dropped when that works (below). When it fails too, it was not the sort: the first error counts.
     queryFn: async ({ signal }): Promise<ResultData & { refused?: { sort: Sort[]; offset: number; why: string } }> => {
-      const read = (s: Sort[], at: number) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort: s, columns: hidden.length ? visible : [], limit, offset: at, leaveLargeDocs: true }, signal)
+      const read = (s: Sort[], at: number) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort: s, columns: hidden.length ? visible : [], limit, offset: at, leaveLargeDocs: true, cutCells: true }, signal)
       try { return await read(sort, offset) } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 400 || liveSort(sort, cols.data ?? [])) throw e
         const back = sortBack({ sort, filters, limit, offset }, readWith.current)
@@ -195,7 +196,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     enabled: (view === 'json' || view === 'tree') && !!rowsQ.data?.docsLeft && !rowsQ.isPlaceholderData, gcTime: 0,
   })
   const docs = (rowsQ.data?.docsLeft ? docsQ.data?.docs : rowsQ.data?.docs) ?? NO_DOCS
-  useHeldResults(sid, rowsQ.data?.resultId ? [rowsQ.data.resultId] : [])
+  useHeldResults(sid, [...new Set([rowsQ.data?.resultId, rowsQ.data?.cutId].filter((x) => x !== undefined))])
   useEffect(() => {
     if (!rowsQ.data || rowsQ.isPlaceholderData) return
     const no = rowsQ.data.refused
@@ -269,7 +270,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const openCell = (t: CellTarget) => { // a table without a primary key opens read only: say why, once
     if (rowsQ.data?.editable && keyHidden) { if (!keyTold.current) { keyTold.current = true; notify(readOnlyWhy) } }
     else if (res && !res.editable && obj.Kind === 'table' && !res.columns.some((c) => c.pk) && !noPkTold.current) { noPkTold.current = true; notify(res.message || 'This table has no primary key, so rows cannot be edited here.') } // message: the server could not read the column details
-    setCell(t)
+    openAt(t)
   }
   const unorderedTold = useRef(false)
   useEffect(() => { if (res?.unordered && offset > 0 && !unorderedTold.current) { unorderedTold.current = true; notify(res.unordered) } }, [res, offset]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -312,6 +313,29 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     return m
   }, [edits, inserts])
 
+  // The page has only the start of a large binary value. wholes reads the ones among these cells, and answers what every cell holds on the
+  // server; undefined (and a message) when they could not be read.
+  const [reading, setReading] = useState(0)
+  const wholes = async (list: GridRow[], cis?: number[]): Promise<((r: GridRow, ci: number) => string | null) | undefined> => {
+    const at = res?.cutId ? cutAmong(res.cells, list.filter((r) => r.state !== 'new').map((r) => rowIdx(r.key)), cis) : []
+    if (!at.length) return (r, ci) => r.cells[ci]
+    setReading((n) => n + 1)
+    try {
+      const { cells } = await api<ResultData>('POST', `${base}/results/${res!.cutId}/cells`, { cells: at })
+      const got = new Map(at.map(([r, c], i) => [`${keyed.keys[r]}\n${c}`, cells[i][0]]))
+      return (r, ci) => got.get(`${r.key}\n${ci}`) ?? r.cells[ci]
+    } catch (e) {
+      if (readAgain(e)) { setNonce((n) => n + 1); notify('The server no longer had these rows, so they are read again. Try once more.') } else notify(`The large values could not be read: ${e instanceof Error ? e.message : String(e)}`)
+    } finally { setReading((n) => n - 1) }
+  }
+  const opening = useRef(0) // a value that arrives after another cell was opened is not shown
+  const openAt = async (t: CellTarget) => {
+    const n = ++opening.current, r = rows.find((x) => x.key === t.row), ci = res?.columns.findIndex((c) => c.name === t.col) ?? -1
+    if (!r || !isCut(r.cells[ci]) || editedAll[t.row]?.[t.col] !== undefined) return setCell(t)
+    const get = await wholes([r], [ci])
+    if (get && n === opening.current) setCell({ ...t, whole: get(r, ci) })
+  }
+
   // every pending change as a diff line, so nothing is sent unseen
   type Mark = { id: string; kind: 'update' | 'delete' | 'insert'; where: string; col?: string; from?: string | null; to?: string | null; detail?: string; revert: () => void }
   const marks: Mark[] = useMemo(() => {
@@ -343,6 +367,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }, [res, keyed, edits, deletes, inserts])
 
   const onEdit = (key: string, col: string, v: Val) => {
+    if (typeof v === 'string' && isCut(v)) return notify('This is only the start of a large value: open it, or copy it again') // the server refuses it too
     record()
     if (key[0] === 'n') setInserts((l) => l.map((n) => ('n' + n.id === key ? { ...n, vals: { ...n.vals, [col]: v } } : n)))
     else setEdits((e) => ({ ...e, [key]: { ...e[key], [col]: v } }))
@@ -368,12 +393,14 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     if (!picked.length || !res) return
     // with hidden columns, or without its documents, the page does not have the whole of a loaded row: it is read again, or the copy would lack
     // values or their types
+    const get = await wholes(picked); if (!get) return
+    const cellsOf = (r: GridRow) => r.cells.map((_, i) => get(r, i))
     const loaded = picked.filter((r) => r.state !== 'new'), whole = new Map<string, { vals: Insert['vals']; like?: string }>()
     if ((hidden.length || res.docsLeft) && loaded.length) {
       try {
         const full = await api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort, columns: [], limit, offset })
         if (full.resultId) beacon(`/sessions/${sid}/results/${full.resultId}`)
-        const at = wholeRows(res.columns, loaded.map((r) => r.cells), full), rest = full.columns.map((c) => ({ ...c, auto: c.auto || res.columns.some((s) => s.name === c.name) })) // auto: not taken from here
+        const at = wholeRows(res.columns, loaded.map(cellsOf), full), rest = full.columns.map((c) => ({ ...c, auto: c.auto || res.columns.some((s) => s.name === c.name) })) // auto: not taken from here
         if (at.includes(-1)) return notify('Not duplicated: a row is not the same on the server any more. Reload the table')
         loaded.forEach((r, i) => whole.set(r.key, { vals: dupVals(rest, full.cells[at[i]], undefined, show, full.docs?.[at[i]]), like: full.docs?.[at[i]] }))
       } catch (e) { return notify(`Not duplicated: the whole rows could not be read: ${e instanceof Error ? e.message : String(e)}`) }
@@ -382,7 +409,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     const add = picked.map((r): Insert => {
       const w = whole.get(r.key)
       const { like, from } = r.state === 'new' ? inserts.find((n) => 'n' + n.id === r.key)! : { like: w?.like ?? res.docs?.[rowIdx(r.key)], from: r.key }
-      return { id: nextId.current++, like, from, vals: r.state === 'new' ? { ...editedAll[r.key] } : { ...dupVals(res.columns, r.cells, editedAll[r.key], show, like), ...w?.vals } }
+      return { id: nextId.current++, like, from, vals: r.state === 'new' ? { ...editedAll[r.key] } : { ...dupVals(res.columns, cellsOf(r), editedAll[r.key], show, like), ...w?.vals } }
     })
     setInserts((l) => [...l, ...add]); setSelected('n' + add[0].id)
   }
@@ -456,36 +483,42 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
 
   // prefix-key actions, answered only while this tab is the visible one
   const selRow = rows.find((r) => r.key === selected)
-  const shown = (r: GridRow) => res!.columns.map((_, i) => show(editedAll[r.key]?.[res!.columns[i].name], r.cells[i]))
-  const copyRows = (f: CopyFormat) => { // the selected rows, else every row on the page
+  const cellValue = (r: GridRow, ci: number) => show(editedAll[r.key]?.[res!.columns[ci].name], r.cells[ci])
+  // cellValue for copies and filters, which need the whole of a large value
+  const wholeValue = async (list: GridRow[], cis?: number[]) => { const get = await wholes(list, cis); return get && ((r: GridRow, ci: number) => show(editedAll[r.key]?.[res!.columns[ci].name], get(r, ci))) }
+  const between = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
+  const copyRows = async (f: CopyFormat) => { // the selected rows, else every row on the page
     if (!res) return
     const list = picked.length ? picked : rows.filter((r) => r.state !== 'new')
-    copyText(formatRows(f, res.columns, list.map(shown), meta.config.csv, info.caps.Dialect, obj.Name)).then(() => notify(`Copied ${list.length} row${list.length === 1 ? '' : 's'}`), (e) => notify(String(e)))
+    const get = await wholeValue(list); if (!get) return
+    copyText(formatRows(f, res.columns, list.map((r) => res.columns.map((_, i) => get(r, i))), meta.config.csv, info.caps.Dialect, obj.Name)).then(() => notify(`Copied ${list.length} row${list.length === 1 ? '' : 's'}`), (e) => notify(String(e)))
   }
   const range = cursor.range
   // the rows the selection covers (the shift-selected rectangle, else the cursor row): Row detail edits and Set Value apply to all of them
   const selRows = picked.filter((r) => r.state !== 'deleted')
-  const copyCell = () => {
+  const copyCell = async () => {
     if (!res || !selRow) return notify('Select a row first')
     if (range) { // the rectangle, tab separated like Copy rows
-      const text = plainText(rows.slice(range.r0, range.r1 + 1).map((r) => shown(r).slice(range.c0, range.c1 + 1)))
+      const list = rows.slice(range.r0, range.r1 + 1), cis = between(range.c0, range.c1), get = await wholeValue(list, cis); if (!get) return
+      const text = plainText(list.map((r) => cis.map((c) => get(r, c))))
       return copyText(text).then(() => notify(`Copied ${(range.r1 - range.r0 + 1) * (range.c1 - range.c0 + 1)} cells`), (e) => notify(String(e)))
     }
-    const v = shown(selRow)[cc()]
-    copyText(plainText([[v]])).then(() => notify('Copied the cell'), (e) => notify(String(e)))
+    const ci = cc(), get = await wholeValue([selRow], [ci]); if (!get) return
+    copyText(plainText([[get(selRow, ci)]])).then(() => notify('Copied the cell'), (e) => notify(String(e)))
   }
-  const cellValue = (r: GridRow, ci: number) => show(editedAll[r.key]?.[res!.columns[ci].name], r.cells[ci])
   // copy_cells_as: the selected rectangle (else the cursor cell) in one of the seven formats; copy_column: every value of a column, one per line
-  const copyCellsAs = (f: CopyFormat) => {
+  const copyCellsAs = async (f: CopyFormat) => {
     if (!res || !selRow) return notify('Select a cell first')
     const rect = rectOf(range, rows.findIndex((r) => r.key === selRow.key), cc())
-    copyText(cellsAs(f, rect, res.columns, (r, c) => cellValue(rows[r], c), meta.config.csv, info.caps.Dialect, obj.Name)).then(() => notify(`Copied ${rectSize(rect)} cell${rectSize(rect) === 1 ? '' : 's'} as ${f}`), (e) => notify(String(e)))
+    const get = await wholeValue(rows.slice(rect.r0, rect.r1 + 1), between(rect.c0, rect.c1)); if (!get) return
+    copyText(cellsAs(f, rect, res.columns, (r, c) => get(rows[r], c), meta.config.csv, info.caps.Dialect, obj.Name)).then(() => notify(`Copied ${rectSize(rect)} cell${rectSize(rect) === 1 ? '' : 's'} as ${f}`), (e) => notify(String(e)))
   }
-  const copyColumn = (name?: string) => {
+  const copyColumn = async (name?: string) => {
     if (!res) return
     const ci = name ? res.columns.findIndex((c) => c.name === name) : cc()
     if (ci < 0) return
-    copyText(columnText(rows.filter((r) => r.state !== 'new').length, ci, (r, c) => cellValue(rows[r], c))).then(() => notify(`Copied the values of ${res.columns[ci].name}`), (e) => notify(String(e)))
+    const get = await wholeValue(rows, [ci]); if (!get) return
+    copyText(columnText(rows.filter((r) => r.state !== 'new').length, ci, (r, c) => get(rows[r], c))).then(() => notify(`Copied the values of ${res.columns[ci].name}`), (e) => notify(String(e)))
   }
   // column header menu: the entries come from meta.menus.header; col is the header it was opened on
   const filterColumn = (col: string) => {
@@ -527,7 +560,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     const row = rows[r]
     if (!row) return
     setSelected(row.key); setFocusCell({ row: row.key, col: c, n: ++focusN.current })
-    setCell({ row: row.key, col: res.columns[c].name, readOnly: !res.editable || stale || row.state === 'deleted' })
+    openAt({ row: row.key, col: res.columns[c].name, readOnly: !res.editable || stale || row.state === 'deleted' })
   }
   const clipRows = async () => { // clipboard text -> rows of cells
     try { return readClip(await navigator.clipboard.readText()) } catch { notify('The browser did not allow reading the clipboard'); return [] }
@@ -547,15 +580,18 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     const at = range ? range.r0 : rows.findIndex((r) => r.key === selRow.key), c0 = range ? range.c0 : cc()
     lines.forEach((cells, dy) => { const r = rows[at + dy]; if (r && r.state !== 'deleted') cells.forEach((v, dx) => { const c = res.columns[c0 + dx]; if (c) onEdit(r.key, c.name, asVal(v)) }) })
   }
-  function quickFilter() {
+  async function quickFilter() {
     if (!selRow || !res) return notify('Select a cell first')
-    const col = res.columns[cc()].name, v = cellValue(selRow, cc())
+    const ci = cc(), get = await wholeValue([selRow], [ci]); if (!get) return
+    const col = res.columns[ci].name, v = get(selRow, ci)
     const f: Filter = v === null ? { Column: col, Op: 'IS NULL', Value: '', Enabled: true } : { Column: col, Op: '=', Value: v, Enabled: true }
     setShowBar(true); change<FilterSet>(setFilters)({ Filters: [...filters.Filters.filter((x) => x.Column !== col), f], Or: false })
   }
-  function followFk() {
-    const name = res?.columns[cc()]?.name, fk = cols.data?.find((c) => c.Name === name)?.FK, v = selRow && cellValue(selRow, cc())
+  async function followFk() {
+    const ci = cc(), name = res?.columns[ci]?.name, fk = cols.data?.find((c) => c.Name === name)?.FK
     if (!fk || !onFollow) return notify('This column has no foreign key')
+    const get = selRow && await wholeValue([selRow], [ci]); if (selRow && !get) return
+    const v = selRow && get!(selRow, ci)
     if (v === null || v === undefined) return notify('The value is NULL')
     onFollow({ Schema: fk.RefSchema, Name: fk.RefTable, Kind: 'table' }, { Filters: [{ Column: fk.RefColumns[Math.max(0, Math.min(fk.Columns?.indexOf(name!) ?? 0, fk.RefColumns.length - 1))], Op: '=', Value: v, Enabled: true }], Or: false }) // the referenced column at this column's place in a composite key, as the TUI
   }
@@ -565,13 +601,14 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     if (!f || !res) return
     if (!f.text) return notify('Type what to find')
     const at = Math.max(0, rows.findIndex((r) => r.key === selected))
-    const hit = findNext((r, c) => cellValue(rows[r], c), rows.length, colNames2, f, { r: at, c: cc() }, dir)
-    if (!hit) return notify(`"${f.text}" is not in the loaded rows`)
+    const hit = findNext((r, c) => cutStart(cellValue(rows[r], c)), rows.length, colNames2, f, { r: at, c: cc() }, dir)
+    if (!hit) return notify(`"${f.text}" is not in the loaded rows${res.cutId ? ' (of a large binary value only the start was looked at)' : ''}`)
     setSelected(rows[hit.r].key); setFocusCell({ row: rows[hit.r].key, col: hit.c, n: ++focusN.current })
   }
   const replaceCell = (r: GridRow, ci: number, f: FindState) => {
     if (r.state === 'deleted' || !res) return false
     const v = cellValue(r, ci)
+    if (isCut(v)) return false
     const out = v === null ? null : replaceIn(v, f, f.replace)
     if (out === null) return false
     onEdit(r.key, res.columns[ci].name, out); return true
@@ -583,14 +620,16 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }
   const replaceAll = () => {
     if (!find || !res?.editable) return
-    let n = 0, skipped = 0
+    let n = 0, skipped = 0, large = 0
     for (const r of rows) res.columns.forEach((c, ci) => {
       if (!(find.col === '' || find.col === c.name)) return
       if (find.col === '' && c.pk) { if (r.state !== 'deleted' && cellMatches(cellValue(r, ci), find)) skipped++; return } // Any column leaves primary keys alone
+      if (r.state !== 'deleted' && isCut(cellValue(r, ci))) large++
       if (replaceCell(r, ci, find)) n++
     })
-    const sk = skipped ? ` (skipped ${skipped} primary-key cell${skipped === 1 ? '' : 's'})` : ''
-    notify(n ? `Replaced in ${n} cell${n === 1 ? '' : 's'}${sk}` : skipped ? `Nothing replaced${sk}` : `"${find.text}" is not in the loaded rows`)
+    const left = [skipped && `${skipped} primary-key cell${skipped === 1 ? '' : 's'}`, large && `${large} large binary value${large === 1 ? '' : 's'}`].filter(Boolean).join(' and ')
+    const sk = left ? ` (skipped ${left})` : ''
+    notify(n ? `Replaced in ${n} cell${n === 1 ? '' : 's'}${sk}` : left ? `Nothing replaced${sk}` : `"${find.text}" is not in the loaded rows`)
   }
   const openFind = () => setFind((f) => f ?? newFind())
   const gridFind = (dir: 0 | 1 | -1) => (dir === 0 || !find ? openFind() : stepFind(dir))
@@ -634,11 +673,11 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     export: () => openExport(), import: () => (info.caps.NoEdit ? notify(cannot(info.driver, 'import rows')) : obj.Kind === 'table' ? setDlg('import') : notify('Only tables can be imported into')),
     copy_rows: () => copyRows('Plain'), copy_rows_as: () => setDlg('copyas'), copy_cells: copyCell, copy_cells_as: () => (selRow ? setDlg('cellsas') : notify('Select a cell first')), copy_column: () => copyColumn(),
     column_menu: () => { if (view === 'data' && res) headerAt(cc()) },
-    quick_look: () => { if (selRow) setCell({ row: selRow.key, col: res!.columns[cc()]?.name ?? res!.columns[0].name, readOnly: true }) },
+    quick_look: () => { if (selRow) openAt({ row: selRow.key, col: res!.columns[cc()]?.name ?? res!.columns[0].name, readOnly: true }) },
   }
   useEffect(() => { // manydb:cell: a plugin asks for the grid cursor's value (the TUI's Cell)
     if (!active) return
-    const h = (e: Event) => { if (selRow && res && view === 'data') (e as CustomEvent).detail.v = shown(selRow)[cc()] ?? '' }
+    const h = (e: Event) => { if (selRow && res && view === 'data') { const r = selRow, ci = cc(); (e as CustomEvent).detail.v = isCut(cellValue(r, ci)) ? wholeValue([r], [ci]).then((get) => get?.(r, ci) ?? '') : cellValue(r, ci) ?? '' } }
     window.addEventListener('manydb:cell', h)
     return () => window.removeEventListener('manydb:cell', h)
   })
@@ -699,7 +738,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       ] as ([string, () => void] | null)[]).filter((x): x is [string, () => void] => !!x)} />}
       {showBar && view === 'data' && <FilterBar menu={meta.menus?.filter_bar} sid={sid} obj={obj} value={filters} columns={meta.config.table.FilterColumnSort === 'name' ? [...colNames].sort((a, b) => a.localeCompare(b)) : colNames} operators={ops} onApply={change<FilterSet>(setFilters)} onExport={openExport} active={active} defaults={{ column: cfg<string>(meta, 'table', 'filterDefaultColumn', ''), operator: cfg<string>(meta, 'table', 'filterDefaultOperator', '') }} pk={cols.data?.find((c) => c.PK)?.Name} />}
       {find && view === 'data' && res && <FindBar value={find} columns={colNames2} editable={!!res.editable && !stale} onChange={setFind} onStep={stepFind} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
-      {(rowsQ.isFetching || cols.isLoading) && <div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] after:absolute after:inset-0 after:w-[40%] after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Loading rows" />}
+      {(rowsQ.isFetching || cols.isLoading || reading > 0) && <div className="relative h-[2px] -mb-[2px] z-[4] overflow-hidden bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] after:absolute after:inset-0 after:w-[40%] after:bg-accent after:animate-slide motion-reduce:after:animate-none motion-reduce:after:w-full motion-reduce:after:opacity-60" role="progressbar" aria-label="Loading rows" />}
       {!res && !loadErr && <div className="px-4 py-3 text-ink-2">Loading rows…</div>}
       {loadErr && <div className="px-4 py-3" role="alert">
         {downHint(loadErr.message) && <p className="m-0 mb-1.5 text-ink">{downHint(loadErr.message)}</p>}
@@ -777,14 +816,15 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
           <Boundary name="Row details" dialog onClose={() => setDetail(false)}>
           {detail && res && <RowDetail columns={res.columns} cells={selRow?.cells ?? []} edited={selRow ? editedAll[selRow.key] : undefined} rows={selRows.length} editable={!!res.editable && !stale && !!selRow && selRow.state !== 'deleted'}
             cursorCol={cc()} fieldQ={fieldQ} onFieldQ={setFieldQ} best={best} pretty={!!meta.config.table.AutoPrettyJSON} hasRow={!!selRow}
-            onSet={(col, v) => selRows.forEach((r) => onEdit(r.key, col, v))} onOpen={(col) => selRow && setCell({ row: selRow.key, col, readOnly: !res.editable || selRow.state === 'deleted' })} onClose={() => setDetail(false)} />}
+            onSet={(col, v) => selRows.forEach((r) => onEdit(r.key, col, v))} onOpen={(col) => selRow && openAt({ row: selRow.key, col, readOnly: !res.editable || selRow.state === 'deleted' })} onClose={() => setDetail(false)} />}
           </Boundary>
         </div>
       )}
       <Boundary name="The editor of this cell" note={KEPT} dialog onClose={() => setCell(null)}>
       {cell && res && (() => {
         const r = rows.find((x) => x.key === cell.row); const ci = res.columns.findIndex((c) => c.name === cell.col)
-        return r && ci >= 0 ? <CellEditor key={`${cell.row}:${cell.col}`} col={cell.col} readOnly={cell.readOnly} value={show(editedAll[r.key]?.[cell.col], r.cells[ci])}
+        const value = r && ci >= 0 ? show(editedAll[r.key]?.[cell.col], cell.whole ?? r.cells[ci]) : null
+        return r && ci >= 0 ? <CellEditor key={`${cell.row}:${cell.col}`} col={cell.col} readOnly={cell.readOnly || isCut(value)} value={value}
           imagePreview={cfg<boolean>(meta, 'table', 'imagePreview', true) !== false} decodeSpatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
           onDone={(v, move) => { setCell(null); if (v !== undefined) onEdit(cell.row, cell.col, v); if (move) nextCell(cell, move) }} /> : null
       })()}
