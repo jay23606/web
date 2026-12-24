@@ -77,6 +77,31 @@ test('a result of 500 columns draws the ones near the view, each under its heade
   await expect(cell(grid, 0, 3)).toHaveCount(0)
 })
 
+test('columns without a name, and two of one name: the result shows, and each column is sorted, copied, found and charted as itself', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await connect(page)
+  await runSQL(page, `select 1 as "", 20 as "", 3 as a, 'x' as a union all select 2, 10, 4, 'w'`)
+  const grid = page.getByRole('grid', { name: 'Query result' }).last(), head = (c: number) => grid.locator(`[data-h="${c}"]`)
+  const texts = (c: number) => grid.locator(`[data-rk] [data-c="${c}"]`).allTextContents()
+  await expect(cell(grid, 0, 1)).toHaveText('20')
+  await expect(head(1)).toHaveAttribute('title', /^\(no name\) \(2\)/)
+  for (const [c, sorted, line] of [[1, ['10', '20'], '2\t10\t4\tw'], [3, ['w', 'x'], '2\t10\t4\tw']] as const) { // the second of each pair
+    await head(c).click()
+    await expect(head(c)).toHaveAttribute('aria-sort', 'ascending')
+    await expect(head(c - 1)).not.toHaveAttribute('aria-sort')
+    expect(await texts(c)).toEqual(sorted)
+    await cell(grid, 0, 0).click()
+    await page.keyboard.press('Shift+End')
+    await page.keyboard.press('Control+d'); await page.keyboard.press('Shift+C') // the prefix, then copy_cells
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(line)
+    await head(c).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Copy all column values' }).click()
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(sorted.join('\n'))
+  }
+  await page.getByRole('button', { name: 'Chart', exact: true }).last().click()
+  await expect(page.getByRole('img', { name: 'Bar chart' })).toBeVisible()
+})
+
 test('a result of one column', async ({ page }) => {
   await connect(page)
   await runSQL(page, "select 'only' as c0")

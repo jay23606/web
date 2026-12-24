@@ -1,7 +1,7 @@
 // Run: node --test tests/failure.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { MANY_LINES, downHint, manyLines, saveFailed } from '../src/utils/failure.ts'
+import { MANY_LINES, downHint, manyLines, saveFailed, structureNote } from '../src/utils/failure.ts'
 
 const REFUSED = 'failed to connect to `user=a database=b`:\n\t127.0.0.1:5432 (127.0.0.1): dial error: dial tcp 127.0.0.1:5432: connect: connection refused'
 
@@ -26,6 +26,13 @@ test('a failed save says what became of the changes', () => {
   assert.equal(failed('wrong password', {}, 409), 'wrong password')
   assert.match(failed('Bad Gateway', {}, 502), /^It is not known/) // a proxy, not manydb
   assert.match(saveFailed(new TypeError('Failed to fetch')), /^It is not known[^]*Failed to fetch$/)
+})
+test('the structure page keeps what became of a change that was saved in part', () => {
+  const note = (body, status = 400) => structureNote(Object.assign(new Error('Error 1452: no'), { status, body }))
+  assert.equal(note({ partial: false }), '')
+  assert.equal(note({}, 409), '')
+  assert.match(note({ partial: true }), /^Only a part of your last change may have been saved\.[^]*\nError 1452: no$/)
+  assert.match(note({ partial: true, unknown: true }), /^It is not known whether/)
 })
 test('a text with thousands of lines is told apart', () => {
   assert.equal(manyLines('a\n'.repeat(MANY_LINES)), true)

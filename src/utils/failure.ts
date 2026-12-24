@@ -31,6 +31,15 @@ export function saveFailed(e: unknown, sent: { display: string }[] = []): string
   return 'Nothing was saved. Your changes are still here.\n' + text
 }
 
+// structureNote stays on the structure page when a change of the table was, or may be, saved in part: the page reads the table again, so the
+// edits are gone from it, and the dialog with the reason is closed soon.
+export function structureNote(e: unknown): string {
+  if (!mayHaveSaved(e)) return ''
+  const { body, message } = e as SaveError
+  const how = body?.partial && !body.unknown ? 'Only a part of your last change may have been saved.' : 'It is not known whether your last change was saved.'
+  return `${how} This is the table as it is now: make the rest of the change again.\n${message ?? String(e)}`
+}
+
 // reasonFirst turns "statement 2 (UPDATE …): the reason" around: a toast shows one line of it, and that line was all statement and no reason.
 function reasonFirst(msg: string, sent: { display: string }[]): string {
   for (const [i, s] of sent.entries()) {
