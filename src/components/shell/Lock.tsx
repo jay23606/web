@@ -25,13 +25,15 @@ export function Lock({ on, afterMins, ready = true, children }: { on: boolean; a
     window.addEventListener(LOCK_EVENT, h)
     return () => window.removeEventListener(LOCK_EVENT, h)
   }, [on])
-  // idle timer: any mouse or key activity restarts it
+  // idle timer: all input restarts it, the same that counts in the terminal (update in internal/ui/app.go): a return to the window and a paste
+  // from the menu too. After a sleep of the computer the timer can be late: input that comes after the time is over locks, it does not start anew.
   useEffect(() => {
     if (!on || locked || !afterMins) return
-    let t = setTimeout(() => setLocked(true), afterMins * 60_000)
-    const bump = () => { clearTimeout(t); t = setTimeout(() => setLocked(true), afterMins * 60_000) }
-    const ev = ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart']
-    ev.forEach((e) => window.addEventListener(e, bump, { passive: true }))
+    const ms = afterMins * 60_000, lock = () => setLocked(true)
+    let last = Date.now(), t = setTimeout(lock, ms)
+    const bump = () => { clearTimeout(t); if (Date.now() - last >= ms) return lock(); last = Date.now(); t = setTimeout(lock, ms) }
+    const ev = ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart', 'paste', 'focus']
+    ev.forEach((e) => window.addEventListener(e, bump, { passive: true })) // focus: only the window's own gets here, that of a field does not bubble
     return () => { clearTimeout(t); ev.forEach((e) => window.removeEventListener(e, bump)) }
   }, [on, locked, afterMins])
   useLayoutEffect(() => { // while locked no key reaches the page (keysLocked)
