@@ -445,6 +445,53 @@ test('a duplicated row holds the values of the original, also where the column h
   await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText("X'01FF'X'02FF' 42'1.5' X'01FF'X'02FF' 42'1.5' X'01FF'X'02FF'")
 })
 
+test('a duplicated row holds the values of the hidden columns too', async ({ page }) => {
+  await connect(page)
+  await runSQL(page, "CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, note, raw TEXT, nil TEXT DEFAULT 'd', age INT); INSERT INTO people VALUES (1, 'ann', 42, x'01ff', NULL, 30), (2, 'bob', 'second', 'NULL', 'e', 31)")
+  await expect(page.getByRole('tablist', { name: 'Results' }).last().getByRole('tab').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Refresh the list' }).click()
+  await item(page, 'people').click()
+  const table = page.getByRole('grid', { name: 'Table data' }), staged = page.getByRole('region', { name: 'Staged changes' })
+  await expect(table.getByRole('gridcell', { name: 'ann', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: /^Columns/ }).and(page.locator(':visible')).first().click()
+  for (const c of ['note', 'raw', 'nil']) {
+    await page.getByRole('checkbox', { name: c, exact: true }).uncheck()
+    await expect(table.getByRole('columnheader', { name: new RegExp(`^${c}`) })).toHaveCount(0)
+  }
+  await page.keyboard.press('Escape')
+  for (const v of ['ann', 'bob']) {
+    await table.getByRole('gridcell', { name: v, exact: true }).first().click()
+    await page.getByRole('button', { name: /^Duplicate/ }).and(page.locator(':visible')).first().click()
+    await expect(table.getByRole('gridcell', { name: v, exact: true })).toHaveCount(2)
+  }
+  await expect(staged).toContainText('note = 42')
+  await page.getByRole('button', { name: /^Send changes/ }).and(page.locator(':visible')).first().click()
+  await expect(page.getByText('Changes sent').first()).toBeVisible()
+  await runSQL(page, "SELECT group_concat(name || quote(note) || quote(raw) || quote(nil) || age, ' ') AS made FROM (SELECT * FROM people WHERE id > 2 ORDER BY id)")
+  await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText("ann42X'01FF'NULL30 bob'second''NULL''e'31")
+})
+
+test('a screen reader is told the cell of the cursor, its row and its column', async ({ page }) => {
+  const grid = await wideResult(page), named = async () => { const id = await grid.getAttribute('aria-activedescendant'); return id === null ? null : page.locator(`[id="${id}"]`).evaluate((c) => {
+    const head = c.closest('[role=grid]')!.querySelector(`[role=columnheader][aria-colindex="${c.getAttribute('aria-colindex')}"]`)
+    return { text: c.textContent, selected: c.getAttribute('aria-selected'), row: c.closest('[role=row]')!.getAttribute('aria-rowindex'), col: head!.textContent, header: head!.closest('[role=row]')!.getAttribute('aria-rowindex') }
+  }) }
+  await expect(grid).not.toHaveAttribute('aria-activedescendant')
+  await cell(grid, 0, 0).click()
+  await expect(grid).toBeFocused()
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowRight')
+  await expect.poll(named).toEqual({ text: '2_1', selected: 'true', row: '3', col: 'c1', header: '1' })
+  await page.keyboard.press('End') // a column that was not in the page before
+  await expect.poll(named).toEqual({ text: `2_${N - 1}`, selected: 'true', row: '3', col: `c${N - 1}`, header: '1' })
+  // each row has as many cells before its first column as the header has: that is how a reader finds the header of a cell
+  expect(await grid.evaluate((g) => [...g.querySelectorAll('[role=row]')].every((r) => r.children.length === g.querySelector('[role=row]')!.children.length))).toBe(true)
+  await expect(grid).toHaveAttribute('aria-rowcount', '41')
+  await grid.evaluate((g) => { g.scrollTop = 1e6 }) // the cursor's row leaves the page: no name of a cell that is not there
+  await expect(grid).not.toHaveAttribute('aria-activedescendant')
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(named).toMatchObject({ text: `3_${N - 1}`, row: '4' })
+})
+
 test('rows copied as CSV with Header are pasted without the line of names', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await connect(page)
@@ -454,11 +501,64 @@ test('rows copied as CSV with Header are pasted without the line of names', asyn
   await grid.getByRole('gridcell', { name: 'Bob', exact: true }).click({ modifiers: ['Shift'] })
   await page.keyboard.press('Control+d'); await page.keyboard.press('Alt+c') // copy rows as…
   await page.getByRole('dialog', { name: 'Copy as' }).getByRole('button', { name: 'CSV with Header', exact: true }).click()
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^id,name,email,city\n1,Ann/)
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^id,name,email,city\n[12],.*\n[12],/) // either order: an earlier test may have left the table sorted
   await expect(grid).toBeFocused()
   await page.keyboard.press('Control+d'); await page.keyboard.press('v') // paste rows
   await expect(staged).toBeVisible()
   await expect(grid.getByRole('gridcell', { name: 'Ann', exact: true })).toHaveCount(2)
   await expect(grid.getByRole('gridcell', { name: 'Bob', exact: true })).toHaveCount(2)
   await expect(grid.getByRole('gridcell', { name: 'name', exact: true })).toHaveCount(0)
+})
+
+test('the Json view of a page of large documents colours only what is near the view, and holds the text of all', async ({ page }) => {
+  const doc = (i: number) => JSON.stringify({ _id: i, mark: `document-${i}`, items: Array.from({ length: 170 }, (_, n) => ({ n, text: 'item <b>', ok: true, none: null })) })
+  await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) s.caps.Document = true; await r.fulfill({ response: a, json: s }) })
+  await page.route(/\/rows$/, async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), docs: Array.from({ length: 300 }, (_, i) => doc(i)) } }) })
+  await connect(page)
+  await item(page, 'customers').dblclick()
+  await page.getByRole('button', { name: 'View', exact: true }).last().click()
+  await page.getByRole('menuitemradio', { name: 'JSON' }).click()
+  const view = page.locator('[data-ctx=json]'), docs = view.locator('pre')
+  await expect(docs).toHaveCount(300)
+  await expect(docs.first().locator('span').first()).toBeVisible()
+  expect(await view.locator('span').count()).toBeLessThan(20_000) // all of them: 408,000
+  expect(await view.evaluate((v) => v.textContent!.includes('"document-299"'))).toBe(true)
+
+  await view.evaluate((v) => { v.scrollTop = v.scrollHeight })
+  await expect(docs.last().locator('span').first()).toBeAttached()
+  await expect(docs.first().locator('span')).toHaveCount(0) // the ones left behind go back to plain text
+  // a selection that starts here keeps its ends while the page scrolls on
+  await docs.last().evaluate((el) => { const s = getSelection()!; s.removeAllRanges(); s.setBaseAndExtent(el.querySelector('span')!.firstChild!, 1, el.previousElementSibling!.lastChild!, 0) })
+  const text = () => page.evaluate(() => getSelection()!.toString())
+  const before = await text()
+  await view.evaluate((v) => { v.scrollTop = 0 })
+  await expect(docs.first().locator('span').first()).toBeVisible()
+  expect(await text()).toBe(before)
+})
+
+test('a sort the server refuses leaves the rows as they were, and a saved one does not lock the table', async ({ page }) => {
+  // stands for InfluxQL, which sorts by time only, and CQL
+  await page.route(/\/rows$/, (r) => (r.request().postDataJSON().sort.some((s: { Column: string }) => s.Column === 'city') ? r.fulfill({ status: 400, json: { error: 'this server cannot sort by city' } }) : r.fallback()))
+  await connect(page)
+  await item(page, 'customers').dblclick()
+  const grid = page.getByRole('grid').last(), head = (name: string) => grid.getByRole('columnheader', { name })
+  try {
+    await head('name').click(); await expect(head('name')).toHaveAttribute('aria-sort', 'ascending')
+    await head('name').click(); await expect(head('name')).toHaveAttribute('aria-sort', 'descending')
+    await expect(cell(grid, 0, 1)).toHaveText('Dee <b>')
+    await head('city').click()
+    await expect(page.getByText('Not sorted by city: this server cannot sort by city')).toBeVisible()
+    await expect(cell(grid, 0, 1)).toHaveText('Dee <b>')
+    await expect(head('name')).toHaveAttribute('aria-sort', 'descending')
+
+    const state = page.waitForRequest((r) => r.url().includes('/state/table') && r.method() === 'GET')
+    await page.route(/\/state\/table\?/, async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), sort: [{ Column: 'city', Desc: false }] } }) })
+    await page.reload(); await state
+    const put = page.waitForRequest((r) => r.url().includes('/state/table') && r.method() === 'PUT' && Array.isArray(r.postDataJSON().sort))
+    await expect(page.getByText('Not sorted by city: this server cannot sort by city')).toBeVisible()
+    await expect(cell(grid, 0, 1)).toHaveText('Ann')
+    expect((await put).postDataJSON().sort).toEqual([])
+  } finally { // the next test finds the table without a sort
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  }
 })

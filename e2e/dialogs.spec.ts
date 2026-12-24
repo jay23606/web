@@ -94,7 +94,7 @@ test('long account names wrap: every button of a user stays inside the dialog', 
   const user = (Name: string, Host: string) => ({ Name, Host, Attrs: ['SELECT', 'REPLICATION SLAVE', 'CREATE TEMPORARY TABLES'], Grants: [{ Object: 'warehouse_production.customer_order_line_items', Privs: ['SELECT', 'INSERT', 'UPDATE'] }] })
   await page.route(/\/users$/, (r) => r.fulfill({ json: { supported: true, users: [user('mysql.infoschema', 'localhost'), user('reporting_readonly_analytics_eu_w', 'worker-17.internal.analytics.example.com'), user('n'.repeat(63), '%')] } }))
   await connect(page)
-  await key(page, 'u')
+  await anything(page, 'User management') // not its key: a query tab the workspace restored has that key too
   const dialog = page.getByRole('dialog', { name: 'Users', exact: true })
   await expect(dialog.getByRole('button', { name: /^Drop: / })).toHaveCount(3)
   for (const width of [1440, 1280, 1024, 800]) {
@@ -138,4 +138,54 @@ test('a restore is asked about: no number of Enters in the File field runs it', 
   await dialog.getByRole('button', { name: 'Restore', exact: true }).click()
   await asked.getByRole('button', { name: 'Restore', exact: true }).click()
   await expect.poll(runs).toBe(1)
+})
+
+test('a change that is being sent is not closed away, and Cancel stops it', async ({ page }) => {
+  // the server's answers are played: nothing here waits for a lock, and nothing is saved
+  let answer: ((cancelled: boolean) => void) | undefined, stops = 0
+  await page.route(/\/sessions\/[^/]+\/apply$/, async (r) => {
+    const cancelled = await new Promise<boolean>((done) => { answer = done })
+    return cancelled ? r.fulfill({ status: 400, json: { error: 'context canceled', partial: false, unknown: false, cancelled: true } }) : r.fulfill({ json: { ok: true } })
+  })
+  await page.route(/\/apply\/cancel$/, (r) => { stops++; return r.fulfill({ json: null }) })
+  await connect(page)
+  await page.getByRole('treeitem', { name: 'customers', exact: true }).last().click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), staged = page.getByRole('region', { name: 'Staged changes' })
+  await grid.getByRole('gridcell', { name: 'Ann', exact: true }).dblclick()
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Value of name' }).fill('Unsent')
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
+
+  // the preview
+  await staged.getByRole('button', { name: 'Preview SQL' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Send 1 statement?' })
+  await dialog.getByRole('button', { name: 'Send changes' }).click()
+  await expect(dialog.getByRole('button', { name: 'Sending…' })).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await page.mouse.click(5, 400) // beside the dialog
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('Still sending: it may be waiting for a lock')).toBeVisible()
+  expect(stops).toBe(0)
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(dialog.getByRole('button', { name: 'Cancelling…' })).toBeDisabled()
+  expect(stops).toBe(1)
+  answer!(true)
+  await expect(dialog.getByRole('alert')).toHaveText('Cancelled: nothing was saved. Your changes are still here.')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
+  // the bar under the grid, without a dialog
+  await staged.getByRole('button', { name: 'Send changes' }).click()
+  await expect(staged.getByRole('button', { name: 'Sending…' })).toBeDisabled()
+  await expect(staged.getByText('Nothing is sent until')).toHaveCount(0)
+  await expect(staged.getByRole('button', { name: 'Discard all' })).toHaveCount(0)
+  await expect(staged.getByText('Still sending: it may be waiting for a lock')).toBeVisible()
+  await grid.focus()
+  await key(page, 'Backspace') // the key of Discard
+  await expect(page.getByText('A change is still being sent.')).toBeVisible()
+  await staged.getByRole('button', { name: 'Cancel', exact: true }).click()
+  expect(stops).toBe(2)
+  answer!(false) // it was through before the server heard of it
+  await expect(page.getByText('Changes sent', { exact: true })).toBeVisible()
+  await expect(staged).toHaveCount(0)
 })
