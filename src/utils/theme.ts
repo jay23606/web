@@ -1,7 +1,7 @@
 import type { Meta } from './api'
 
 // config [theme.colors] keys and the CSS variables they set; the syntax keys reach the SQL editor through cmtheme.ts.
-const VARS: Record<string, string[]> = { accent: ['--accent'], error: ['--del'], ok: ['--new'], warn: ['--edit'], dim: ['--ink-2'], border: ['--rule-2'], selection: ['--raised'], keyword: ['--syn-keyword'], string: ['--syn-string'], number: ['--syn-number'], comment: ['--syn-comment'],
+const VARS: Record<string, string[]> = { accent: ['--accent'], accent_text: ['--accent-ink'], error: ['--del'], ok: ['--new'], warn: ['--edit'], dim: ['--ink-2'], border: ['--rule-2'], selection: ['--raised'], keyword: ['--syn-keyword'], string: ['--syn-string'], number: ['--syn-number'], comment: ['--syn-comment'],
   // the surfaces TablePlus themes; each falls back to the palette when unset (styles.css reads var(--x, fallback))
   // a Ghostty theme also sets the text and the page surfaces (the server adds canvas, panel, rule and faint for it)
   fg: ['--ink'], canvas: ['--canvas'], panel: ['--panel'], rule: ['--rule'], faint: ['--ink-3'], syn_fn: ['--syn-fn'], syn_type: ['--syn-type'],

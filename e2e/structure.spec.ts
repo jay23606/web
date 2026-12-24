@@ -140,3 +140,23 @@ test('a new table starts with a type of the engine, although the list of types a
   await expect(page.getByLabel('Column 1 name')).toHaveValue('key')
   await expect(page.getByLabel('Column 2 type')).toHaveValue('INTEGER')
 })
+
+test('A structure change that was saved in part leaves a note on the page until Reload', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await item(page, 'customers').click()
+  await page.getByRole('button', { name: 'View', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: 'Structure' }).click()
+  const second = page.getByLabel('Column 2 name'), was = await second.inputValue()
+  await second.fill('draft')
+  await page.route('**/apply', (r) => r.fulfill({ status: 400, json: { error: 'statement 2 (ALTER TABLE x): no', partial: true, unknown: false } }))
+  await button(page, 'Preview changes').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Send changes' }).click()
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('A part of the changes may have been saved')
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(second).toHaveValue(was) // the table as it is now
+  await expect(page.getByRole('alert')).toContainText('Only a part of your last change may have been saved.')
+  await expect(page.getByRole('alert')).toContainText('statement 2 (ALTER TABLE x): no')
+  await button(page, 'Reload').click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})

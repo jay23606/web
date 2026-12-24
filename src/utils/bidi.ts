@@ -43,5 +43,12 @@ export function sqlParts(sql: string, dialect?: string): { text: string; apart: 
   return out
 }
 
+// ownWay: a value that is read from its own side (dir="auto"). JSON is not: its brackets, keys and signs stand from left to right.
+export const ownWay = (v: string) => !/^\s*[[{]/.test(v) && hasRtl(v.slice(0, 200))
+
+// hardToType: a plain text box would show this value as another one. It obeys the characters that reorder text, and draws a right-to-left
+// key of a JSON text and its value as one run.
+export const hardToType = (v: string) => /[\u202a-\u202e\u2066-\u2069]/.test(v) || (/^\s*[[{]/.test(v) && hasRtl(v))
+
 // apart does the same for a value or name inside a plain string (a tooltip, a line put together from several), with the characters for it
 export const apart = (s: string) => (hasRtl(s) ? `\u2068${s}\u2069` : s)
