@@ -1,6 +1,7 @@
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { liveSort, sortBack, tableStateBody } from '../../utils/tablestate'
+import { saver } from '../../utils/draft'
 import { api, ApiError, beacon, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { PlanDialog, confirm } from '../shell/Dialogs'
 import { SENDING, WAITING, useSend } from '../../hooks/useSend'
@@ -147,12 +148,15 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     }
     if (saved.isError && !ready) setReady(true)
   }, [saved.isSuccess, saved.isError, saved.data, ready, cols.isSuccess, cols.isError])
-  useEffect(() => {
-    if (!ready) return
-    // widths are sent only after a drag: absent, the saved ones (the TUI's too) are kept
-    const t = setTimeout(() => api('PUT', '/state/table' + stateQ, tableStateBody({ hidden, filters, showBar, sort, sortChosen: sortChosen.current, widths, widthsChosen: resized.current })).catch(() => {}), 500)
-    return () => clearTimeout(t)
-  }, [ready, hidden, filters, showBar, sort, widths, stateQ])
+  // widths are sent only after a drag: absent, the saved ones (the TUI's too) are kept
+  const saveState = useRef(() => {}); saveState.current = () => { api('PUT', '/state/table' + stateQ, tableStateBody({ hidden, filters, showBar, sort, sortChosen: sortChosen.current, widths, widthsChosen: resized.current })).catch(() => {}) }
+  const state = useRef(saver(() => saveState.current(), 500))
+  useEffect(() => { if (ready) state.current.touch() }, [ready, hidden, filters, showBar, sort, widths, stateQ])
+  useEffect(() => { // a change made just before the tab is closed, or the page left, is saved too
+    const flush = () => state.current.flush()
+    window.addEventListener('pagehide', flush)
+    return () => { window.removeEventListener('pagehide', flush); flush() }
+  }, [])
   const CELL_PX = 8 // shortcut: a terminal cell is taken as 8px, so widths round-trip with the TUI without a font measurement
   const pxWidths = useMemo(() => Object.fromEntries(Object.entries(widths).map(([k, v]) => [k, v * CELL_PX])), [widths])
   const onResize = (col: string, px: number | null) => { resized.current = true; setWidths((w) => { const n = { ...w }; if (px === null) delete n[col]; else n[col] = Math.max(4, Math.min(120, Math.round(px / CELL_PX))); return n }) }

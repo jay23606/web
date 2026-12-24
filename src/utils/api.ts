@@ -90,10 +90,12 @@ const reach = (path: string, init: RequestInit) => fetch('/api' + path, init).ca
 export function troubled(d: any) { if (d?.trouble) setTimeout(() => window.dispatchEvent(new CustomEvent('manydb:trouble', { detail: d.trouble })), 100) }
 
 async function send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> {
+  const sent = body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body)
   const res = await reach(path, {
     method, signal,
+    keepalive: method === 'PUT' && path.startsWith('/state/table?') && typeof sent === 'string' && sent.length < 16_000, // sent also when the page is just being left; browsers refuse more than 64 KB
     headers: { Authorization: 'Bearer ' + token(), ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...placeHeaders(path), ...headers },
-    body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
+    body: sent,
   })
   const tag = res.headers.get('ETag')
   if (tag && method === 'GET') etags[path] = tag
