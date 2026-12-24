@@ -93,8 +93,8 @@ test('every ? of several statements has its own field and its own value', async 
   await type(page, 'insert into scoped values (?);\ninsert into scoped values (? + 1);\nselect :other') // the last one opens the dialog on the format of the settings
   await page.keyboard.press('ControlOrMeta+a')
   await fill(page)
-  await dialog.getByRole('combobox', { name: 'Parameter format' }).click()
-  await page.getByRole('option', { name: /by position/ }).click()
+  await dialog.getByRole('button', { name: 'Parameter format' }).click()
+  await page.getByRole('menuitemradio', { name: /by position/ }).click()
   await dialog.getByRole('group', { name: 'insert into scoped values (?)', exact: true }).getByLabel('1', { exact: true }).fill('10')
   await dialog.getByRole('group', { name: 'insert into scoped values (? + 1)', exact: true }).getByLabel('2', { exact: true }).fill('20')
   await settled(page, () => page.keyboard.press('Enter'))
