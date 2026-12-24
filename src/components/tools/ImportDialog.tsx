@@ -40,7 +40,7 @@ const FILES = /\.(csv|tsv|txt|json|sql|parquet|pq|gz)$/i
 const sourceOf = (file: string) => (/\.json(\.gz)?$/i.test(file) ? 'json' : /\.sql(\.gz)?$/i.test(file) ? 'sql' : /\.(parquet|pq)$/i.test(file) ? 'parquet' : 'csv')
 
 // `file` starts the dialog with a file dropped on the table (the drop zones live in the grid and the sidebar).
-export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, notify }: { sid: string; table: ObjRef; file?: File; onClose: () => void; onDone: () => void; notify: (m: string) => void }) {
+export function ImportDialog({ sid, table: ref, file: dropped, onClose, before, onDone, notify }: { sid: string; table: ObjRef; file?: File; onClose: () => void; before?: () => Promise<boolean>; onDone: () => void; notify: (m: string) => void }) {
   const base = `/sessions/${sid}`
   const [file, setFile] = useState<File | null>(dropped ?? null)
   const [fileName, setFileName] = useState(dropped?.name ?? '')
@@ -107,7 +107,9 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
   }
   const start = async (confirmed: boolean) => {
     if (startingRef.current) return
-    startingRef.current = true; setStarting(true); setJobId(''); setJob(null)
+    startingRef.current = true
+    if (before && !(await before())) { startingRef.current = false; return }
+    setStarting(true); setJobId(''); setJob(null)
     setErr(''); askNotify()
     try {
       const r = await api<{ job: string }>('POST', `${base}/import`, upload({ source, header, delimiter, encoding, null_as: nullAs || undefined, empty_is_null: emptyNull, keep_formula_quote: keepQuote, createTable: create, ref: target, mapping: source === 'sql' ? undefined : mapping, confirmed, password }, file!))

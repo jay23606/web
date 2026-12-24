@@ -152,7 +152,8 @@ export function On({ sid, text }: { sid: string; text?: string }) {
 // PlanDialog previews statements the server planned and applies them. The server re-checks the
 // safe-mode gate on apply, so a wrong password or missing confirmation comes back as a 409 here.
 // Until that answer is there the dialog stays: closing it would look like a cancel, and only Cancel (useSend) stops the change.
-export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: string; plan: Plan; onClose: () => void; onApplied: () => void; onFailed?: (e: unknown) => void }) {
+// before is a last question: nothing is sent unless it answers true.
+export function PlanDialog({ sid, plan, onClose, before, onApplied, onFailed }: { sid: string; plan: Plan; onClose: () => void; before?: () => Promise<boolean>; onApplied: () => void; onFailed?: (e: unknown) => void }) {
   const [password, setPassword] = useState('')
   const [err, setErr] = useState('')
   const { send: apply, stop, sending } = useSend(sid, setErr), busy = !!sending
@@ -160,6 +161,7 @@ export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: s
   const sql = plan.statements.map((s) => s.display).join('\n')
   const send = async () => {
     setErr('')
+    if (before && !(await before())) return
     try { await apply(plan.planId, password) } catch (e) { setErr(saveFailed(e)); onFailed?.(e); return }
     sent()
     onApplied()

@@ -2,7 +2,7 @@ import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { liveSort, sortBack, tableStateBody } from '../../utils/tablestate'
 import { saver } from '../../utils/draft'
-import { api, ApiError, beacon, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
+import { api, ApiError, beacon, clip, qs, recentKey, sameRef, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { PlanDialog, confirm } from '../shell/Dialogs'
 import { WAITING, useSend } from '../../hooks/useSend'
 import { Select } from '../shell/Select'
@@ -26,7 +26,7 @@ import { ImportDialog } from '../tools/ImportDialog'
 import { PageDialog } from './PageDialog'
 import { pageBefore } from '../../utils/paging'
 import { SetValueDialog } from './SetValueDialog'
-import { discardQuestion, dupVals, emptyPend, insertsBody, leftOver, lostSources, moveSources, pendCount, rowsAway, rowsText, savedPart, selectedRows, takeStep, toggleMarks, wholeRows, type Insert, type Pend, type Step } from '../../utils/pending'
+import { DROP_ROW_EDITS, discardQuestion, droppedEdits, dupVals, emptyPend, goneColumns, insertsBody, leftOver, lostSources, moveSources, pendCount, rowsAway, rowsText, savedPart, selectedRows, takeStep, toggleMarks, wholeRows, withoutColumns, type Insert, type Pend, type Step } from '../../utils/pending'
 import { SortDialog } from './SortDialog'
 import { TabMenu } from '../shell/TabMenu'
 import { Tree } from './Tree'
@@ -252,6 +252,13 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }
   const { send: apply, stop, hold: holdSend, blocked, sending } = useSend(sid, notify)
   const guard = async () => !blocked() && (pending === 0 || (await confirm('Discard pending changes?', undefined, 'Discard')))
+  // asked before a structure change, a bulk update or an import runs: the rows are read again after it
+  const dropFirst = async () => { if (!(await guard())) return false; if (pending) clearPending(); return true }
+  useEffect(() => { // the workspace asked about them, for something of its own that reads the rows again
+    const on = (e: Event) => { if (sameRef((e as CustomEvent<ObjRef>).detail, obj)) clearPending() }
+    window.addEventListener(DROP_ROW_EDITS, on)
+    return () => window.removeEventListener(DROP_ROW_EDITS, on)
+  }, [obj]) // eslint-disable-line react-hooks/exhaustive-deps
   // the columns are read again too: the structure draft starts from them, so unsent structure changes are asked about
   const reload = async () => { if (blocked()) return; if (structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; if (await guard()) { clearPending(); setStructNote(''); setNonce((n) => n + 1); cols.refetch() } }
   const change = <T,>(set: (v: T) => void) => async (v: T) => { if (await guard()) { clearPending(); setOffset(0); set(v) } }
@@ -302,9 +309,12 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     else { setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k]) => keyed.byKey.has(k)))); setDeletes((d) => new Set([...d].filter((k) => keyed.byKey.has(k)))) }
     const src = moveSources(inserts, (k) => (keyed.hasKey && keyed.byKey.has(k) ? k : undefined))
     if (src.lost) setInserts(src.inserts)
-    if (gone || src.lost) { hist.current = []; undone.current = [] }
+    const noCol = info.caps.Document ? [] : goneColumns({ edits, deletes, inserts }, [...res.columns.map((c) => c.name), ...hidden]) // a document may just lack the field; a copied row has the hidden columns too
+    if (noCol.length) { setEdits((e) => withoutColumns(e, noCol)); setInserts((l) => l.map((n) => ({ ...n, vals: withoutColumns({ v: n.vals }, noCol).v ?? {} }))) }
+    if (gone || src.lost || noCol.length) { hist.current = []; undone.current = [] }
     if (src.lost) notify(lostSources(src.lost))
-    if (gone) notify('The table was reloaded: pending changes to rows that moved or are gone were dropped')
+    const why = droppedEdits(gone, noCol)
+    if (why) notify(why)
   }, [res, stale]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows: GridRow[] = useMemo(() => {
@@ -447,7 +457,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     sent.current = now
     try { return await api<Plan>('POST', `${base}/plan`, body()) } catch (e) { if (readAgain(e)) { setNonce((n) => n + 1); notify(READ_AGAIN) } else notify(e instanceof Error ? e.message : String(e)); return null }
   }
-  // only the grid's own commit sends the staged edits; a plan from a tool (bulk update, column edit, move column) leaves them staged
+  // only the grid's own commit sends the staged edits; before a plan from a tool (bulk update, column edit, move column) they are asked about
   const applied = (own: boolean) => {
     setPlan(null); setStructNote('')
     if (!own && renamed.current) { onRenamed?.(renamed.current); return notify(`Renamed to ${renamed.current}`) }
@@ -457,7 +467,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       clearPending(); setPend(p) // what was changed while the rest was on its way is still to send
       return notify(late ? 'Changes sent. A new row was changed while it was being sent: that change is not in it' : pendCount(p) ? 'Changes sent, except what you changed since' : 'Changes sent')
     }
-    notify(pending > 0 ? 'Change applied. Your staged changes were kept; review them, they were made against the earlier data' : 'Change applied')
+    notify('Change applied')
   }
   const previewSql = async () => { if (blocked()) return; const p = await makePlan(); if (p) ownPlan(p) }
   const commit = () => holdSend(send)
@@ -843,9 +853,9 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       </Boundary>
       <Boundary name="This dialog" note={KEPT} dialog onClose={() => { setColForm(null); setPlan(null); setDlg(''); setHmenu(null); setCmenu(null) }}>
       {colForm && <ColumnDialog sid={sid} obj={obj} col={colForm} onPlan={toolPlan} onClose={() => setColForm(null)} />}
-      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => applied(planOwn)} onFailed={(e) => failed(e, planOwn)} />}
+      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} before={planOwn ? undefined : dropFirst} onApplied={() => applied(planOwn)} onFailed={(e) => failed(e, planOwn)} />}
       {dlg === 'export' && <ExportDialog sid={sid} dialect={info.caps.Dialect} notify={notify} onClose={() => setDlg('')} source={{ mode: 'table', ref: obj, filters: expFilters ?? filters, sort, columns: hidden.length ? visible : [], limit: expFilters ? 0 : limit, offset: expFilters ? 0 : offset }} />}
-      {dlg === 'import' && <ImportDialog sid={sid} table={obj} notify={notify} onClose={() => setDlg('')} onDone={() => setNonce((n) => n + 1)} />}
+      {dlg === 'import' && <ImportDialog sid={sid} table={obj} notify={notify} onClose={() => setDlg('')} before={dropFirst} onDone={() => setNonce((n) => n + 1)} />}
       {hmenu && <ItemMenu x={hmenu.x} y={hmenu.y} label={`Column ${hmenu.col}`} onClose={() => setHmenu(null)} items={menuItems(listOf(meta.menus, 'header'), {}).filter((it) => it.action !== 'show_all_columns' || hidden.length > 0)} onPick={(it) => colAct(it.action, hmenu.col)} />}
       {cmenu && <ItemMenu x={cmenu.x} y={cmenu.y} label="Cell menu" onClose={() => setCmenu(null)} items={menuItems(listOf(meta.menus, 'grid'), { editable: !!res?.editable && !stale, caps: info.caps })} onPick={(it) => { const f = keyActions[it.action]; if (f) f(); else notify(`${it.label}: not available here`) }} />}
       {dlg === 'setvalue' && selRows.length > 0 && res && <SetValueDialog sid={sid} schema={obj.Schema} dialect={info.caps.Dialect} onClose={() => setDlg('')}

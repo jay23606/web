@@ -183,3 +183,105 @@ test('A structure change that was saved in part leaves a note on the page until 
   await button(page, 'Reload').click()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
+
+test('a structure change, a bulk update and an import ask about unsent row edits first', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.goto('/')
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
+  await expect(item(page, 'customers')).toBeVisible()
+  await runSQL(page, "CREATE TABLE asked (id INTEGER PRIMARY KEY, name TEXT, city TEXT); INSERT INTO asked VALUES (1, 'one', 'Oslo'), (2, 'two', 'Oslo')")
+  await page.getByRole('button', { name: 'Refresh the list' }).click()
+  await item(page, 'asked').click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), staged = page.getByRole('region', { name: 'Staged changes' }), ask = page.getByRole('dialog').filter({ hasText: 'Discard pending changes?' })
+  const shows = (name: string) => expect(grid.getByRole('gridcell', { name, exact: true }).first()).toBeVisible()
+  const view = async (name: string) => { await page.getByRole('button', { name: 'View', exact: true }).click(); await page.getByRole('menuitemradio', { name }).click() }
+  const edit = async (from: string, to: string) => {
+    await grid.getByRole('gridcell', { name: from, exact: true }).first().dblclick()
+    await page.getByRole('textbox', { name: /^Value of / }).fill(to)
+    await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(staged).toContainText(to)
+  }
+  // Cancel sends nothing and keeps the edit; Discard drops it and goes on
+  const both = async (send: () => Promise<void>, sent: string) => {
+    let calls = 0
+    const count = (r: { url: () => string; method: () => string }) => { if (r.method() === 'POST' && /\/(apply|import)$/.test(r.url())) calls++ }
+    page.on('request', count)
+    await send()
+    await ask.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(ask).toHaveCount(0)
+    expect(calls).toBe(0)
+    await send()
+    await ask.getByRole('button', { name: 'Discard', exact: true }).click()
+    await expect(page.getByText(sent, { exact: true })).toBeVisible()
+    page.off('request', count)
+  }
+  const sendPlan = () => page.getByRole('dialog').getByRole('button', { name: 'Send changes' }).click()
+
+  await shows('one')
+  await edit('one', 'edit1')
+  await view('Structure')
+  await page.getByLabel('Column 2 name').fill('title')
+  await button(page, 'Preview changes').click()
+  await both(sendPlan, 'Change applied')
+  await view('Data')
+  await expect(grid.getByRole('columnheader', { name: /title/ })).toBeVisible()
+  await expect(staged).toHaveCount(0)
+
+  await grid.getByRole('gridcell', { name: 'Oslo', exact: true }).first().click()
+  await page.keyboard.press('Control+d'); await page.keyboard.press('x') // the filter on this cell
+  await edit('one', 'edit2')
+  await page.getByRole('button', { name: 'More actions', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^Bulk update/ }).click()
+  const bulk = page.getByRole('dialog', { name: 'Bulk update asked' })
+  await bulk.getByLabel('Value 1').fill('bulk')
+  await bulk.getByRole('button', { name: /Preview/ }).click()
+  await both(sendPlan, 'Change applied')
+  await expect(staged).toHaveCount(0)
+  await shows('bulk')
+
+  await edit('bulk', 'edit3')
+  await page.getByRole('button', { name: 'More actions', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^Import/ }).click()
+  const load = page.getByRole('dialog', { name: 'Import into asked' }), start = async () => { await load.getByRole('button', { name: 'Import', exact: true }).click() }
+  await load.getByLabel('File', { exact: true }).setInputFiles({ name: 'in.csv', mimeType: 'text/csv', buffer: Buffer.from('id,title,city\n3,three,Oslo\n') })
+  await both(start, 'Processed 1 row')
+  await expect(staged).toHaveCount(0)
+  await shows('three')
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click()
+
+  await edit('three', 'edit4') // the same for a file that is dropped on the table
+  await page.evaluate(() => {
+    const dt = new DataTransfer(); dt.items.add(new File(['id,title,city\n4,four,Oslo\n'], 'in.csv'))
+    document.querySelector('[role=grid]')!.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }))
+  })
+  await both(start, 'Processed 1 row')
+  await expect(staged).toHaveCount(0)
+  await shows('four')
+
+  await edit('four', 'edit5') // a column that goes in a query tab: its value is dropped and named, at the next reload
+  await runSQL(page, 'ALTER TABLE asked RENAME COLUMN title TO label')
+  await page.getByRole('tab', { name: /^asked/ }).click()
+  await page.keyboard.press('Control+d'); await page.keyboard.press('r')
+  await expect(page.getByText('pending values of title were dropped', { exact: false })).toBeVisible()
+  await expect(staged).toHaveCount(0)
+
+  for (const [op, name, sent] of [['Truncate', 'four', 'Changes sent'], ['Delete', 'one', 'Changes sent. The tab of asked2 is closed.']]) { // these take the rows
+    if (op === 'Delete') {
+      await runSQL(page, "CREATE TABLE asked2 (id INTEGER PRIMARY KEY, title TEXT); INSERT INTO asked2 VALUES (1, 'one')")
+      await page.getByRole('button', { name: 'Refresh the list' }).click()
+      await item(page, 'asked2').click()
+    }
+    const table = op === 'Delete' ? 'asked2' : 'asked'
+    await edit(name, 'edit6')
+    await both(async () => {
+      if (await page.getByRole('dialog').count() === 0) {
+        await item(page, table).click({ button: 'right' })
+        await page.getByRole('menuitem', { name: new RegExp(`^${op}`) }).click()
+        await page.getByRole('dialog').getByRole('textbox').fill(table)
+        await page.keyboard.press('Enter')
+      }
+      await sendPlan()
+    }, sent)
+  }
+  await expect(page.getByRole('tab', { name: /^asked2/ })).toHaveCount(0)
+})
