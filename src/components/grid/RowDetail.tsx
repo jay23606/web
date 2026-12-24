@@ -6,6 +6,8 @@ import { reformat } from '../../utils/jsonText'
 import { keepBreaks } from '../../utils/lineBreaks'
 import { manyLines } from '../../utils/failure'
 import { isLarge } from '../../utils/binary'
+import { hardToType, ownWay } from '../../utils/bidi'
+import { markOrder } from '../../utils/visible'
 import { Icon } from '../shell/Icon'
 import { Splitter } from '../shell/Splitter'
 
@@ -37,7 +39,7 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
   const hitRef = useRef<HTMLDivElement | null>(null)
   const under = useRef<HTMLPreElement>(null) // the coloured copy of a JSON value being edited
   useEffect(() => { hitRef.current?.scrollIntoView({ block: 'nearest' }) }, [follow, best])
-  const begin = (name: string, val: string | null) => { if (!editable) return; if (manyLines(val) || isLarge(val)) return onOpen(name); setEditing(name); setDraft(val ?? '') }
+  const begin = (name: string, val: string | null) => { if (!editable) return; if (manyLines(val) || isLarge(val) || hardToType(val ?? '')) return onOpen(name); setEditing(name); setDraft(val ?? '') }
   const commit = (name: string, val: string | null) => { setEditing(null); const v = keepBreaks(val ?? '', draft); if (v !== (val ?? '')) onSet(name, v) }
   const quick = (name: string, v: Val) => { setEditing(null); onSet(name, v) }
   return (
@@ -53,9 +55,9 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
           const val = show(ed, cells[i])
           const open = editing === c.name
           return (
-            <div key={c.name} ref={hit ? hitRef : undefined} className={`pl-3.5 pr-2.5 py-[7px] border-b border-hair ${editable && !open ? 'cursor-pointer' : ''} ${ed !== undefined ? 'shadow-[inset_2px_0_0_var(--edit)]' : ''} ${hit ? 'bg-tint' : editable && !open ? 'hover:bg-hover' : ''}`}
+            <div key={c.name} ref={hit ? hitRef : undefined} aria-current={hit || undefined} data-edited={ed !== undefined ? '' : undefined} className={`pl-3.5 pr-2.5 py-[7px] border-b border-hair ${editable && !open ? 'cursor-pointer' : ''} ${ed !== undefined ? 'shadow-[inset_2px_0_0_var(--edit)]' : ''} ${hit ? 'bg-tint' : editable && !open ? 'hover:bg-hover' : ''}`}
               onClick={() => !open && begin(c.name, val)} title={editable && !open ? 'Click to edit' : undefined}>
-              <div className="font-mono text-small text-ink-2 min-h-6 flex items-center gap-[5px]">{c.pk && <Icon n="key" size={8} className="text-accent-ink" />}<span className="font-medium wrap-anywhere">{c.name}</span><span className="text-ink-3 text-caption flex-1 min-w-0 ml-[3px] truncate">{c.type}</span>
+              <div className="font-mono text-small text-ink-2 min-h-6 flex items-center gap-[5px]">{c.pk && <Icon n="key" size={8} className="text-accent-ink" />}<span className="font-medium wrap-anywhere"><bdi>{markOrder(c.name)}</bdi></span><span className="text-ink-3 text-caption flex-1 min-w-0 ml-[3px] truncate">{c.type}</span>
                 {editable && <button className="btn-ghost btn-icon" aria-label={`Open ${c.name} in the editor`} title="Open in the editor" onClick={(e) => { e.stopPropagation(); setEditing(null); onOpen(c.name) }}><Icon n="pencil" /></button>}</div>
               {open ? (
                 <div onClick={(e) => e.stopPropagation()}>
@@ -63,7 +65,7 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
                       copy with the same font, padding, wrapping and scroll position (half-typed JSON is coloured token by token) */}
                   <div className="relative bg-canvas rounded-md">
                   {/^\s*[[{]/.test(draft) && <pre ref={under} aria-hidden className="[&_bdi]:[unicode-bidi:normal] absolute inset-0 m-0 overflow-hidden [scrollbar-gutter:stable] border border-transparent px-2 py-[3px] leading-5 font-mono [font-stretch:80%] text-small whitespace-pre-wrap break-words pointer-events-none" dangerouslySetInnerHTML={{ __html: colour(draft, null) + '\n' }} />}
-                  <textarea autoFocus className={`relative block w-full font-mono text-small min-h-[3.5em] max-h-[40vh] resize-y [scrollbar-gutter:stable] ${/^\s*[[{]/.test(draft) ? 'bg-transparent! text-transparent caret-[var(--ink)] selection:bg-[color-mix(in_srgb,var(--accent)_30%,transparent)]' : 'bg-canvas'}`} aria-label={`Value of ${c.name}`} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)}
+                  <textarea autoFocus className={`relative block w-full font-mono text-small min-h-[3.5em] max-h-[40vh] resize-y [scrollbar-gutter:stable] ${/^\s*[[{]/.test(draft) ? 'bg-transparent! text-transparent caret-[var(--ink)] selection:bg-[color-mix(in_srgb,var(--accent)_30%,transparent)]' : 'bg-canvas'}`} aria-label={`Value of ${c.name}`} dir={/^\s*[[{]/.test(draft) ? undefined : 'auto'} spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)}
                     onScroll={(e) => { if (under.current) under.current.scrollTop = e.currentTarget.scrollTop }}
                     onBlur={() => commit(c.name, val)}
                     onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setDraft(val ?? ''); setEditing(null) } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commit(c.name, val) } }} />
@@ -77,7 +79,7 @@ export function RowDetail({ columns, cells, edited, hasRow, rows, editable, curs
                   </div>
                 </div>
               ) : (
-                <div className={`font-mono text-body whitespace-pre-wrap wrap-anywhere max-h-[9em] overflow-hidden ${ed !== undefined ? 'text-edit' : val === null ? (hit ? 'text-ink-2' : 'text-ink-3') : ''} ${val === null ? 'italic' : ''}`}>{val === null ? 'NULL' : val.length > SHOWN ? clip(val, SHOWN) : isJsonDoc(val) ? <span dangerouslySetInnerHTML={{ __html: colour(pretty ? prettyJson(val) : val, null) }} /> : pretty ? prettyJson(val) : val}</div>
+                <div dir={val !== null && ownWay(val) ? 'auto' : undefined} data-value className={`font-mono text-body text-left whitespace-pre-wrap wrap-anywhere max-h-[9em] overflow-hidden ${ed !== undefined ? 'text-edit' : val === null ? (hit ? 'text-ink-2' : 'text-ink-3') : ''} ${val === null ? 'italic' : ''}`}>{val === null ? 'NULL' : val.length > SHOWN ? markOrder(clip(val, SHOWN)) : isJsonDoc(val) ? <span dangerouslySetInnerHTML={{ __html: colour(markOrder(pretty ? prettyJson(val) : val), null) }} /> : markOrder(pretty ? prettyJson(val) : val)}</div>
               )}
             </div>
           )

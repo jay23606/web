@@ -43,6 +43,9 @@ export const signOut = (go: () => void = () => location.assign('/')) => logoutSt
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body: any) { super(message) }
 }
+// adviceOf is the server's sentence about what to check when a connection did not open (internal/db/advice.go, shown by both UIs); '' = it
+// has none, and the error is shown alone.
+export const adviceOf = (e: unknown): string => (e instanceof ApiError && e.body?.advice) || ''
 
 // Requests that run user queries are tracked, so cancel_queries can abort whatever is in flight.
 const inflight = new Map<AbortController, string>() // -> its path
@@ -87,10 +90,12 @@ const reach = (path: string, init: RequestInit) => fetch('/api' + path, init).ca
 export function troubled(d: any) { if (d?.trouble) setTimeout(() => window.dispatchEvent(new CustomEvent('manydb:trouble', { detail: d.trouble })), 100) }
 
 async function send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> {
+  const sent = body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body)
   const res = await reach(path, {
     method, signal,
+    keepalive: method === 'PUT' && path.startsWith('/state/table?') && typeof sent === 'string' && sent.length < 16_000, // sent also when the page is just being left; browsers refuse more than 64 KB
     headers: { Authorization: 'Bearer ' + token(), ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...placeHeaders(path), ...headers },
-    body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
+    body: sent,
   })
   const tag = res.headers.get('ETag')
   if (tag && method === 'GET') etags[path] = tag

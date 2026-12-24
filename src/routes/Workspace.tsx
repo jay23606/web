@@ -50,6 +50,7 @@ import { dropPrompt } from '../utils/prompts'
 import { Icon, type IconName } from '../components/shell/Icon'
 import { Favicon } from '../components/shell/Mark'
 import { themed, themedHex, onAccent } from '../utils/theme'
+import { visible } from '../utils/visible'
 
 // a deep link: /s/<sid>/t/<schema>/<table>?db=…&filter=… opens that table, /s/<sid>/q/<saved query> opens that query
 export type Target = { kind: 't'; schema: string; table: string; database?: string; filter?: FilterSet } | { kind: 'q'; path: string }
@@ -1034,12 +1035,12 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {toast && (
         // above the status bar and a tab's footer, so its row count, paging and Load more stay in reach
         <div className="fixed bottom-[68px] max-[760px]:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2 bg-[var(--notification-bg,var(--ink))] text-[var(--notification-fg,var(--canvas))] py-1.5 pr-1.5 pl-3.5 rounded-lg z-[60] font-medium max-w-[min(720px,90vw)] shadow-pop motion-safe:animate-rise" role="status">
-          <span className="flex-1 min-w-0">{toast.split('\n').slice(0, 2).map((l, k) => <span key={k} className={k ? 'block truncate font-normal' : toast.includes('\n') ? 'block' : 'block truncate'}>{clip(l.trim(), 140)}</span>)}</span>
+          <span className="flex-1 min-w-0">{toast.split('\n').slice(0, 2).map((l, k) => <span key={k} className={k ? 'block truncate font-normal' : toast.includes('\n') ? 'block' : 'block truncate'}>{visible(clip(l.trim(), 140))}</span>)}</span>
           {(toast.length > 140 || toast.includes('\n')) && <button className={TOAST_GHOST} onClick={() => setDetails(toast)}>Details</button>}
           <button className={TOAST_GHOST} onClick={() => setToast('')} aria-label="Dismiss"><Icon n="x" /></button>
         </div>
       )}
-      {details && <Dialog title="Details" onClose={() => setDetails('')}><pre>{details}</pre><div className={ACTIONS}><button onClick={() => navigator.clipboard?.writeText(details)}>Copy</button><button className="btn-primary" onClick={() => setDetails('')}>Close</button></div></Dialog>}
+      {details && <Dialog title="Details" onClose={() => setDetails('')}><pre>{visible(details)}</pre><div className={ACTIONS}><button onClick={() => navigator.clipboard?.writeText(details)}>Copy</button><button className="btn-primary" onClick={() => setDetails('')}>Close</button></div></Dialog>}
     </div>
   )
 }
