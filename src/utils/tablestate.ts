@@ -4,6 +4,16 @@ export function liveSort<S extends { Column: string }>(sort: S[], cols: { Name: 
   return cols.length && keep.length < sort.length ? keep : null
 }
 
+// sortBack is where a table goes when the server refuses its sort: the order (and page) of the rows on screen, else no order at all.
+// null: the sort is not a likely cause, as when the rows on screen were read with it. shown is what those were read with.
+type Read<S, F> = { sort: S[]; filters: F; limit: number; offset: number }
+export function sortBack<S extends { Column: string }, F>(now: Read<S, F>, shown: Read<S, F> | null): { sort: S[]; offset: number } | null {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  if (!now.sort.length) return null
+  if (!shown || !same(shown.filters, now.filters)) return { sort: [], offset: 0 }
+  return same(shown.sort, now.sort) ? null : { sort: shown.sort, offset: shown.limit === now.limit ? shown.offset : 0 }
+}
+
 // The body of PUT /state/table. Fields left out are kept by the server, so a value the user never set is left out:
 // the sort the PK default made (and the TUI's widths) must not be saved as if it had been chosen.
 export function tableStateBody<S>(s: { hidden: string[]; filters: unknown; showBar: boolean; sort: S; sortChosen: boolean; widths: unknown; widthsChosen: boolean }) {

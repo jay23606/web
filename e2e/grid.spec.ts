@@ -509,3 +509,30 @@ test('the Json view of a page of large documents colours only what is near the v
   await expect(docs.first().locator('span').first()).toBeVisible()
   expect(await text()).toBe(before)
 })
+
+test('a sort the server refuses leaves the rows as they were, and a saved one does not lock the table', async ({ page }) => {
+  // stands for InfluxQL, which sorts by time only, and CQL
+  await page.route(/\/rows$/, (r) => (r.request().postDataJSON().sort.some((s: { Column: string }) => s.Column === 'city') ? r.fulfill({ status: 400, json: { error: 'this server cannot sort by city' } }) : r.fallback()))
+  await connect(page)
+  await item(page, 'customers').dblclick()
+  const grid = page.getByRole('grid').last(), head = (name: string) => grid.getByRole('columnheader', { name })
+  try {
+    await head('name').click(); await expect(head('name')).toHaveAttribute('aria-sort', 'ascending')
+    await head('name').click(); await expect(head('name')).toHaveAttribute('aria-sort', 'descending')
+    await expect(cell(grid, 0, 1)).toHaveText('Dee <b>')
+    await head('city').click()
+    await expect(page.getByText('Not sorted by city: this server cannot sort by city')).toBeVisible()
+    await expect(cell(grid, 0, 1)).toHaveText('Dee <b>')
+    await expect(head('name')).toHaveAttribute('aria-sort', 'descending')
+
+    const state = page.waitForRequest((r) => r.url().includes('/state/table') && r.method() === 'GET')
+    await page.route(/\/state\/table\?/, async (r) => { if (r.request().method() !== 'GET') return r.fallback(); const a = await r.fetch(); await r.fulfill({ response: a, json: { ...await a.json(), sort: [{ Column: 'city', Desc: false }] } }) })
+    await page.reload(); await state
+    const put = page.waitForRequest((r) => r.url().includes('/state/table') && r.method() === 'PUT' && Array.isArray(r.postDataJSON().sort))
+    await expect(page.getByText('Not sorted by city: this server cannot sort by city')).toBeVisible()
+    await expect(cell(grid, 0, 1)).toHaveText('Ann')
+    expect((await put).postDataJSON().sort).toEqual([])
+  } finally { // the next test finds the table without a sort
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+  }
+})
