@@ -876,3 +876,102 @@ test('the chart key shows the chart and brings the rows back, with the focus; no
   await expect(grid.locator('[data-rk]')).toHaveCount(1)
   await expect(grid).toBeFocused()
 })
+
+test('a cancelled load leaves the rows of before, and what was asked for can be loaded again', async ({ page }) => {
+  const asked: string[] = []
+  let hold = false
+  await page.route(/\/rows$/, async (r) => {
+    asked.push(JSON.stringify(r.request().postDataJSON().filters.Filters.map((f: { Value: string }) => f.Value)))
+    if (!hold) return r.continue()
+  })
+  await page.route(/\/processes$/, (r) => r.fulfill({ json: { supported: false } }))
+  const cancel = async () => { await page.keyboard.press('Control+d'); await page.keyboard.press('Alt+x') }
+  const grid = page.getByRole('grid').last(), note = page.getByText('The load was cancelled.')
+  await connect(page)
+  // the first load of a table: nothing to go back to
+  hold = true
+  await item(page, 'customers').click()
+  await expect.poll(() => asked.length).toBe(1)
+  await cancel()
+  await expect(note).toBeVisible()
+  await expect(page.getByText(/signal is aborted/)).toHaveCount(0)
+  hold = false
+  await page.getByRole('button', { name: 'Load again' }).click()
+  await expect(grid.locator('[data-rk]')).toHaveCount(4)
+  await expect(note).toHaveCount(0)
+  // a filter: the rows stay and can be edited, the typed filter stays in the bar
+  if (!(await page.getByRole('group', { name: 'Filters' }).count())) await page.getByRole('button', { name: /^Filter/ }).first().click()
+  const value = page.getByRole('textbox', { name: 'Filter value' })
+  hold = true
+  await value.fill('3'); await value.press('Enter')
+  await expect.poll(() => asked.at(-1)).toBe('["3"]')
+  await cancel()
+  await expect(note).toBeVisible()
+  await expect(grid.locator('[data-rk]')).toHaveCount(4)
+  await expect(value).toHaveValue('3')
+  const n = asked.length
+  await page.waitForTimeout(300)
+  expect(asked.length).toBe(n) // going back reads nothing
+  await cell(grid, 0, 1).dblclick()
+  await expect(grid.locator('input, textarea').first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  hold = false
+  await value.press('Enter') // Apply, with the filter as it is
+  await expect(grid.locator('[data-rk]')).toHaveCount(1)
+  await expect(note).toHaveCount(0)
+  // a reload that is cancelled: the same filter, applied again
+  hold = true
+  await page.keyboard.press('Control+d'); await page.keyboard.press('r')
+  await expect.poll(() => asked.length).toBe(n + 2)
+  await cancel()
+  await expect(note).toBeVisible()
+  await expect(grid.locator('[data-rk]')).toHaveCount(1)
+  hold = false
+  await page.getByRole('button', { name: 'Load again' }).click()
+  await expect.poll(() => asked.length).toBe(n + 3)
+  await expect(note).toHaveCount(0)
+  await expect(grid.locator('[data-rk]')).toHaveCount(1)
+})
+
+test('a cell opened while the rows are read again says so, and can be edited when they are there', async ({ page }) => {
+  await connect(page)
+  await item(page, 'customers').click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), dialog = page.getByRole('dialog'), value = dialog.getByRole('textbox', { name: 'Value of name' })
+  const name = (n: string) => grid.getByRole('gridcell', { name: n, exact: true })
+  await expect(name('Bob')).toBeVisible()
+  let change = (_: { cells: string[][] }) => {}, go = () => {}
+  await page.route(/\/sessions\/[^/]+\/rows$/, async (r) => { const a = await r.fetch(), json = await a.json(); change(json); await new Promise<void>((ok) => { go = ok }); await r.fulfill({ response: a, json }) })
+  const reload = async () => { const asked = page.waitForRequest(/\/rows$/); await page.getByRole('button', { name: 'Reload', exact: true }).first().click(); await asked }
+
+  change = (j) => { j.cells.find((c) => c[1] === 'Bob')![1] = 'Bobby' } // somebody else changed it
+  await reload()
+  await name('Bob').dblclick()
+  await expect(dialog.getByText('The rows are being read again.')).toBeVisible()
+  await expect(value).toHaveValue('Bob')
+  await expect(value).not.toBeEditable()
+  await expect.poll(async () => { go(); return page.getByRole('dialog', { name: 'Edit name' }).count() }).toBe(1)
+  await expect(value).toHaveValue('Bobby')
+  await expect(value).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(grid).toBeFocused()
+
+  // closed before the rows are there: it stays closed; asked for to look at only: it stays read only
+  await reload()
+  await name('Bobby').dblclick()
+  await page.keyboard.press('Escape')
+  await name('Ann').click({ modifiers: ['ControlOrMeta'] })
+  await expect(value).toHaveValue('Ann')
+  await expect(dialog.getByText('The rows are being read again.')).toHaveCount(0)
+  await expect.poll(async () => { go(); return page.getByRole('button', { name: 'Add row', exact: true }).count() }).toBe(1)
+  await expect(value).not.toBeEditable()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
+  change = (j) => { j.cells = j.cells.filter((c) => c[1] !== 'Bob') }
+  await reload()
+  await name('Bobby').dblclick()
+  await expect(dialog.getByText('The rows are being read again.')).toBeVisible()
+  await expect.poll(async () => { go(); return dialog.count() }).toBe(0)
+  await expect(page.getByText('The row of that cell is not on the page any more')).toBeVisible()
+})

@@ -122,3 +122,32 @@ test('tabs that are restored late stay behind the table that a link opened', asy
   await expect(page.getByRole('tab', { name: 'orders' })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'customers' })).toHaveAttribute('aria-selected', 'true')
 })
+
+test('coming back to a link by the browser\'s Back shows the tab it opened, and opens no other', async ({ page }) => {
+  await page.goto('/')
+  await connect(page, 'locked') // its tables do not change
+  await shows(page, 'locked')
+  const workspace = page.url(), tab = (name: string) => page.getByRole('tab', { name: new RegExp('^' + name) })
+  const filter = encodeURIComponent(JSON.stringify({ Filters: [{ Column: 'name', Op: '=', Value: 'Bob' }] }))
+  await item(page, 'orders').click()
+  await expect(tab('orders')).toHaveCount(1)
+  for (const link of ['customers', `customers?filter=${filter}`]) {
+    const n = await page.getByRole('tab', { name: 'customers' }).count()
+    await page.goto(`${workspace}/t/-/${link}`)
+    await expect(page.getByRole('tab', { name: 'customers' })).toHaveCount(n + 1)
+    await expect(tab('orders')).toHaveCount(1) // the table that was in front stays
+    for (let i = 0; i < 2; i++) {
+      await tab('orders').click()
+      await expect(page.getByRole('gridcell', { name: '10.5', exact: true })).toBeVisible()
+      await page.goto('/api/meta') // any other page
+      await page.goBack()
+      await expect(page.getByRole('tab', { name: 'customers' }).last()).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByRole('gridcell', { name: 'Bob', exact: true })).toBeVisible()
+      await expect(page.getByRole('gridcell', { name: 'Ann', exact: true })).toHaveCount(link === 'customers' ? 1 : 0)
+      await expect(page.getByRole('tab', { name: 'customers' })).toHaveCount(n + 1)
+    }
+  }
+  await page.goto(`${workspace}/t/-/customers`) // the same link once more
+  await expect(page.getByRole('tab', { name: 'customers' }).first()).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: 'customers' })).toHaveCount(2)
+})
