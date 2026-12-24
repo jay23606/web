@@ -17,7 +17,7 @@ import { ChartView } from '../parts'
 import { useVim } from './useVim'
 import { CopyAsDialog } from './CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
-import { VariablesDialog } from './VariablesDialog'
+import { VariablesDialog, type Params } from './VariablesDialog'
 import { Dialog, GateFields, On, PlanDialog, ask, confirm } from '../shell/Dialogs'
 import { WAITING, useSend } from '../../hooks/useSend'
 import { Icon } from '../shell/Icon'
@@ -127,7 +127,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const [json, setJson] = useState(false)
   const [sel, setSel] = useState<string | null>(null)
   const [cell, setCell] = useState<CellTarget | null>(null)
-  const [vars, setVars] = useState<{ names: string[]; body: Record<string, unknown> } | null>(null)
+  const [vars, setVars] = useState<{ asked: Params; body: Record<string, unknown> } | null>(null)
   const [dlg, setDlg] = useState<'' | 'export' | 'copyas' | 'cellsas' | 'setvalue' | 'sort'>('')
   const [cmenu, setCmenu] = useState<{ x: number; y: number } | null>(null) // the result cell menu
   const [hmenu, setHmenu] = useState<{ x: number; y: number; col: string } | null>(null) // the column header menu
@@ -245,7 +245,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         api<{ note: string }>('GET', `/sessions/${sid}/exec/late?run=${encodeURIComponent(run)}`).then((r) => { if (r.note) setError((now) => (now === said ? `${said} ${r.note}` : now)) }, () => {})
       }
       else if (e instanceof ApiError && e.status === 422 && e.body.params) {
-        setVars({ names: e.body.params, body })
+        setVars({ asked: e.body as Params, body })
       } else if (e instanceof ApiError && refused) {
         setGate({ body, gate: e.body.gate, statements: e.body.statements ?? [], on: e.body.on, label: e.body.level ?? '', error: password ? e.message : undefined })
       } else setError(e instanceof Error ? e.message : String(e))
@@ -486,14 +486,14 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     setExplain({ Text: doc, Current: true, Offset: new TextEncoder().encode(doc.slice(0, sel.head)).length })
   }
   const findInEditor = () => { if (view.current) { view.current.focus(); openSearchPanel(view.current) } }
-  const paramsOf = async (body: Record<string, unknown>, format?: string) => (await api<{ params: string[] }>('POST', '/params', { text: body.text, current: body.current, offset: body.offset, dialect: info.caps.Dialect, session: sid, tab: pinId, paramFormat: format })).params
+  const paramsOf = async (body: Record<string, unknown>, format?: string) => api<Params>('POST', '/params', { text: body.text, current: body.current, offset: body.offset, dialect: info.caps.Dialect, session: sid, tab: pinId, paramFormat: format })
   const askVars = async () => {
     const v = view.current; if (!v) return
     const body = scope(v, ed.RunDefault === 'all') // what is asked for is what runs
     try {
-      const names = await paramsOf(body)
-      if (!names.length) return notify(body.current ? 'No query parameters in the statement at the cursor' : 'No query parameters in the text')
-      setVars({ names, body })
+      const asked = await paramsOf(body)
+      if (!asked.params.length) return notify(body.current ? 'No query parameters in the statement at the cursor' : 'No query parameters in the text')
+      setVars({ asked, body })
     } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
   // Load more (POST .../exec/page) reads on in the result's open cursor. Without one the server runs the statement
@@ -992,7 +992,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       {cur && <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${active}`} className="contents" onFocusCapture={noteFocus}><Boundary name="The result" note={KEPT} of={`${active} ${cur.resultId} ${json} ${chart} ${msgView}`}>{resultsView()}</Boundary></div>}
       </>}
       <Boundary name="This dialog" note={KEPT} dialog onClose={() => { setVars(null); setExplain(null); setDlg(''); setPlan(null); setHmenu(null); setCmenu(null) }}>
-      {vars && <VariablesDialog names={vars.names} init={savedVars[sid] ?? {}} format={String(ed.ParamFormat || 'colon')} onClose={() => setVars(null)}
+      {vars && <VariablesDialog sid={sid} asked={vars.asked} init={savedVars[sid] ?? {}} format={String(ed.ParamFormat || 'colon')} onClose={() => setVars(null)}
         onFormat={(f) => paramsOf(vars.body, f)}
         onRun={(v, f) => { savedVars[sid] = { ...savedVars[sid], ...v }; const b = vars.body; setVars(null); send({ ...b, vars: v, paramFormat: f }) }} />}
       {explain && <ExplainDialog sid={sid} body={explain} onSql={onSql} notify={notify} onClose={() => setExplain(null)} />}

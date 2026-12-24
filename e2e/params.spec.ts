@@ -81,3 +81,23 @@ test('the key that fills parameters runs the statement at the cursor or the sele
   await confirmed()
   expect(await rows(page)).toBe('1')
 })
+
+test('every ? of several statements has its own field and its own value', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect to locked' }).click()
+  await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
+  await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Query parameters' }), confirmed = () => settled(page, () => page.getByRole('dialog').getByRole('button', { name: 'Run', exact: true }).click())
+  await runAll(page, 'create table if not exists scoped(id int); delete from scoped')
+  await confirmed()
+  await type(page, 'insert into scoped values (?);\ninsert into scoped values (? + 1);\nselect :other') // the last one opens the dialog on the format of the settings
+  await page.keyboard.press('ControlOrMeta+a')
+  await fill(page)
+  await dialog.getByRole('button', { name: 'Parameter format' }).click()
+  await page.getByRole('menuitemradio', { name: /by position/ }).click()
+  await dialog.getByRole('group', { name: 'insert into scoped values (?)', exact: true }).getByLabel('1', { exact: true }).fill('10')
+  await dialog.getByRole('group', { name: 'insert into scoped values (? + 1)', exact: true }).getByLabel('2', { exact: true }).fill('20')
+  await settled(page, () => page.keyboard.press('Enter'))
+  await confirmed()
+  expect(await rows(page)).toBe('10,21')
+})
