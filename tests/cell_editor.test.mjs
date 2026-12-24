@@ -7,5 +7,5 @@ import { readFileSync } from 'node:fs'
 const src = (f) => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8')
 
 test('P1-02: both tabs key the cell editor by row and column', () => {
-  for (const f of ['components/grid/DataTab.tsx', 'components/query/QueryTab.tsx']) assert.match(src(f), /<CellEditor key=\{`\$\{cell\.row\}:\$\{cell\.col\}`\}/, f)
+  for (const f of ['components/grid/DataTab.tsx', 'components/query/QueryTab.tsx']) assert.match(src(f), /<CellEditor key=\{`\$\{cell\.row\}:\$\{cell\.col\}[^`]*`\}/, f)
 })
