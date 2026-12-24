@@ -4,7 +4,7 @@ import { liveSort, sortBack, tableStateBody } from '../../utils/tablestate'
 import { saver } from '../../utils/draft'
 import { api, ApiError, beacon, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { PlanDialog, confirm } from '../shell/Dialogs'
-import { SENDING, WAITING, useSend } from '../../hooks/useSend'
+import { WAITING, useSend } from '../../hooks/useSend'
 import { Select } from '../shell/Select'
 import { Sql } from '../shell/Sql'
 import { apart } from '../../utils/bidi'
@@ -245,13 +245,14 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const clearPending = () => { hist.current = []; undone.current = []; setPend(emptyPend()); setSelected(null) }
   const discard = async () => {
-    if (busy.current) return notify(SENDING) // they would be saved all the same
+    if (blocked()) return
     const q = discardQuestion(pending)
     if (!q || (await confirm(q, undefined, 'Discard'))) clearPending()
   }
-  const guard = async () => pending === 0 || (await confirm('Discard pending changes?', undefined, 'Discard'))
+  const { send: apply, stop, hold: holdSend, blocked, sending } = useSend(sid, notify)
+  const guard = async () => !blocked() && (pending === 0 || (await confirm('Discard pending changes?', undefined, 'Discard')))
   // the columns are read again too: the structure draft starts from them, so unsent structure changes are asked about
-  const reload = async () => { if (structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; if (await guard()) { clearPending(); setStructNote(''); setNonce((n) => n + 1); cols.refetch() } }
+  const reload = async () => { if (blocked()) return; if (structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; if (await guard()) { clearPending(); setStructNote(''); setNonce((n) => n + 1); cols.refetch() } }
   const change = <T,>(set: (v: T) => void) => async (v: T) => { if (await guard()) { clearPending(); setOffset(0); set(v) } }
 
   // Row keys follow the primary-key value, so a pending edit stays on its row when a reload reorders or shifts the page.
@@ -353,6 +354,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     else setEdits((e) => ({ ...e, [key]: { ...e[key], [col]: v } }))
   }
   const step = (from: Step[], to: Step[], none: string) => {
+    if (blocked()) return
     const p = takeStep(from, to, 't', now); if (!p) return notify(none)
     const here = (k: string) => keyed.byKey.has(k) // a reload may have taken rows of an earlier state away
     setPend({ edits: Object.fromEntries(Object.entries(p.edits).filter(([k]) => here(k))), deletes: new Set([...p.deletes].filter(here)), inserts: p.inserts })
@@ -394,7 +396,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     setInserts((l) => [...l, ...add]); goTo('n' + add[0].id)
   }
   const del = () => {
-    if (!picked.length) return
+    if (!picked.length || (picked.some((r) => r.state !== 'clean') && blocked())) return // a new row, or a mark that is taken back, may be on its way
     record()
     const keys = picked.map((r) => r.key)
     setInserts((l) => l.filter((n) => !keys.includes('n' + n.id)))
@@ -430,14 +432,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     }
     notify(pending > 0 ? 'Change applied. Your staged changes were kept; review them, they were made against the earlier data' : 'Change applied')
   }
-  const previewSql = async () => { if (busy.current) return notify(SENDING); const p = await makePlan(); if (p) ownPlan(p) }
-  const { send: apply, stop, sending } = useSend(sid, notify)
-  const busy = useRef(false) // a second click while the first is still planning or sending would duplicate inserts
-  const commit = async () => {
-    if (busy.current) return
-    busy.current = true
-    try { await send() } finally { busy.current = false }
-  }
+  const previewSql = async () => { if (blocked()) return; const p = await makePlan(); if (p) ownPlan(p) }
+  const commit = () => holdSend(send)
   const send = async () => {
     const p = await makePlan(); if (!p) return
     if (p.gate.confirm || p.gate.password) { ownPlan(p); return }
@@ -753,7 +749,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
                           {m.kind === 'delete' && <del className="text-del decoration-1">remove {m.where}</del>}
                           {m.kind === 'update' && <><span className="text-ink-2">{told(m.col)} on {m.where}:  </span><del className="text-del decoration-1">{told(m.from, 80)}</del> <ins className="text-edit no-underline">{told(m.to, 80)}</ins></>}
                         </span>
-                        <button data-undo className="btn-ghost font-sans text-body" onClick={() => { record(); m.revert() }} aria-label={`Undo change to ${m.where}${m.col ? `, column ${m.col}` : ''}`}>Undo</button>
+                        <button data-undo className="btn-ghost font-sans text-body" onClick={() => { if (blocked()) return; record(); m.revert() }} aria-label={`Undo change to ${m.where}${m.col ? `, column ${m.col}` : ''}`}>Undo</button>
                       </div>
                     ))}
                   </div>
