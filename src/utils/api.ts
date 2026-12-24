@@ -249,6 +249,7 @@ export type Meta = {
   mcp?: { enabled: boolean; listen: string; tls: boolean }; export?: { filename: string }; ai?: { provider: string; model: string; providers?: string[] }; csvWarning?: string
   login?: boolean; secure?: boolean
   pluginConflicts?: string[]
+  configWarnings?: string[] // numbers of config.toml that were out of range, and what is used instead
   menus?: Record<string, MenuItem[]>
 }
 // one row of the jobs centre (GET /sessions/{sid}/jobs)
