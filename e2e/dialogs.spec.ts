@@ -124,7 +124,7 @@ test('a restore is asked about: no number of Enters in the File field runs it', 
   const runs = () => sent.filter((b) => b.Run).length
   await connect(page)
   await anything(page, 'restore database')
-  const dialog = page.getByRole('dialog', { name: 'Restore database' }), asked = page.getByRole('dialog', { name: /^Restore .* on shop\?$/ })
+  const dialog = page.getByRole('dialog', { name: 'Restore database' }), asked = page.getByRole('dialog', { name: /^Restore into .* on shop\?$/ })
   await dialog.getByLabel('File path').fill('nightly.sql')
   await page.keyboard.press('Enter')
   await expect(dialog.getByText('This will run:')).toBeVisible()
@@ -138,6 +138,19 @@ test('a restore is asked about: no number of Enters in the File field runs it', 
   await dialog.getByRole('button', { name: 'Restore', exact: true }).click()
   await asked.getByRole('button', { name: 'Restore', exact: true }).click()
   await expect.poll(runs).toBe(1)
+})
+
+test('a restore into a new database is asked about by that name, not by the open one', async ({ page }) => {
+  await page.route(/\/sessions\/[^/]+\/restore$/, (r) => r.fulfill({ json: { display: 'psql -f nightly.sql', tool: { Name: 'psql', Path: '/bin/psql', Found: true }, gate: { confirm: false, password: false }, levelLabel: 'Silent Mode', create: [{ Text: 'CREATE DATABASE "fresh"' }] } }))
+  await connect(page)
+  await anything(page, 'restore database')
+  const dialog = page.getByRole('dialog', { name: 'Restore database' })
+  await dialog.getByLabel('File path').fill('nightly.sql')
+  await dialog.getByLabel(/^Restore into a new database/).check()
+  await dialog.getByLabel('New database name').fill('fresh')
+  await dialog.getByRole('button', { name: 'Review command' }).click()
+  await dialog.getByRole('button', { name: 'Restore', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Restore into the new database fresh on shop?' }).getByText('First creates database fresh:')).toBeVisible()
 })
 
 test('a change that is being sent is not closed away, and Cancel stops it', async ({ page }) => {
