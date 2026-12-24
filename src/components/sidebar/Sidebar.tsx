@@ -12,7 +12,7 @@ import { buildKeyTree, flattenKeys, isFuzzy, matchName, type KeyRow } from '../.
 import { useCutList } from '../../hooks/useCutList'
 import { copyText } from '../../utils/copy'
 import { refOfKey } from '../../utils/links'
-import { filterMenu, kindCaps, noSchemas, whyNot, type MenuItem } from '../../utils/menus'
+import { filterMenu, kindCaps, whyNot, type MenuItem } from '../../utils/menus'
 import { cannot } from '../shell/Logo'
 import { onPlace, whereIs } from '../../utils/showing'
 import { createTemplate } from '../../utils/templates'
@@ -56,8 +56,9 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
   const sb = meta.config.sidebar
   // the schema shown is the session's current schema: switching it on the server makes the editor, search, Open anything,
   // completion and the status bar follow, and it survives a reload (the terminal's sidebar does the same)
-  const schema = info.schema
-  const setSchema = (name: string) => switchSchema(sid, name).then((i) => qc.setQueryData(['session', sid], i), (e) => notify(e instanceof Error ? e.message : String(e)))
+  const [seen, setSeen] = useState('') // where the session cannot switch, only the list goes to another schema (the terminal's sidebar does the same)
+  const schema = (info.schemaFixed && seen) || info.schema
+  const setSchema = (name: string) => info.schemaFixed ? setSeen(name) : switchSchema(sid, name).then((i) => qc.setQueryData(['session', sid], i), (e) => notify(e instanceof Error ? e.message : String(e)))
   const [filter, setFilter] = useState('')
   const [menuAt, setMenuAt] = useState<{ o: DbObject; x: number; y: number } | null>(null) // the object menu and where it opens
   const setMenu = (o: DbObject | null, at?: { x: number; y: number }) => setMenuAt(o ? { o, x: at?.x ?? 120, y: at?.y ?? 120 } : null)
@@ -121,6 +122,7 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
   }, [])
 
   const schemas = useQuery({ queryKey: ['schemas', sid, info.database], queryFn: () => api<{ schemas: string[] | null }>('GET', `/sessions/${sid}/schemas`), enabled: info.caps.Schemas, gcTime: 0 })
+  useEffect(() => { if (seen && schemas.data && !schemas.data.schemas?.includes(seen)) setSeen('') }, [seen, schemas.data]) // it was dropped
   const objects = useQuery({ queryKey: ['objects', sid, info.database, schema], queryFn: () => api<DbObject[]>('GET', `/sessions/${sid}/objects` + qs({ schema })), gcTime: 0 })
   const short = useQuery({ queryKey: ['shortcuts', sid], queryFn: () => api<{ pinned: string[]; recent: string[] }>('GET', '/state/shortcuts' + qs({ conn: info.name })), gcTime: 0 })
   const groupsQ = useQuery({ queryKey: ['groups', sid], queryFn: () => api<{ groups: ItemGroup[] }>('GET', '/state/groups' + qs({ conn: info.name })), gcTime: 0 })
@@ -189,15 +191,14 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
     const t = await ask(`Type the name of the schema to drop (${schema} is the one shown)`, schema); if (!t) return
     const again = await ask(`Type ${t} again to drop schema ${t} and everything in it, on ${whereIs(sid, '')}`); if (again === null) return
     if (again !== t) return notify('The names did not match; nothing dropped.')
-    const cascade = await confirm(`Also drop everything inside ${t} (CASCADE)?`, undefined, 'Drop with its contents', 'Drop only if empty')
+    const cascade = info.caps.Dialect !== 'mssql' && await confirm(`Also drop everything inside ${t} (CASCADE)?`, undefined, 'Drop with its contents', 'Drop only if empty') // SQL Server has no CASCADE here
     admin('drop_schema', { Schema: t, Name: '', Kind: '' }, cascade ? { cascade: 'true' } : {})
   }
-  const schemaOps = info.caps.Schemas && info.caps.Dialect === 'postgres'
   onAction.current = (a) => {
     switch (a) {
-      case 'new_database': if (info.caps.NoDatabases || info.caps.NoNewDB) notify(cannot(info.driver, `create a ${info.caps.DatabaseNoun || 'database'}`)); else setCreate('database'); return true // the database picker's menu asks for it
+      case 'new_database': setCreate('database'); return true // the database picker's menu asks for it
       case 'sidebar_search': filterBox.current?.focus(); filterBox.current?.select(); return true
-      case 'new_schema': if (schemaOps) newSchema(); else notify(noSchemas(info.caps, info.driver)); return true
+      case 'new_schema': newSchema(); return true
       case 'mark': { const o = target(); if (o) toggleMark(o); else notify('Click an item in the list first'); return true }
       case 'truncate': case 'delete_item': {
         const o = target()
@@ -223,7 +224,7 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
 
   const copyName = (o: ObjRef) => copyText(o.Schema ? `${o.Schema}.${o.Name}` : o.Name).then(() => notify('Copied the name'), (e) => notify(String(e)))
   const askNewTable = async () => {
-    if (info.caps.Editor !== 'sql' || info.caps.NoDesign) return notify(info.caps.NoDesign ? cannot(info.driver, 'design tables') : `${info.driver} has no table designer: create it with a query`)
+    if (info.refused?.new_table) return notify(info.refused.new_table) // the menu of MongoDB and Redis has the entry, for this answer
     const n = await ask('New table name'); if (n?.trim()) setNewTable(n.trim())
   }
   const fireOpen = (o: DbObject, d: Record<string, unknown>) => window.dispatchEvent(new CustomEvent('manydb:open', { cancelable: true, detail: { obj: o, ...d } }))
@@ -255,8 +256,8 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
       case 'diagram': return onDiagram(o)
       case 'query_builder': return onBuild(o)
       case 'set_color': return setColorFor(o)
-      case 'new_schema': return schemaOps ? newSchema() : notify(noSchemas(info.caps, info.driver))
-      case 'drop_schema': return schemaOps ? dropSchema() : notify(info.caps.NoSchemaDDL ? noSchemas(info.caps, info.driver) : 'Only PostgreSQL schemas can be dropped here')
+      case 'new_schema': return newSchema()
+      case 'drop_schema': return dropSchema()
     }
     if (a.startsWith('group_remove:')) { const g = a.slice(13); saveGroups(groups.map((x) => (x.name === g ? { ...x, items: x.items.filter((i) => i !== keyOf(o)) } : x))) }
   }
@@ -275,7 +276,7 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
       case 'new_view': return onQueryText(createTemplate('view', info.caps.Dialect, schema))
       case 'new_matview': return onQueryText(createTemplate('matview', info.caps.Dialect, schema))
       case 'new_function': return onQueryText(createTemplate('function', info.caps.Dialect, schema))
-      case 'new_schema': return schemaOps ? newSchema() : notify(noSchemas(info.caps, info.driver))
+      case 'new_schema': return newSchema()
       case 'new_database': return setCreate('database')
       case 'new_group': { // shortcut: a group exists only once it holds items, so the marked items become its first members
         if (!marked.size) return notify('Mark some items first (space), then create the group from them')
@@ -293,7 +294,7 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
     const f = e.dataTransfer.files?.[0]
     if (!f) return
     e.preventDefault()
-    if (info.caps.NoEdit) return notify(cannot(info.driver, 'import rows'))
+    if (info.refused?.import) return notify(info.refused.import)
     if (!/\.(csv|tsv|json|sql)$/i.test(f.name)) return notify('Drop a CSV, JSON or SQL file')
     setTool({ kind: 'import', obj: o, file: f })
   }

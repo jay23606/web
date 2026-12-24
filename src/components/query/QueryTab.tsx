@@ -29,7 +29,6 @@ import { FindBar, newFind, type FindState } from '../grid/GridFind'
 import { SetValueDialog } from '../grid/SetValueDialog'
 import { SortDialog } from '../grid/SortDialog'
 import { cellsAs, columnText, columnIds, rectOf, rectSize } from '../../utils/selection'
-import { cannot } from '../shell/Logo'
 import { listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
 import { downHint, READ_AGAIN, readAgain, savedOf, saveFailed } from '../../utils/failure'
@@ -480,7 +479,6 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   }
   const explainNow = () => {
     const v = view.current; if (!v) return
-    if (info.caps.Explain === 'none') return notify(cannot(info.driver, 'explain a statement'))
     const sel = v.state.selection.main
     if (!sel.empty) return setExplain({ Text: v.state.sliceDoc(sel.from, sel.to) })
     const doc = v.state.doc.toString()
@@ -901,7 +899,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         </div>
         <div className={`tool-group ${TIGHT.group}`}>
         {info.caps.Editor === 'mongo' && <Select look="bar" className="px-2.5" title="What the editor holds" aria-label="Mongo syntax" value={syntax} onChange={setSyntax} options={[{ value: 'shell', label: 'Shell JavaScript' }, { value: 'command', label: 'Command document' }]} />}
-        {info.caps.Editor === 'sql' && info.caps.Explain !== 'none' && !built && <button onClick={explainNow} title="Explain the statement at the cursor (or the selection) as a tree">Explain</button>}
+        {info.caps.Editor === 'sql' && !info.refused?.explain && !built && <button onClick={explainNow} title="Explain the statement at the cursor (or the selection) as a tree">Explain</button>}
         {info.pinnable && <button className={pinned ? 'btn-on' : ''} aria-pressed={pinned} onClick={togglePin} title="Keep one connection for this tab, so BEGIN, SET and temp tables carry over">{pinned ? 'Pinned' : 'Pin'}</button>}
         {inTx && <span className="chip self-center" role="status" title="BEGIN without COMMIT or ROLLBACK yet: closing or unpinning the tab rolls it back">transaction open</span>}
         <Select ref={limitBox} look="bar" className="px-2.5" title={info.rowLimit > 0 ? `Row limit. ${info.rowLimit} is the most the settings allow` : 'Row limit'} aria-label="Row limit" value={String(limit)} onChange={(v) => setLimit(Number(v))}

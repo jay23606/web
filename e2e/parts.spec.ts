@@ -109,6 +109,7 @@ test('a new chat opened from Open anything keeps what is typed into it at once',
 })
 
 test('the dialogs that load later open, take the focus and close with Escape', async ({ page }) => {
+  await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); delete s.refused; await r.fulfill({ response: a, json: s }) }) // SQLite has no process list and no backup tool: that it has is played
   await connect(page)
   for (const [entry, title] of [['Schema diff', 'Schema diff'], ['Data diff', 'Data diff'], ['MCP activity', 'MCP activity'], ['Scheduled queries', 'Scheduled queries'], ['Audit log', /^Audit log/], ['Shared folders: pull and push', 'Shared folders'],
     ['settings', 'Settings'], ['run a plugin', 'Plugins'], ['process list', 'Process list'], ['backup database', 'Back up database'], ['restore database', 'Restore database']] as const) {
@@ -263,4 +264,13 @@ test('the help of the query builder lists only what the builder does', async ({ 
   await expect(help.getByText('run all statements')).toBeVisible()
   await expect(help.getByText('set row limit')).toBeVisible()
   await expect(help.getByText('toggle line comment')).toHaveCount(0)
+})
+
+test('what the engine has no use for is answered with a sentence, not with a form', async ({ page }) => { // menus.Refused: SQLite here
+  await connect(page)
+  for (const [entry, says] of [['process list', 'the process list is not supported by sqlite'], ['user management', 'user management is not supported by sqlite'], ['backup database', 'backup is not supported for sqlite'], ['restore database', 'backup is not supported for sqlite']]) {
+    await anything(page, entry)
+    await expect(page.getByText(says).first(), entry).toBeVisible()
+    await expect(page.getByRole('dialog'), entry).toHaveCount(0)
+  }
 })

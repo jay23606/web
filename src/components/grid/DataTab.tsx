@@ -36,7 +36,6 @@ import { BulkUpdateDialog } from '../tools/BulkUpdateDialog'
 import { ColumnDialog, planMoveColumn } from '../tools/ColumnDialogs'
 import { copyText, formatRows, plainText, readClip, withoutHeader, type CopyFormat } from '../../utils/copy'
 import { cellsAs, columnText, rectOf, rectSize } from '../../utils/selection'
-import { cannot } from '../shell/Logo'
 import { columnDef, columnTip, listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
 import { carriedOf, letGo, type Carried } from '../../utils/carry'
@@ -620,14 +619,14 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     hide_column: () => { const c = res?.columns[cc()]?.name ?? ''; if (c) colAct('hide_column', c) },
     show_all_columns: () => change<string[]>(setHidden)([]),
     show_ddl: () => setView('ddl'), show_index: () => { setView('structure'); setSection('indexes') }, triggers: () => { setView('structure'); setSection('triggers') },
-    show_tree: () => (info.caps.Document ? setView('tree') : notify('The Tree view is for document databases (MongoDB, Redis, DynamoDB, Elasticsearch)')),
+    show_tree: () => setView('tree'),
     next_page: () => { if (hasNext) change<number>(setOffset)(offset + page) },
     prev_page: () => { if (offset > 0) change<number>(setOffset)(Math.max(0, offset - page)) },
     find: () => { if (view === 'data') openFind() }, find_next: () => stepFind(1), find_prev: () => stepFind(-1),
     first_row: () => rows[0] && goTo(rows[0].key), last_row: () => rows.length && goTo(rows[rows.length - 1].key),
     count_exact: () => setExact(true), show_data: () => setView('data'), show_structure: () => setView('structure'),
-    show_json: () => info.caps.Document && setView('json'),
-    bulk_update: () => { if (info.caps.NoEdit || info.caps.NoBulkUpdate) return notify(cannot(info.driver, 'update rows in bulk')); if (!rowsQ.data?.editable) return notify(readOnlyWhy); if (!hasActive) return notify('Add a filter first: a bulk update needs one'); setDlg('bulk') },
+    show_json: () => setView('json'),
+    bulk_update: () => { if (!rowsQ.data?.editable) return notify(readOnlyWhy); if (!hasActive) return notify('Add a filter first: a bulk update needs one'); setDlg('bulk') },
     toggle_row_detail: () => {
       if (view !== 'structure') return setDetail(!detail)
       const c = cols.data?.find((x) => x.Name === structCol)
@@ -635,7 +634,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       if (obj.Kind !== 'table') return notify('Only a table can be altered')
       setColForm(c)
     },
-    export: () => openExport(), import: () => (info.caps.NoEdit ? notify(cannot(info.driver, 'import rows')) : obj.Kind === 'table' ? setDlg('import') : notify('Only tables can be imported into')),
+    export: () => openExport(), import: () => (obj.Kind === 'table' ? setDlg('import') : notify('Only tables can be imported into')),
     copy_rows: () => copyRows('Plain'), copy_rows_as: () => setDlg('copyas'), copy_cells: copyCell, copy_cells_as: () => (selRow ? setDlg('cellsas') : notify('Select a cell first')), copy_column: () => copyColumn(),
     column_menu: () => { if (view === 'data' && res) headerAt(cc()) },
     quick_look: () => { if (selRow) setCell({ row: selRow.key, col: res!.columns[cc()]?.name ?? res!.columns[0].name, readOnly: true }) },
