@@ -47,7 +47,6 @@ import { dropPrompt } from '../utils/prompts'
 import { Icon, type IconName } from '../components/shell/Icon'
 import { Favicon } from '../components/shell/Mark'
 import { themed, themedHex, onAccent } from '../utils/theme'
-import { visible } from '../utils/visible'
 
 // a deep link: /s/<sid>/t/<schema>/<table>?db=…&filter=… opens that table, /s/<sid>/q/<saved query> opens that query
 export type Target = { kind: 't'; schema: string; table: string; database?: string; filter?: FilterSet } | { kind: 'q'; path: string }
@@ -169,10 +168,6 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const conns = useQuery({ queryKey: ['conns'], queryFn: () => api<Connection[]>('GET', '/connections'), enabled: switcher })
   // workspaces: every open session with the database it is on
   const opens = useQuery({ queryKey: ['opens', switcher], enabled: switcher, gcTime: 0, queryFn: async () => Object.fromEntries(await Promise.all(Object.entries(openSessions()).map(async ([n, id]) => [n, (await api<SessionInfo>('GET', `/sessions/${id}`).catch(() => null))?.database ?? '']))) as Record<string, string> })
-  // MCP approval sheet: a client sent a non-read-only statement and waits for an answer
-  const approvals = useQuery({ queryKey: ['mcpapprovals'], queryFn: () => api<{ id: string; token: string; connection: string; sql: string }[]>('GET', '/mcp/approvals'), refetchInterval: (q) => (q.state.error instanceof ApiError && q.state.error.status === 401 ? false : 2000), gcTime: 0 })
-  const approval = approvals.data?.[0]
-  const answerApproval = (approve: boolean) => { if (approval) api('POST', `/mcp/approvals/${approval.id}`, { approve, token: approval.token, sql: approval.sql }).catch((e) => notify(String(e.message ?? e))).finally(() => approvals.refetch()) }
   const [pending, setPending] = useState<string | null>(null) // context the prefix was pressed in, for which-key
   const machine = useRef<Machine | null>(null)
   const act = useRef<(a: string) => void>(() => {})
@@ -981,7 +976,6 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       {tool === 'users' && <UsersDialog sid={sid} info={i} onPlan={setPlan} onClose={() => setTool('')} />}
       {(tool === 'backup' || tool === 'restore') && <BackupDialog sid={sid} info={i} restore={tool === 'restore'} notify={notify} onClose={() => setTool('')} />}
       {tool === 'plugins' && <PluginsDialog sid={sid} ctx={pluginCtx} notify={notify} onSql={insertSql} onClose={() => setTool('')} />}
-      {approval && <ApprovalDialog key={approval.id} approval={approval} answer={answerApproval} />}
       {tool === 'mcp' && <McpDialog onClose={() => setTool('')} />}
       {tool === 'schedules' && <SchedulesDialog connection={i.name} onClose={() => setTool('')} />}
       {tool === 'audit' && <AuditDialog connection={i.name} onClose={() => setTool('')} />}
@@ -1003,20 +997,6 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       )}
       {details && <Dialog title="Details" onClose={() => setDetails('')}><pre>{details}</pre><div className={ACTIONS}><button onClick={() => navigator.clipboard?.writeText(details)}>Copy</button><button className="btn-primary" onClick={() => setDetails('')}>Close</button></div></Dialog>}
     </div>
-  )
-}
-
-// ApprovalDialog: Deny has focus, and clicks and keys are ignored for 700 ms so a keystroke meant for the editor cannot approve a write.
-function ApprovalDialog({ approval, answer }: { approval: { token: string; connection: string; sql: string }; answer: (ok: boolean) => void }) {
-  const [armed, setArmed] = useState(false)
-  useEffect(() => { const t = setTimeout(() => setArmed(true), 700); return () => clearTimeout(t) }, [])
-  const go = (ok: boolean) => { if (armed || !ok) answer(ok) }
-  return (
-    <Dialog title="MCP client wants to run a statement" onClose={() => answer(false)}>
-      <div className="text-ink-2 mb-2">Token <b>{visible(approval.token)}</b> on connection <b>{visible(approval.connection)}</b></div>
-      <pre>{visible(approval.sql)}</pre>
-      <div className={ACTIONS}><button autoFocus onClick={() => go(false)}>Deny</button><button className="btn-primary" onClick={() => go(true)}>Approve</button></div>
-    </Dialog>
   )
 }
 

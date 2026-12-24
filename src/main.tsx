@@ -15,6 +15,7 @@ import { Lock } from './components/shell/Lock'
 import { parseFilter } from './utils/links'
 import { warm } from './utils/warm'
 import { Prompts } from './components/shell/Dialogs'
+import { Approvals } from './components/shell/Approvals'
 import { applyPaneSizes } from './components/shell/Splitter'
 
 applyPaneSizes() // the pane sizes dragged in an earlier visit
@@ -42,7 +43,7 @@ const root = createRootRoute({ component: function Root() {
       <p className="m-0 text-body leading-relaxed text-ink-2">Open the address that <code>manydb --frontend</code> printed, then open this link in the same browser.</p>
     </div>
   )
-  return <>{out && <Login again onDone={back} />}<div className="h-full" hidden={out} inert={out}><Lock ready={!!meta.data || !!meta.error} on={!!meta.data?.security?.passcode} afterMins={meta.data?.security?.lockAfterMins ?? 0}><Outlet /><Prompts /></Lock></div></>
+  return <>{out && <Login again onDone={back} />}<div className="h-full" hidden={out} inert={out}><Lock ready={!!meta.data || !!meta.error} on={!!meta.data?.security?.passcode} afterMins={meta.data?.security?.lockAfterMins ?? 0}><Outlet /><Prompts /><Approvals /></Lock></div></>
 } })
 
 // [web] password: the page asks for it before anything else; the server answers with a session cookie.
