@@ -12,6 +12,7 @@ import { layersOpen, useReturnFocus } from './Layer'
 import { Icon } from './Icon'
 import { ACTIONS } from './ui'
 import { saveFailed } from '../../utils/failure'
+import { useHeldPlan } from '../../hooks/useHeldPlan'
 import { WAITING, useSend } from '../../hooks/useSend'
 
 export { ask, askMatch, askSecret, confirm } from '../../utils/prompts'
@@ -151,10 +152,12 @@ export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: s
   const [password, setPassword] = useState('')
   const [err, setErr] = useState('')
   const { send: apply, stop, sending } = useSend(sid, setErr), busy = !!sending
+  const sent = useHeldPlan(sid, plan.planId)
   const sql = plan.statements.map((s) => s.display).join('\n')
   const send = async () => {
     setErr('')
     try { await apply(plan.planId, password) } catch (e) { setErr(saveFailed(e)); onFailed?.(e); return }
+    sent()
     onApplied()
   }
   return (
