@@ -31,7 +31,7 @@ import { SortDialog } from './SortDialog'
 import { TabMenu } from '../shell/TabMenu'
 import { Tree } from './Tree'
 import { match } from '../shell/Palette'
-import { Layer, MENU, at as place, panelKeys, useKeepFocus, useReturnFocus } from '../shell/Layer'
+import { Layer, MENU, at as place, panelKeys, useFocusHome, useKeepFocus, useReturnFocus } from '../shell/Layer'
 import { BulkUpdateDialog } from '../tools/BulkUpdateDialog'
 import { ColumnDialog, planMoveColumn } from '../tools/ColumnDialogs'
 import { copyText, formatRows, plainText, readClip, withoutHeader, type CopyFormat } from '../../utils/copy'
@@ -102,6 +102,9 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const [hmenu, setHmenu] = useState<{ x: number; y: number; col: string } | null>(null)
   const [cmenu, setCmenu] = useState<{ x: number; y: number } | null>(null) // the cell / row context menu
   const root = useRef<HTMLDivElement>(null)
+  // a control that goes away gives the focus to the grid; an Undo in the list of staged changes to the one that takes its place there
+  const undoAt = useRef(-1), undos = () => [...root.current?.querySelectorAll<HTMLElement>('[data-undo]') ?? []]
+  const noteFocus = useFocusHome(() => (undoAt.current < 0 ? undefined : undos()[Math.min(undoAt.current, undos().length - 1)]) ?? root.current?.querySelector<HTMLElement>('[role=grid]'))
   const [more, setMore] = useState<{ x: number; y: number } | null>(null) // the toolbar's ⋯ menu: the less frequent actions
   const [structCol, setStructCol] = useState('') // the structure row the cursor is on; Row detail (space) edits it as a form
   const [colForm, setColForm] = useState<Column | null>(null)
@@ -697,7 +700,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
 
   return (
     // the grid keeps room for its header and three rows; in a window too low for that and the bars (a page zoomed to 200%) the tab scrolls
-    <div className="flex-1 min-h-0 flex flex-col overflow-x-hidden overflow-y-auto" ref={root}>
+    <div className="flex-1 min-h-0 flex flex-col overflow-x-hidden overflow-y-auto" ref={root} onFocusCapture={(e) => { undoAt.current = undos().indexOf(e.target); noteFocus(e) }}>
       {/* two halves, and each stays whole: where they do not fit side by side (a side panel is open, the pane is split) the second goes under the
           first with the row actions still at its right end, so no group ends up on a line by itself */}
       <div className="toolbar gap-x-4 bg-canvas" role="toolbar" aria-label="Table toolbar">
@@ -789,7 +792,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
                           {m.kind === 'delete' && <del className="text-del decoration-1">remove {m.where}</del>}
                           {m.kind === 'update' && <><span className="text-ink-2">{told(m.col)} on {m.where}:  </span><del className="text-del decoration-1">{told(m.from, 80)}</del> <ins className="text-edit no-underline">{told(m.to, 80)}</ins></>}
                         </span>
-                        <button className="btn-ghost font-sans text-body" onClick={() => { record(); m.revert() }} aria-label={`Undo change to ${m.where}${m.col ? `, column ${m.col}` : ''}`}>Undo</button>
+                        <button data-undo className="btn-ghost font-sans text-body" onClick={() => { record(); m.revert() }} aria-label={`Undo change to ${m.where}${m.col ? `, column ${m.col}` : ''}`}>Undo</button>
                       </div>
                     ))}
                   </div>
