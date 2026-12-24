@@ -29,6 +29,13 @@ export function docMap(file: string[]): Record<string, string> {
   return Object.fromEntries(file.map((c) => [c, c]))
 }
 
+// withPicked puts the columns mapped by hand over the automatic mapping. `lost` are the picks that cannot be used now: the file has
+// no column of that name, or (allowed) the table has none.
+export function withPicked(auto: Record<string, string>, picked: Record<string, string>, allowed: (file: string, table: string) => boolean): { mapping: Record<string, string>; lost: string[] } {
+  const ok = (c: string) => Object.hasOwn(auto, c) && (picked[c] === '' || allowed(c, picked[c]))
+  return { mapping: Object.fromEntries(Object.keys(auto).map((c) => [c, Object.hasOwn(picked, c) && ok(c) ? picked[c] : auto[c]])), lost: Object.keys(picked).filter((c) => !ok(c)) }
+}
+
 const sourceOf = (file: string) => (/\.json(\.gz)?$/i.test(file) ? 'json' : /\.sql(\.gz)?$/i.test(file) ? 'sql' : /\.(parquet|pq)$/i.test(file) ? 'parquet' : 'csv')
 
 // `file` starts the dialog with a file dropped on the table (the drop zones live in the grid and the sidebar).
@@ -47,7 +54,7 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
   const qc = useQueryClient()
   const [nullAs, setNullAs] = useState(''), [emptyNull, setEmptyNull] = useState(false), [keepQuote, setKeepQuote] = useState(false) // cell transform: shared by the preview and the import
   const [prev, setPrev] = useState<{ columns: string[]; rows: string[][] } | null>(null)
-  const [mapping, setMapping] = useState<Record<string, string>>({})
+  const [picks, setPicks] = useState<{ old?: Record<string, string>; new?: Record<string, string> }>({}) // the columns mapped by hand, apart from the automatic mapping: every option reads the preview again, and must not undo them. One set for the table, one for a table to create
   const [err, setErr] = useState('')
   const [gate, setGate] = useState<Gate | null>(null)
   const [password, setPassword] = useState('')
@@ -78,11 +85,12 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file, source, header, delimiter, encoding, nullAs, emptyNull, keepQuote, create, cols.data])
-  useEffect(() => { if (prev) setMapping(documents ? docMap(prev.columns) : autoMap(prev.columns, tcols, match, create)) }, [prev, match, create, cols.data, documents]) // eslint-disable-line react-hooks/exhaustive-deps
+  const to = create ? 'new' : 'old', picked = picks[to] ?? {}
+  const { mapping, lost } = withPicked(!prev ? {} : documents ? docMap(prev.columns) : autoMap(prev.columns, tcols, match, create), picked, (c, t) => tcols.includes(t) || ((create || documents) && t === c))
 
   const pick = async (f: File | undefined) => {
     if (!f) return
-    setFileName(f.name); setSource(sourceOf(f.name)); setFile(f)
+    setFileName(f.name); setSource(sourceOf(f.name)); setFile(f); setPicks({})
   }
   const start = async (confirmed: boolean) => {
     if (startingRef.current) return
@@ -136,7 +144,7 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
           <label className={CHECK} title="Keep the apostrophe before = + - @ instead of reading it as spreadsheet formula quoting"><input type="checkbox" checked={keepQuote} onChange={(e) => setKeepQuote(e.target.checked)} />Keep formula apostrophe</label>
           {!noKey && <label className={CHECK}><input type="checkbox" checked={create} onChange={(e) => setCreate(e.target.checked)} />Create the table</label>}
         </>}
-        {source !== 'sql' && !create && !documents && <div className={ROW}><label className={LABEL}>Match columns by</label><Select className={FIELD} look="choice" aria-label="Match columns by" value={match} onChange={setMatch} options={[{ value: 'both', label: 'Name, then order' }, { value: 'name', label: 'Name (ignore case)' }, { value: 'order', label: 'Order' }]} /></div>}
+        {source !== 'sql' && !create && !documents && <div className={ROW}><label className={LABEL}>Match columns by</label><Select className={FIELD} look="choice" aria-label="Match columns by" value={match} onChange={(m) => { setMatch(m); setPicks({ ...picks, old: undefined }) }} options={[{ value: 'both', label: 'Name, then order' }, { value: 'name', label: 'Name (ignore case)' }, { value: 'order', label: 'Order' }]} /></div>}
         {source !== 'sql' && create && <div className={ROW}><label className={LABEL} htmlFor="import-new">New table</label><input id="import-new" className={FIELD} value={newName} onChange={(e) => setNewName(e.target.value)} />{ref.Schema && <span className="text-ink-2">in <span className="font-mono text-small">{ref.Schema}</span></span>}</div>}
         {source !== 'sql' && create && !documents && <div className={HINT}>The new table gets one TEXT column per file column; choose skip to leave a column out.</div>}
         {source !== 'sql' && documents && <div className={HINT}>{create ? 'Every field keeps its name' : `Every field keeps its name, also one that ${ref.Name} does not have yet`}; choose skip to leave a field out.</div>}
@@ -148,13 +156,14 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
               {source !== 'sql' && <thead><tr>{prev.columns.map((c) => (
                 <th key={c} className="text-left px-1.5 py-1.5 border-b border-rule font-medium align-top">
                   <div className="font-mono text-ink-2">{c}</div>
-                  <Select aria-label={`Map ${c}`} className="mt-1 w-full" value={mapping[c] ?? ''} onChange={(v) => setMapping({ ...mapping, [c]: v })} options={[{ value: '', label: 'skip' }, ...(create ? [c] : documents && !tcols.includes(c) ? [c, ...tcols] : tcols).map((n) => ({ value: n, label: n }))]} />
+                  <Select aria-label={`Map ${c}`} className="mt-1 w-full" value={mapping[c] ?? ''} onChange={(v) => setPicks({ ...picks, [to]: { ...picked, [c]: v } })} options={[{ value: '', label: 'skip' }, ...(create ? [c] : documents && !tcols.includes(c) ? [c, ...tcols] : tcols).map((n) => ({ value: n, label: n }))]} />
                 </th>))}</tr></thead>}
               <tbody>{prev.rows.map((r, i) => <tr key={i}>{r.map((v, j) => <td key={j} className="px-1.5 py-1 border-b border-hair whitespace-nowrap max-w-[24ch] overflow-hidden text-ellipsis">{v}</td>)}</tr>)}</tbody>
             </table>
           </div>
         </>}
         {unnamed.length > 0 && <div className="text-edit text-small mt-1.5 wrap-anywhere" role="status">Skipped, {ref.Name} has no column of that name: {unnamed.join(', ')}.{mapped ? '' : ' Pick a table column for at least one.'}</div>}
+        {prev && source !== 'sql' && lost.length > 0 && <div className="text-edit text-small mt-1.5 wrap-anywhere" role="status">Your choice for {lost.join(', ')} is not used: the file or {ref.Name} no longer has the column.</div>}
         {noRows && <div className="text-edit text-small mt-1.5" role="status">The file has column names but no rows.</div>}
       </>}
       {gate && <On sid={sid} />}

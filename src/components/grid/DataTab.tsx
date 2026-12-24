@@ -1,8 +1,9 @@
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { liveSort, tableStateBody } from '../../utils/tablestate'
-import { api, beacon, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
+import { liveSort, sortBack, tableStateBody } from '../../utils/tablestate'
+import { api, ApiError, beacon, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { PlanDialog, confirm } from '../shell/Dialogs'
+import { SENDING, WAITING, useSend } from '../../hooks/useSend'
 import { Select } from '../shell/Select'
 import { FilterBar } from './FilterBar'
 import { Grid, show, type GridRow, type Range } from './Grid'
@@ -156,12 +157,32 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const nActive = filters.Filters.filter((f) => f.Enabled).length
 
   const own = useId()
+  const readWith = useRef<{ sort: Sort[]; filters: FilterSet; limit: number; offset: number } | null>(null) // what the rows on screen were read with
   const rowsQ = useQuery({
     queryKey: ['rows', sid, obj, filters, sort, hidden, offset, limit, nonce, own], // own: a page belongs to one tab, which gives it back to the server
-    queryFn: ({ signal }) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort, columns: hidden.length ? visible : [], limit, offset }, signal),
+    // A sort that the server refuses must not take the rows away, nor lock a table that has it saved: the page is read once more in the
+    // order it had, and the sort is dropped when that works (below). When it fails too, it was not the sort: the first error counts.
+    queryFn: async ({ signal }): Promise<ResultData & { refused?: { sort: Sort[]; offset: number; why: string } }> => {
+      const read = (s: Sort[], at: number) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort: s, columns: hidden.length ? visible : [], limit, offset: at }, signal)
+      try { return await read(sort, offset) } catch (e) {
+        if (!(e instanceof ApiError) || e.status !== 400 || liveSort(sort, cols.data ?? [])) throw e
+        const back = sortBack({ sort, filters, limit, offset }, readWith.current)
+        if (!back) throw e
+        const r = await read(back.sort, back.offset).catch(() => { throw e })
+        return { ...r, refused: { ...back, why: e.message } }
+      }
+    },
     enabled: ready && cols.isSuccess, placeholderData: keepPreviousData, gcTime: 0,
   })
   useHeldResults(sid, rowsQ.data?.resultId ? [rowsQ.data.resultId] : [])
+  useEffect(() => {
+    if (!rowsQ.data || rowsQ.isPlaceholderData) return
+    const no = rowsQ.data.refused
+    if (!no) { readWith.current = { sort, filters, limit, offset }; return }
+    notify(`Not sorted by ${sort.map((s) => s.Column).join(', ')}: ${no.why}`)
+    if (sortChosen.current || saved.data?.sort?.length) setSortChosen(no.sort); else setSort(no.sort) // the default sort is nobody's choice: nothing to save
+    setOffset(no.offset)
+  }, [rowsQ.data, rowsQ.isPlaceholderData]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // only after a failed load: a document store may sort by a field that the sampled columns miss
     const live = rowsQ.isError && cols.data ? liveSort(sort, cols.data) : null
     if (live) setSortChosen(live)
@@ -198,6 +219,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const clearPending = () => { hist.current = []; undone.current = []; setPend(emptyPend()); setSelected(null) }
   const discard = async () => {
+    if (busy.current) return notify(SENDING) // they would be saved all the same
     const q = discardQuestion(pending)
     if (!q || (await confirm(q, undefined, 'Discard'))) clearPending()
   }
@@ -230,6 +252,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }
   const unorderedTold = useRef(false)
   useEffect(() => { if (res?.unordered && offset > 0 && !unorderedTold.current) { unorderedTold.current = true; notify(res.unordered) } }, [res, offset]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pageSortTold = useRef('') // once for each column
+  useEffect(() => { if (res?.pageSort && res.pageSort !== pageSortTold.current) { pageSortTold.current = res.pageSort; notify(res.pageSort) } }, [res]) // eslint-disable-line react-hooks/exhaustive-deps
   // what the driver has to say about the filter (documents it could not look into, ALLOW FILTERING), once and not on every page
   const noteTold = useRef('')
   useEffect(() => {
@@ -377,7 +401,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     }
     notify(pending > 0 ? 'Change applied. Your staged changes were kept; review them, they were made against the earlier data' : 'Change applied')
   }
-  const previewSql = async () => { const p = await makePlan(); if (p) ownPlan(p) }
+  const previewSql = async () => { if (busy.current) return notify(SENDING); const p = await makePlan(); if (p) ownPlan(p) }
+  const { send: apply, stop, sending } = useSend(sid, notify)
   const busy = useRef(false) // a second click while the first is still planning or sending would duplicate inserts
   const commit = async () => {
     if (busy.current) return
@@ -387,7 +412,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const send = async () => {
     const p = await makePlan(); if (!p) return
     if (p.gate.confirm || p.gate.password) { ownPlan(p); return }
-    try { await api('POST', `${base}/apply`, { planId: p.planId, confirmed: true }); applied(true) } catch (e) { failed(e, true, p.statements) }
+    try { await apply(p.planId) } catch (e) { return failed(e, true, p.statements) }
+    applied(true)
   }
   // after a save that may have arrived the rows are read again, with the changes still staged: the two can be compared. What is known to be saved is not staged any more.
   const failed = (e: unknown, own: boolean, stmts?: Plan['statements']) => {
@@ -672,15 +698,17 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
                   {/* the count and the list's toggle are one item, the three actions the other: in a narrow pane the actions go to a line of their own, together */}
                   <div className="flex flex-auto items-center gap-2">
                   <strong className="flex-none flex items-center gap-2 font-semibold"><b className="inline-grid place-items-center min-w-5 h-5 px-1.5 rounded-[5px] bg-edit text-on-edit font-mono font-bold text-caption">{marks.length}</b>staged change{marks.length === 1 ? '' : 's'}</strong>
-                  <span className="min-w-0 text-ink-2 truncate hidden @min-[850px]:block">Nothing is sent until you choose Send changes.</span>
+                  <span className="min-w-0 text-ink-2 truncate hidden @min-[850px]:block">{sending || plan ? '' : 'Nothing is sent until you choose Send changes.'}</span>
                   <button className="btn-ghost ml-auto" onClick={() => setTrayOpen(!trayOpen)} aria-expanded={trayOpen}>{trayOpen ? 'Hide list' : 'Show list'}</button>
                   </div>
                   <div className="flex flex-wrap justify-end gap-1.5 ml-auto">
+                    {sending ? <button disabled={sending.stopping} onClick={stop}>{sending.stopping ? 'Cancelling…' : 'Cancel'}</button> : <>
                     <button onClick={previewSql}>Preview SQL</button>
-                    <button onClick={discard}>Discard all</button>
-                    <button className="btn-primary" onClick={commit}>Send changes</button>
+                    <button onClick={discard}>Discard all</button></>}
+                    <button className="btn-primary" disabled={!!sending} onClick={commit}>{sending ? 'Sending…' : 'Send changes'}</button>
                   </div>
-                </div></div>
+                </div>
+                <div role="status">{sending?.slow && <div className="px-2.5 pb-1.5 text-ink-2">{WAITING}</div>}</div></div>
                 {trayOpen && (
                   <div className="flex-1 min-h-0 overflow-auto font-mono text-small">
                     {marks.map((m) => (
@@ -707,6 +735,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
               <span className="flex-1 min-w-0" />
               {res?.editable && !stale && !!res.cells.length && <span className="mr-3 hidden @min-[640px]:inline" title="Double-click a cell, or select it and press Enter, to change its value. Changes are staged until you send them.">Double-click a cell to edit it</span>}
               {res?.unordered && <span className="chip border-edit text-edit" title={res.unordered}>no fixed order</span>}
+              {res?.pageSort && <span className="chip border-edit text-edit" title={res.pageSort}>only this page sorted</span>}
               {res?.truncated && <span className="chip border-edit text-edit">stopped at the row limit</span>}
               {rowsQ.isFetching && <span className="text-ink-3">Loading…</span>}
               <label className="flex items-center gap-2 ml-auto">Rows per page <input className="w-[62px] py-px text-right text-ink [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" type="number" min={1} aria-label="Rows per page" defaultValue={limit} key={limit}
@@ -735,7 +764,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {view === 'structure' && !(obj.Kind === 'table' && designer) && <Structure sid={sid} refQ={refQ} caps={info.caps} columns={cols.data ?? []} section={section} obj={obj} total={total} notify={notify} onPlan={toolPlan} selected={structCol} onSelect={setStructCol} onEdit={(c) => setColForm(c)} onSql={onSql} />}
       {colForm && <ColumnDialog sid={sid} obj={obj} col={colForm} onPlan={toolPlan} onClose={() => setColForm(null)} />}
       {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => applied(planOwn)} onFailed={(e) => failed(e, planOwn)} />}
-      {dlg === 'export' && <ExportDialog sid={sid} notify={notify} onClose={() => setDlg('')} source={{ mode: 'table', ref: obj, filters: expFilters ?? filters, sort, columns: hidden.length ? visible : [], limit: expFilters ? 0 : limit, offset: expFilters ? 0 : offset }} />}
+      {dlg === 'export' && <ExportDialog sid={sid} dialect={info.caps.Dialect} notify={notify} onClose={() => setDlg('')} source={{ mode: 'table', ref: obj, filters: expFilters ?? filters, sort, columns: hidden.length ? visible : [], limit: expFilters ? 0 : limit, offset: expFilters ? 0 : offset }} />}
       {dlg === 'import' && <ImportDialog sid={sid} table={obj} notify={notify} onClose={() => setDlg('')} onDone={() => setNonce((n) => n + 1)} />}
       {hmenu && <ItemMenu x={hmenu.x} y={hmenu.y} label={`Column ${hmenu.col}`} onClose={() => setHmenu(null)} items={menuItems(listOf(meta.menus, 'header'), {}).filter((it) => it.action !== 'show_all_columns' || hidden.length > 0)} onPick={(it) => colAct(it.action, hmenu.col)} />}
       {cmenu && <ItemMenu x={cmenu.x} y={cmenu.y} label="Cell menu" onClose={() => setCmenu(null)} items={menuItems(listOf(meta.menus, 'grid'), { editable: !!res?.editable && !stale, caps: info.caps })} onPick={(it) => { const f = keyActions[it.action]; if (f) f(); else notify(`${it.label}: not available here`) }} />}
