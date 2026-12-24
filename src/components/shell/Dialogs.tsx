@@ -6,6 +6,8 @@ import { raiseModal } from '../../utils/keys'
 import { askSecret, enterAnswers, isDanger, setPromptHost, typedOk, type PromptReq } from '../../utils/prompts'
 import { onPlace } from '../../utils/showing'
 import { visible } from '../../utils/visible'
+import { sqlParts } from '../../utils/bidi'
+import { Sql } from './Sql'
 import { layersOpen, useReturnFocus } from './Layer'
 import { Icon } from './Icon'
 import { ACTIONS } from './ui'
@@ -113,7 +115,7 @@ export function Prompts() {
   const danger = req.kind === 'confirm' && isDanger(req.ok) // red dialog: Cancel has the focus, so a reflexive Enter cancels
   return (
     <Dialog title={visible(req.title)} onClose={cancel}>
-      {req.text && <pre className="m-0 mb-2 max-h-[40vh] overflow-auto whitespace-pre-wrap wrap-anywhere text-small">{visible(req.text)}</pre>}
+      {req.text && <pre className="m-0 mb-2 max-h-[40vh] overflow-auto whitespace-pre-wrap wrap-anywhere text-small"><Sql text={req.text} /></pre>}
       {req.kind === 'prompt' && <input autoFocus aria-label={req.title} className="w-full" type={req.secret ? 'password' : 'text'} autoComplete="off" value={val} onChange={(e) => setVal(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (enterAnswers('prompt', val, req.match)) ok() } }} />}
       <div className={ACTIONS}>
         <button autoFocus={danger} onClick={cancel}>{req.no ?? 'Cancel'}</button>
@@ -139,7 +141,7 @@ export function GateFields({ gate, label, what = 'the statements', password, set
 // On names the connection, database and schema that a dialog's action goes to
 export function On({ sid, text }: { sid: string; text?: string }) {
   const t = text ?? onPlace(sid)
-  return t ? <div className="mb-2 text-ink-2 wrap-anywhere">{visible(t)}</div> : null
+  return t ? <div className="mb-2 text-ink-2 wrap-anywhere"><Sql text={t} /></div> : null
 }
 
 // PlanDialog previews statements the server planned and applies them. The server re-checks the
@@ -149,6 +151,7 @@ export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: s
   const [password, setPassword] = useState('')
   const [err, setErr] = useState('')
   const { send: apply, stop, sending } = useSend(sid, setErr), busy = !!sending
+  const sql = plan.statements.map((s) => s.display).join('\n')
   const send = async () => {
     setErr('')
     try { await apply(plan.planId, password) } catch (e) { setErr(saveFailed(e)); onFailed?.(e); return }
@@ -158,13 +161,13 @@ export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: s
     <Dialog title={`Send ${plan.statements.length} statement${plan.statements.length === 1 ? '' : 's'}?`} onClose={() => !busy && onClose()}>
       <On sid={sid} />
       {!!plan.warnings?.length && <ul className="m-0 mb-2.5 pl-4 text-ink-2" aria-label="Warnings">{plan.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
-      <pre>{visible(plan.statements.map((s) => s.display).join('\n'))}</pre>
+      <pre><Sql sid={sid} text={sql} /></pre>
       {!plan.transactions && <div className="text-ink-2">This database applies statements one at a time. If one fails, the ones before it stay applied.</div>}
       <GateFields gate={plan.gate} label={plan.levelLabel} password={password} setPassword={setPassword} onEnter={() => { if (!busy) send() }} />
       {err && <div className="text-del mt-2 whitespace-pre-wrap wrap-anywhere" role="alert">{err}</div>}
       <div role="status">{sending?.slow && <div className="text-ink-2 mt-2">{WAITING}</div>}</div>
       <div className={ACTIONS}>
-        <button className="btn-ghost mr-auto" onClick={() => openInWindow('SQL preview', plan.statements.map((s) => s.display).join('\n'))} title="Open the SQL preview in its own window">Open in window</button>
+        <button className="btn-ghost mr-auto" onClick={() => openInWindow('SQL preview', sqlParts(visible(sql)))} title="Open the SQL preview in its own window">Open in window</button>
         <button disabled={sending?.stopping} onClick={busy ? stop : onClose}>{sending?.stopping ? 'Cancelling…' : 'Cancel'}</button>
         <button className="btn-primary" disabled={busy || (plan.gate.password && !password)} onClick={send}>{busy ? 'Sending…' : 'Send changes'}</button>
       </div>
