@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { extraArgs, extraExample, plainName, commonBackupOptions } from '../src/utils/backup.ts'
+import { BACKUP_TOOLS, extraArgs, extraExample, plainName, commonBackupOptions } from '../src/utils/backup.ts'
 
 test('extraArgs keeps ticked flags first, splits text, groups quotes, drops repeats', () => {
   assert.deepEqual(extraArgs(['--clean'], '--no-comments "--x=a b" --clean'), ['--clean', '--no-comments', '--x=a b'])
@@ -29,4 +29,10 @@ test('P2-26: backup options come from the server, the static copy is the fallbac
   const s = src('admin/BackupDialog.tsx')
   assert.match(s, /backup\/options\?restore=\$\{restore \? 1 : 0\}/)
   assert.match(s, /extra: \[\] \}/)
+})
+
+test('#245: the tool paths are filed under the names the engine gives its drivers', () => {
+  const names = src('shell/Logo.tsx')
+  for (const d of Object.keys(BACKUP_TOOLS)) assert.match(names, new RegExp(`\\b${d}: '`), d)
+  assert.deepEqual(BACKUP_TOOLS.mongodb, ['mongodump', 'mongorestore'])
 })

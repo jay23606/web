@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) } }
 globalThis.sessionStorage = store()
 globalThis.localStorage = store()
-const { openSessions, loadTabs, lastWorkspaces, remember, renameConnection, tabsFor } = await import('../src/utils/workspaces.ts')
+const { openSessions, loadTabs, lastWorkspaces, remember, renameConnection, dropConnection, tabsFor } = await import('../src/utils/workspaces.ts')
 
 test('P2-29: valid JSON of the wrong shape reads like nothing stored', () => {
   for (const bad of ['5', '[]', '"x"', 'true']) {
@@ -46,5 +46,18 @@ test('a renamed connection keeps its open workspace, colours and diagram layout'
   assert.deepEqual({ ...localStorage }, {
     'manydb-last': '{"shop":"main","b":"x"}', 'manydb-objcolors:shop': 'c', 'manydb-objcolors:lite2': 'other', 'manydb.folded.shop': 'f', 'manydb-er:shop/main/public': 'p', 'manydb-er-colors:shop/main/public': 'q', 'manydb-er:liter/main/public': 'r',
   })
+  dropConnection('shop')
+  assert.deepEqual({ ...localStorage }, { 'manydb-last': '{"b":"x"}', 'manydb-objcolors:lite2': 'other', 'manydb-er:liter/main/public': 'r' })
+  assert.deepEqual(openSessions(), { shop: 's1', b: 's2' }) // the caller closes that
   globalThis.localStorage = keep
+})
+
+test('a session has one name', () => {
+  sessionStorage.setItem('manydb-open', '{"a":"s1","b":"s2"}')
+  remember('c', 's1') // renamed by another program
+  assert.deepEqual(Object.entries(openSessions()), [['c', 's1'], ['b', 's2']])
+  remember('b', 's1')
+  assert.deepEqual(openSessions(), { b: 's1' })
+  remember('d', 's3')
+  assert.deepEqual(openSessions(), { b: 's1', d: 's3' })
 })

@@ -44,7 +44,8 @@ import { showing, whereIs, type Place } from '../../utils/showing'
 import { completionKeys, completionSource, openCompletion, preselect, type Env } from './Completion'
 import { cmTheme } from './cmtheme'
 import { compareValues, normItem, pinIdOf, startsWith, stmtAt } from '../../utils/results'
-import { visible } from '../../utils/visible'
+import { Sql } from '../shell/Sql'
+import { sqlBidi } from './bidi'
 
 // parameter values are remembered per session, so running a statement again pre-fills the dialog
 const savedVars: Record<string, Record<string, string>> = {}
@@ -681,6 +682,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     ])),
     rectangularSelection(), crosshairCursor(), // Alt-drag with the mouse
     ...(wrap ? [View.lineWrapping] : []),
+    sqlBidi,
     completion,
   ], [vim, invis, wrap, completion]) // eslint-disable-line react-hooks/exhaustive-deps
   const setup = useMemo(() => ({ lineNumbers: true, foldGutter: true, autocompletion: false, closeBrackets: cfg<boolean>(meta, 'editor', 'closeBraces', true) !== false, highlightActiveLine: cfg<boolean>(meta, 'editor', 'highlightCurrent', true) !== false, highlightActiveLineGutter: cfg<boolean>(meta, 'editor', 'highlightCurrent', true) !== false }), [meta])
@@ -842,7 +844,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         : cur.hasRows ? (
           json && cur.docs ? <JsonView docs={cur.docs} /> : <>
             {find && <FindBar value={find} columns={ids} editable={canEdit} onChange={setFind} onStep={stepRes} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
-            {chart ? <ChartView notify={notify} stmt={cur.stmt} columns={cur.columns.map((c) => c.name)} cells={cur.cells} />
+            {chart ? <ChartView sid={sid} notify={notify} stmt={cur.stmt} columns={cur.columns.map((c) => c.name)} cells={cur.cells} />
               : <Grid colRef={colRef} ctx="results" columns={curCols} rows={gridRows} edited={edited} editable={canEdit} selected={sel} onSelect={setSel} onOpen={setCell} focusCell={focusCell}
                   sort={rsort} onSort={onSortCol} onHeaderMenu={(col, x, y) => setHmenu({ col, x, y })} onCellMenu={(x, y) => setCmenu({ x, y })} zebra={!!cfg(meta, 'table', 'alternatingRows', false)} spatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
                   onCursor={(col, r) => setCursor((c) => (c.col === col && JSON.stringify(c.range) === JSON.stringify(r) ? c : { col, range: r }))} onAddRow={canEdit ? addRow : undefined}
@@ -914,7 +916,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       <div role="tablist" aria-label="Results" className="flex flex-1 min-w-0 @max-[640px]:flex-none @max-[640px]:h-8 overflow-x-auto [scrollbar-width:none]">
         {results.map((r, i) => (
           <div key={i} role="tab" id={`${uid}-tab-${i}`} aria-controls={`${uid}-panel`} aria-selected={i === active} tabIndex={i === active ? 0 : -1} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActive(i) } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n = (i + (e.key === 'ArrowRight' ? 1 : results.length - 1)) % results.length; setActive(n); (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus() } }} className={`flex items-center gap-2 pl-3 pr-3.5 font-mono cursor-pointer whitespace-nowrap border-r border-rule ${i === active ? 'text-ink bg-canvas shadow-[inset_0_-2px_0_var(--accent)]' : 'text-ink-2 hover:text-ink hover:bg-hover'}`} onClick={() => setActive(i)} title={r.stmt}>
-            <span role="img" className={r.error ? 'text-del' : 'text-new'} aria-label={r.error ? 'failed' : 'ok'}><Icon n={r.error ? 'x' : 'check'} /></span>{pendCount(pends[r.resultId ?? '']) > 0 && <span className="text-edit" title="Pending changes">●</span>}{r.pinned && <span className="font-sans text-accent-ink text-caption" title="Pinned: stays when you run again">pin</span>}<span className="text-ink-2">{i + 1}</span><span className="max-w-[28ch] truncate">{r.label ?? tabText(r.stmt)}</span>
+            <span role="img" className={r.error ? 'text-del' : 'text-new'} aria-label={r.error ? 'failed' : 'ok'}><Icon n={r.error ? 'x' : 'check'} /></span>{pendCount(pends[r.resultId ?? '']) > 0 && <span className="text-edit" title="Pending changes">●</span>}{r.pinned && <span className="font-sans text-accent-ink text-caption" title="Pinned: stays when you run again">pin</span>}<span className="text-ink-2">{i + 1}</span><span className="max-w-[28ch] truncate">{r.label ?? <Sql sid={sid} text={tabText(r.stmt)} />}</span>
           </div>
         ))}
       </div>
@@ -984,7 +986,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         <Dialog title="Run these statements?" onClose={closeGate}>
           <form onSubmit={(e) => { e.preventDefault(); send({ ...gate.body, confirmed: true, password }) }}>
           <On sid={sid} text={gate.on && `On ${whereIs(sid, undefined, gate.on)}, the connection of this tab`} />
-          <pre>{visible(gate.statements.join('\n'))}</pre>
+          <pre><Sql sid={sid} text={gate.statements.join('\n')} /></pre>
           <GateFields gate={gate.gate} label={gate.label} password={password} setPassword={setPassword} onEnter={() => send({ ...gate.body, confirmed: true, password })} />
           {gate.error && <div className="text-del" style={{ marginTop: 8 }}>{gate.error}</div>}
           <div className={ACTIONS}>

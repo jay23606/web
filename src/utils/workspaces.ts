@@ -19,7 +19,11 @@ export const asSavedTabs = (v: unknown): SavedTabs | null => {
 }
 
 export const openSessions = (): Record<string, string> => asRecord(json(sessionStorage, OPEN, {}))
-export function remember(name: string, sid: string) { const o = openSessions(); if (o[name] !== sid) { o[name] = sid; set(sessionStorage, OPEN, JSON.stringify(o)) } }
+export function remember(name: string, sid: string) { // a session has one name: another program may have renamed or deleted its connection
+  const o = openSessions(); if (o[name] === sid) return
+  const was = Object.keys(o).find((k) => o[k] === sid)
+  set(sessionStorage, OPEN, JSON.stringify(was && !(name in o) ? rekey(o, was, name) : { ...Object.fromEntries(Object.entries(o).filter(([, v]) => v !== sid)), [name]: sid }))
+}
 export function forget(sid: string) { const o = openSessions(); for (const k in o) if (o[k] === sid) delete o[k]; set(sessionStorage, OPEN, JSON.stringify(o)); set(sessionStorage, TABS + sid, null) }
 
 // open tabs of one session, restored after a reload
@@ -68,5 +72,12 @@ export function renameConnection(from: string, to: string) {
     ...PER_SCHEMA.filter((p) => k.startsWith(`${p}${from}/`)).map((p): [string, string] => [k, p + to + k.slice(p.length + from.length)]),
   ])
   for (const [k, n] of moved) { set(localStorage, n, get(localStorage, k)); set(localStorage, k, null) }
+}
+// dropConnection forgets all of that, except the open workspace, for a connection that was deleted or one that gets the name of a deleted one.
+export function dropConnection(name: string) {
+  dropWorkspace(name)
+  let keys: string[] = []
+  try { keys = Object.keys(localStorage) } catch { return }
+  for (const k of keys) if (PER_CONNECTION.some((p) => k === p + name) || PER_SCHEMA.some((p) => k.startsWith(`${p}${name}/`))) set(localStorage, k, null)
 }
 const rekey = (o: Record<string, string>, from: string, to: string) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k === from ? to : k, v])) // keeps the order: the last one opened is shown

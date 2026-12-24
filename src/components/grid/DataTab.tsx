@@ -1,10 +1,13 @@
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { liveSort, tableStateBody } from '../../utils/tablestate'
-import { api, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
+import { liveSort, sortBack, tableStateBody } from '../../utils/tablestate'
+import { api, ApiError, beacon, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { PlanDialog, confirm } from '../shell/Dialogs'
 import { SENDING, WAITING, useSend } from '../../hooks/useSend'
 import { Select } from '../shell/Select'
+import { Sql } from '../shell/Sql'
+import { apart } from '../../utils/bidi'
+import { markOrder } from '../../utils/visible'
 import { FilterBar } from './FilterBar'
 import { Grid, show, type GridRow, type Range } from './Grid'
 import { useHeldResults } from './useHeldResults'
@@ -20,7 +23,7 @@ import { ImportDialog } from '../tools/ImportDialog'
 import { PageDialog } from './PageDialog'
 import { pageBefore } from '../../utils/paging'
 import { SetValueDialog } from './SetValueDialog'
-import { discardQuestion, dupVals, emptyPend, insertsBody, leftOver, lostSources, moveSources, pendCount, rowsText, savedPart, selectedRows, takeStep, toggleMarks, type Insert, type Pend, type Step } from '../../utils/pending'
+import { discardQuestion, dupVals, emptyPend, insertsBody, leftOver, lostSources, moveSources, pendCount, rowsText, savedPart, selectedRows, takeStep, toggleMarks, wholeRows, type Insert, type Pend, type Step } from '../../utils/pending'
 import { SortDialog } from './SortDialog'
 import { TabMenu } from '../shell/TabMenu'
 import { Tree } from './Tree'
@@ -43,6 +46,8 @@ import { CENTER, FACT, FACTS, FRAME, H, NONE, TABLE } from './ledger'
 
 type Edits = Record<string, Record<string, Val>>
 const NO_UNDO = 'The structure draft has no undo steps: change the field back, or use Discard'
+// a name or value in the list of staged changes, kept apart from its neighbours (utils/bidi.ts)
+const told = (v: string | null | undefined, max = 2000) => apart(markOrder(clip(v ?? 'NULL', max)))
 const NO_COLUMNS: Column[] = [] // one array for all renders: the structure draft starts again with a new one
 // one half of the table toolbar: its groups are apart as a toolbar's are
 const HALF = 'flex flex-wrap items-center gap-x-4 gap-y-1.5 max-[760px]:gap-x-1.5'
@@ -114,7 +119,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const nowRef = useRef(now); nowRef.current = now
   const sent = useRef<Pend>(now) // the changes the last plan was made from
   const setPend = (p: Pend) => { setEdits(p.edits); setDeletes(p.deletes); setInserts(p.inserts) }
-  const record = () => { undone.current = []; if (hist.current.at(-1)?.p !== now) hist.current.push({ id: 't', p: now }) } // before a change; one that touches several rows is one step
+  const record = () => { undone.current = []; const p = nowRef.current; if (hist.current.at(-1)?.p !== p) hist.current.push({ id: 't', p }) } // before a change; one that touches several rows is one step
   const colRef = useRef(0)
   const cc = () => Math.max(0, Math.min(colRef.current, (rowsQ.data?.columns.length ?? 1) - 1)) // the cursor column, clamped: hiding it leaves colRef past the end
   const nextId = useRef(Math.max(0, ...(carried?.pend.inserts ?? []).map((n) => n.id)) + 1)
@@ -157,12 +162,32 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const nActive = filters.Filters.filter((f) => f.Enabled).length
 
   const own = useId()
+  const readWith = useRef<{ sort: Sort[]; filters: FilterSet; limit: number; offset: number } | null>(null) // what the rows on screen were read with
   const rowsQ = useQuery({
     queryKey: ['rows', sid, obj, filters, sort, hidden, offset, limit, nonce, own], // own: a page belongs to one tab, which gives it back to the server
-    queryFn: ({ signal }) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort, columns: hidden.length ? visible : [], limit, offset }, signal),
+    // A sort that the server refuses must not take the rows away, nor lock a table that has it saved: the page is read once more in the
+    // order it had, and the sort is dropped when that works (below). When it fails too, it was not the sort: the first error counts.
+    queryFn: async ({ signal }): Promise<ResultData & { refused?: { sort: Sort[]; offset: number; why: string } }> => {
+      const read = (s: Sort[], at: number) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort: s, columns: hidden.length ? visible : [], limit, offset: at }, signal)
+      try { return await read(sort, offset) } catch (e) {
+        if (!(e instanceof ApiError) || e.status !== 400 || liveSort(sort, cols.data ?? [])) throw e
+        const back = sortBack({ sort, filters, limit, offset }, readWith.current)
+        if (!back) throw e
+        const r = await read(back.sort, back.offset).catch(() => { throw e })
+        return { ...r, refused: { ...back, why: e.message } }
+      }
+    },
     enabled: ready && cols.isSuccess, placeholderData: keepPreviousData, gcTime: 0,
   })
   useHeldResults(sid, rowsQ.data?.resultId ? [rowsQ.data.resultId] : [])
+  useEffect(() => {
+    if (!rowsQ.data || rowsQ.isPlaceholderData) return
+    const no = rowsQ.data.refused
+    if (!no) { readWith.current = { sort, filters, limit, offset }; return }
+    notify(`Not sorted by ${sort.map((s) => s.Column).join(', ')}: ${no.why}`)
+    if (sortChosen.current || saved.data?.sort?.length) setSortChosen(no.sort); else setSort(no.sort) // the default sort is nobody's choice: nothing to save
+    setOffset(no.offset)
+  }, [rowsQ.data, rowsQ.isPlaceholderData]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // only after a failed load: a document store may sort by a field that the sampled columns miss
     const live = rowsQ.isError && cols.data ? liveSort(sort, cols.data) : null
     if (live) setSortChosen(live)
@@ -232,6 +257,8 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }
   const unorderedTold = useRef(false)
   useEffect(() => { if (res?.unordered && offset > 0 && !unorderedTold.current) { unorderedTold.current = true; notify(res.unordered) } }, [res, offset]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pageSortTold = useRef('') // once for each column
+  useEffect(() => { if (res?.pageSort && res.pageSort !== pageSortTold.current) { pageSortTold.current = res.pageSort; notify(res.pageSort) } }, [res]) // eslint-disable-line react-hooks/exhaustive-deps
   // what the driver has to say about the filter (documents it could not look into, ALLOW FILTERING), once and not on every page
   const noteTold = useRef('')
   useEffect(() => {
@@ -277,7 +304,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     const at = (key: string) => {
       const n = rowIdx(key)
       const cells = res.cells[n] ?? []
-      return pkIdx.length ? pkIdx.map((i) => `${res.columns[i].name} ${cells[i] ?? 'NULL'}`).join(', ') : `row ${n + 1}`
+      return pkIdx.length ? pkIdx.map((i) => `${told(res.columns[i].name)} ${told(cells[i])}`).join(', ') : `row ${n + 1}`
     }
     const out: Mark[] = []
     for (const key of deletes) out.push({ id: 'd' + key, kind: 'delete', where: at(key), revert: () => setDeletes((s) => { const x = new Set(s); x.delete(key); return x }) })
@@ -293,7 +320,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       }
     }
     for (const n of inserts) {
-      const vals = Object.entries(n.vals).map(([c, v]) => `${c} = ${show(v, null) ?? 'NULL'}`)
+      const vals = Object.entries(n.vals).map(([c, v]) => `${told(c)} = ${told(show(v, null))}`)
       out.push({ id: 'n' + n.id, kind: 'insert', where: 'new row', detail: vals.length ? vals.join(', ') : 'column defaults', revert: () => setInserts((l) => l.filter((x) => x.id !== n.id)) })
     }
     return out
@@ -321,12 +348,24 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   useEffect(() => { setMarked((m) => (m.size ? new Set() : m)) }, [rowsQ.data])
   const picked = selectedRows(rows, cursor.range, selected, marked), keepRows = picked.length > 0 && picked.every((r) => r.state === 'deleted')
   const nMarked = marked.size ? rows.reduce((n, r) => n + (marked.has(r.key) ? 1 : 0), 0) : 0 // of the rows that are there: a new row that was taken back keeps no mark
-  const duplicate = () => {
+  const duplicate = async () => {
     if (!picked.length || !res) return
+    // with hidden columns the page does not have the whole of a loaded row: it is read again with all of them, or the copy would lack their values
+    const loaded = picked.filter((r) => r.state !== 'new'), whole = new Map<string, { vals: Insert['vals']; like?: string }>()
+    if (hidden.length && loaded.length) {
+      try {
+        const full = await api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort, columns: [], limit, offset })
+        if (full.resultId) beacon(`/sessions/${sid}/results/${full.resultId}`)
+        const at = wholeRows(res.columns, loaded.map((r) => r.cells), full), rest = full.columns.map((c) => ({ ...c, auto: c.auto || res.columns.some((s) => s.name === c.name) })) // auto: not taken from here
+        if (at.includes(-1)) return notify('Not duplicated: a row is not the same on the server any more. Reload the table')
+        loaded.forEach((r, i) => whole.set(r.key, { vals: dupVals(rest, full.cells[at[i]], undefined, show, full.docs?.[at[i]]), like: full.docs?.[at[i]] }))
+      } catch (e) { return notify(`Not duplicated: the hidden columns could not be read: ${e instanceof Error ? e.message : String(e)}`) }
+    }
     record()
     const add = picked.map((r): Insert => {
-      const { like, from } = r.state === 'new' ? inserts.find((n) => 'n' + n.id === r.key)! : { like: res.docs?.[rowIdx(r.key)], from: r.key }
-      return { id: nextId.current++, like, from, vals: r.state === 'new' ? { ...editedAll[r.key] } : dupVals(res.columns, r.cells, editedAll[r.key], show, like) }
+      const w = whole.get(r.key)
+      const { like, from } = r.state === 'new' ? inserts.find((n) => 'n' + n.id === r.key)! : { like: w?.like ?? res.docs?.[rowIdx(r.key)], from: r.key }
+      return { id: nextId.current++, like, from, vals: r.state === 'new' ? { ...editedAll[r.key] } : { ...dupVals(res.columns, r.cells, editedAll[r.key], show, like), ...w?.vals } }
     })
     setInserts((l) => [...l, ...add]); setSelected('n' + add[0].id)
   }
@@ -679,10 +718,10 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
                   <div className="flex-1 min-h-0 overflow-auto font-mono text-small">
                     {marks.map((m) => (
                       <div className="flex items-center gap-2.5 min-h-[30px] py-0.5 pl-[38px] pr-2.5 border-t border-hair hover:bg-hover max-[760px]:pl-2.5" key={m.id}>
-                        <span className="flex-1 min-w-0 whitespace-nowrap overflow-hidden text-ellipsis" title={m.kind === 'insert' ? m.detail : m.kind === 'update' ? `${m.from ?? 'NULL'}\n→ ${m.to ?? 'NULL'}` : undefined}>
+                        <span className="flex-1 min-w-0 whitespace-nowrap overflow-hidden text-ellipsis" title={m.kind === 'insert' ? m.detail : m.kind === 'update' ? `${told(m.from)}\n→ ${told(m.to)}` : undefined}>
                           {m.kind === 'insert' && <><span className="text-new font-bold">+ </span>{clip(m.detail ?? '', 160)}</>}
                           {m.kind === 'delete' && <del className="text-del decoration-1">remove {m.where}</del>}
-                          {m.kind === 'update' && <><span className="text-ink-2">{m.col} on {m.where}:  </span><del className="text-del decoration-1">{clip(m.from ?? 'NULL', 80)}</del> <ins className="text-edit no-underline">{clip(m.to ?? 'NULL', 80)}</ins></>}
+                          {m.kind === 'update' && <><span className="text-ink-2">{told(m.col)} on {m.where}:  </span><del className="text-del decoration-1">{told(m.from, 80)}</del> <ins className="text-edit no-underline">{told(m.to, 80)}</ins></>}
                         </span>
                         <button className="btn-ghost font-sans text-body" onClick={() => { record(); m.revert() }} aria-label={`Undo change to ${m.where}${m.col ? `, column ${m.col}` : ''}`}>Undo</button>
                       </div>
@@ -701,6 +740,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
               <span className="flex-1 min-w-0" />
               {res?.editable && !stale && !!res.cells.length && <span className="mr-3 hidden @min-[640px]:inline" title="Double-click a cell, or select it and press Enter, to change its value. Changes are staged until you send them.">Double-click a cell to edit it</span>}
               {res?.unordered && <span className="chip border-edit text-edit" title={res.unordered}>no fixed order</span>}
+              {res?.pageSort && <span className="chip border-edit text-edit" title={res.pageSort}>only this page sorted</span>}
               {res?.truncated && <span className="chip border-edit text-edit">stopped at the row limit</span>}
               {rowsQ.isFetching && <span className="text-ink-3">Loading…</span>}
               <label className="flex items-center gap-2 ml-auto">Rows per page <input className="w-[62px] py-px text-right text-ink [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" type="number" min={1} aria-label="Rows per page" defaultValue={limit} key={limit}
@@ -810,5 +850,5 @@ function Structure({ sid, refQ, caps, columns, section, obj, total, notify, onPl
 
 function Ddl({ sid, refQ, nonce }: { sid: string; refQ: string; nonce: number }) {
   const q = useQuery({ queryKey: ['ddl', sid, refQ, nonce], queryFn: () => api<{ text: string }>('GET', `/sessions/${sid}/object/ddl${refQ}`), gcTime: 0 })
-  return <pre className={`flex-1 overflow-auto m-0 px-5 py-[18px] text-small leading-[1.6] whitespace-pre-wrap ${q.error ? 'text-del' : ''}`} data-ctx="structure">{q.error ? q.error.message : q.data?.text ?? 'Loading…'}</pre>
+  return <pre className={`flex-1 overflow-auto m-0 px-5 py-[18px] text-small leading-[1.6] whitespace-pre-wrap ${q.error ? 'text-del' : ''}`} data-ctx="structure">{q.error ? q.error.message : q.data ? <Sql sid={sid} text={q.data.text} /> : 'Loading…'}</pre>
 }

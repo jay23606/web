@@ -17,6 +17,7 @@ import { cannot } from '../shell/Logo'
 import { onPlace, whereIs } from '../../utils/showing'
 import { createTemplate } from '../../utils/templates'
 import { Icon, type IconName } from '../shell/Icon'
+import { returnsTo } from '../shell/Layer'
 import { Splitter } from '../shell/Splitter'
 import { ObjectTree, type TreeAria, type TreeRow } from './ObjectTree'
 import { presetName, themed } from '../../utils/theme'
@@ -71,7 +72,15 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
   const [marked, setMarked] = useState<Map<string, DbObject>>(new Map()) // multi-select: delete, export and truncate act on every marked item
   const onAction = useRef<(a: string) => boolean>(() => false)
   const filterBox = useRef<HTMLInputElement>(null)
-  const last = useRef<DbObject | null>(null) // the item last focused or clicked: mark / truncate / delete_item act on it
+  // mark / truncate / delete_item act on the row that has the focus now, never on one remembered from before: with the focus in the filter box,
+  // on a section title or on nothing, the table clicked last may not even be in the list any more. Each drawn row says which object it is.
+  const drawn = useRef(new WeakMap<Element, DbObject>())
+  const isRow = (o: DbObject) => (el: HTMLElement | null) => { if (el) drawn.current.set(el, o) }
+  const target = () => {
+    const at = document.activeElement?.closest('[role=dialog]') ? returnsTo() : document.activeElement // Open anything runs an action before it gives the focus back
+    const row = at?.isConnected ? at.closest('[data-sb-item]') : null
+    return (row && drawn.current.get(row)) ?? null
+  }
   // A click opens its row at once, and the list may move under the pointer as it does (Recent takes the table in). So the second click of a
   // double click is not asked what it landed on: it belongs to the row the first one opened. That table gets a tab of its own, and the
   // workspace brings back the tab the first click took (Workspace: ghost). Heard in the capture phase, before any row or title.
@@ -140,7 +149,7 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
     } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
   // Delete / Truncate of one object asks what the terminal's form asks: its name typed, Cascade, and Restart identity on PostgreSQL
-  const dropOrTruncate = async (op: 'drop' | 'truncate', o: DbObject) => {
+  const dropOrTruncate = async (op: 'drop' | 'truncate', o: DbObject, wasMarked = false) => {
     if (info.caps.NoDropKinds?.includes(o.Kind)) return notify(cannot(info.driver, `${op} a ${o.Kind}`)) // the menu does not offer it, a key still comes here
     const verb = op === 'drop' ? 'Delete' : 'Truncate'
     const typed = await askMatch(`${verb} ${o.Name}? This cannot be undone. Type its name to confirm`, o.Name, onPlace(sid, o.Schema))
@@ -150,16 +159,17 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
     // the answer goes into the preview, which still asks before anything is sent; the same rule as Capabilities.CanCascade
     if (info.caps.Cascade && (o.Kind === 'table' || info.caps.Dialect === 'postgres') && await confirm(`Also ${op === 'drop' ? 'drop' : 'truncate'} everything that depends on ${o.Name}?`, undefined, op === 'drop' ? 'Drop with dependents' : 'Truncate with dependents', op === 'drop' ? 'Drop only this' : 'Truncate only this')) opts.cascade = 'true'
     if (op === 'truncate' && info.caps.Dialect === 'postgres' && await confirm('Also reset the sequences of the table (restart identity)?', undefined, 'Reset the sequences', 'Keep the sequences')) opts.restart_identity = 'true'
-    admin(op, o, opts)
+    admin(op, o, opts, wasMarked ? [o] : undefined)
   }
   const marks = [...marked.values()]
-  // delete / truncate act on every marked item (a truncate only on the tables among them), else on the item that has the focus (or had it last)
+  // delete / truncate act on every marked item (a truncate only on the tables among them), else on the item that has the focus
   // like the terminal's form, the number of tables is typed first: a stale mark cannot be confirmed by habit
   const bulk = async (op: 'drop' | 'truncate') => {
     const list = op === 'truncate' ? marks.filter((o) => o.Kind === 'table') : marks
     if (!list.length) return notify('Mark some tables first (space)')
+    if (list.length === 1) return dropOrTruncate(op, list[0], true) // its name is typed: a filter may hide the marked table, and "1" does not say which it is
     const n = String(list.length)
-    const typed = await askMatch(`${op === 'drop' ? 'Delete' : 'Truncate'} ${list.length} table${list.length === 1 ? '' : 's'}? This cannot be undone. Type ${n} (the number of tables) to confirm`, n, [onPlace(sid), list.map(keyOf).join(', ')].filter(Boolean).join('\n'))
+    const typed = await askMatch(`${op === 'drop' ? 'Delete' : 'Truncate'} ${list.length} tables? This cannot be undone. Type ${n} (the number of tables) to confirm`, n, [onPlace(sid), list.map(keyOf).join(', ')].filter(Boolean).join('\n'))
     if (typed === null) return
     admin(op, list[0], undefined, list)
   }
@@ -181,14 +191,16 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
       case 'new_database': if (info.caps.NoDatabases || info.caps.NoNewDB) notify(cannot(info.driver, `create a ${info.caps.DatabaseNoun || 'database'}`)); else setCreate('database'); return true // the database picker's menu asks for it
       case 'sidebar_search': filterBox.current?.focus(); filterBox.current?.select(); return true
       case 'new_schema': if (schemaOps) newSchema(); else notify(noSchemas(info.caps, info.driver)); return true
-      case 'mark': if (last.current) toggleMark(last.current); else notify('Click an item in the list first'); return true
-      case 'truncate': case 'delete_item':
+      case 'mark': { const o = target(); if (o) toggleMark(o); else notify('Click an item in the list first'); return true }
+      case 'truncate': case 'delete_item': {
+        const o = target()
         if (info.caps.NoDrop) notify(cannot(info.driver, 'drop or truncate tables'))
+        else if (!o) notify('Click an item in the list first')
         else if (marked.size) bulk(a === 'truncate' ? 'truncate' : 'drop')
-        else if (!last.current) notify('Click an item in the list first')
-        else if (a === 'truncate' && last.current.Kind !== 'table') notify('Only tables can be truncated')
-        else dropOrTruncate(a === 'truncate' ? 'truncate' : 'drop', last.current)
+        else if (a === 'truncate' && o.Kind !== 'table') notify('Only tables can be truncated')
+        else dropOrTruncate(a === 'truncate' ? 'truncate' : 'drop', o)
         return true
+      }
       case 'export': if (marked.size) { setMany(marks.filter((o) => o.Kind === 'table')); return true } return false // otherwise the open tab exports
     }
     return false
@@ -280,8 +292,8 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
   }
   const rowKey = (o: DbObject | null, e: React.KeyboardEvent<HTMLDivElement>, open = () => onOpen(o!)) => { // o is null on a folder of Redis keys
     if (e.target !== e.currentTarget) return // Pin, Actions and the column arrow in the row answer their own keys
-    if (e.key === 'Enter') { e.preventDefault(); if (o) last.current = o; open() }
-    else if (o && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) { e.preventDefault(); last.current = o; const r = e.currentTarget.getBoundingClientRect(); setMenu(o, { x: r.left + 24, y: r.bottom }) }
+    if (e.key === 'Enter') { e.preventDefault(); open() }
+    else if (o && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setMenu(o, { x: r.left + 24, y: r.bottom }) }
     else return // the arrows are the list's (ObjectTree)
     e.stopPropagation()
   }
@@ -291,9 +303,9 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
   const withCols = (o: ObjRef) => sb.ShowColumns && ['table', 'view', 'matview'].includes(o.Kind)
   // qualify: Pinned and Recent mix schemas, so an item from a schema other than the one shown carries its schema
   const item = (o: DbObject, aria: TreeAria, qualify = false) => (
-    <div {...aria} aria-expanded={withCols(o) ? expanded.has(keyOf(o)) : undefined} className={`group flex items-center gap-[7px] h-[26px] pl-1.5 pr-1 cursor-pointer ${SB_ROW} ${marked.has(markKey(o)) ? 'bg-soft-2 hover:bg-soft-2' : isCur(o) ? SB_OPEN : ''} ${over === keyOf(o) ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} data-sb-item tabIndex={0} role="treeitem" aria-selected={marked.has(markKey(o)) || undefined} aria-current={isCur(o) || undefined}
-      onClick={(e) => { last.current = o; if (e.detail < 2) { opened.current = o; onOpen(o) } }} // at once; the second click of a double click is secondClick's
-      onFocus={() => { last.current = o }} onKeyDown={(e) => rowKey(o, e)} onContextMenu={(e) => { e.preventDefault(); last.current = o; setMenu(o, { x: e.clientX, y: e.clientY }) }}
+    <div {...aria} ref={isRow(o)} aria-expanded={withCols(o) ? expanded.has(keyOf(o)) : undefined} className={`group flex items-center gap-[7px] h-[26px] pl-1.5 pr-1 cursor-pointer ${SB_ROW} ${marked.has(markKey(o)) ? 'bg-soft-2 hover:bg-soft-2' : isCur(o) ? SB_OPEN : ''} ${over === keyOf(o) ? 'outline outline-1 -outline-offset-1 outline-accent' : ''}`} data-sb-item tabIndex={0} role="treeitem" aria-selected={marked.has(markKey(o)) || undefined} aria-current={isCur(o) || undefined}
+      onClick={(e) => { if (e.detail < 2) { opened.current = o; onOpen(o) } }} // at once; the second click of a double click is secondClick's
+      onKeyDown={(e) => rowKey(o, e)} onContextMenu={(e) => { e.preventDefault(); setMenu(o, { x: e.clientX, y: e.clientY }) }}
       onDragOver={(e) => { if (o.Kind === 'table' && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(keyOf(o)) } }} onDragLeave={() => setOver('')} onDrop={(e) => dropFile(o, e)}>
       {withCols(o) && <button className="btn-ghost -ml-1 -mr-1 px-0.5" aria-label={expanded.has(keyOf(o)) ? 'Hide columns' : 'Show columns'} aria-expanded={expanded.has(keyOf(o))} onClick={(e) => { e.stopPropagation(); toggle(keyOf(o)) }}><Icon n="caret" size={12} className={expanded.has(keyOf(o)) ? '' : '-rotate-90'} /></button>}
       <Icon n={KIND_ICON[o.Kind] ?? 'routine'} className={isCur(o) ? 'text-accent-ink' : 'text-ink-3'} />{colors[keyOf(o)] && <span className="w-2 h-2 rounded-full flex-none" style={{ background: themed(colors[keyOf(o)]) }} aria-hidden />}<span className="flex-1 truncate" title={`${o.Name} (${o.Kind})`}>{marked.has(markKey(o)) ? <span className="text-accent-ink">● </span> : ''}{qualify && o.Schema && o.Schema !== schema ? <span className="text-ink-3">{o.Schema}.</span> : null}{o.Name}</span>
@@ -312,10 +324,10 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
   }
   const keyRow = (r: KeyRow<DbObject>, aria: TreeAria) => r.folder
     ? <div {...aria} className={`flex items-center gap-1.5 h-[26px] pr-2 cursor-pointer ${SB_ROW}`} style={{ paddingLeft: 6 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" aria-expanded={r.open}
-        onClick={() => foldKeys(r.path)} onFocus={() => { last.current = null }} onKeyDown={(e) => rowKey(null, e, () => foldKeys(r.path))}>
+        onClick={() => foldKeys(r.path)} onKeyDown={(e) => rowKey(null, e, () => foldKeys(r.path))}>
         <span aria-hidden>{r.open ? '▾' : '▸'}</span><span className="flex-1 truncate">{r.seg}</span><span className="text-ink-3 text-caption" title={more.cut ? 'There may be more: not every key is listed' : undefined}>{r.count}{more.cut ? '+' : ''}</span></div>
-    : <div {...aria} className={`flex items-center gap-2 h-[26px] pr-2 cursor-pointer ${SB_ROW} ${isCur(r.obj!) ? SB_OPEN : ''}`} style={{ paddingLeft: 6 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" title={r.obj!.Name} aria-current={isCur(r.obj!) || undefined}
-        onClick={() => { last.current = r.obj!; onOpen(r.obj!) }} onFocus={() => { last.current = r.obj! }} onKeyDown={(e) => rowKey(r.obj!, e)} onContextMenu={(e) => { e.preventDefault(); last.current = r.obj!; setMenu(r.obj!, { x: e.clientX, y: e.clientY }) }}>
+    : <div {...aria} ref={isRow(r.obj!)} className={`flex items-center gap-2 h-[26px] pr-2 cursor-pointer ${SB_ROW} ${isCur(r.obj!) ? SB_OPEN : ''}`} style={{ paddingLeft: 6 + r.depth * 14 }} data-sb-item tabIndex={0} role="treeitem" title={r.obj!.Name} aria-current={isCur(r.obj!) || undefined}
+        onClick={() => onOpen(r.obj!)} onKeyDown={(e) => rowKey(r.obj!, e)} onContextMenu={(e) => { e.preventDefault(); setMenu(r.obj!, { x: e.clientX, y: e.clientY }) }}>
         <span className="flex-1 truncate">{r.seg}</span>{r.obj!.Detail && <span className="font-mono text-caption text-ink-3 max-w-[7em] truncate">{r.obj!.Detail}</span>}</div>
 
   // nothing to list: the filter matches no object, or the schema (or key space) is empty

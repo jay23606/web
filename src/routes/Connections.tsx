@@ -12,7 +12,7 @@ import { Select } from '../components/shell/Select'
 import { Favicon, Mark } from '../components/shell/Mark'
 import { LABELS, Logo } from '../components/shell/Logo'
 import { ACTIONS } from '../components/shell/ui'
-import { forget, lastWorkspaces, markReopened, openSessions, remember, renameConnection, reopenDue } from '../utils/workspaces'
+import { dropConnection, forget, lastWorkspaces, markReopened, openSessions, remember, renameConnection, reopenDue } from '../utils/workspaces'
 import { ago, recentRank } from '../utils/ago'
 import { whyNot } from '../utils/menus'
 import { hint } from '../utils/hint'
@@ -76,7 +76,7 @@ export function Connections() {
   const urlBox = useRef<HTMLInputElement>(null)
   const [drag, setDrag] = useState<string | null>(null) // a connection being dragged to another group
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; c: Connection; idx: number } | null>(null) // the ⋯ menu of one connection row
-  const [fail, setFail] = useState<{ head: string; detail: string; c?: Connection } | null>(null) // a connection that did not open: plain words first, the driver's text behind Technical details
+  const [fail, setFail] = useState<{ head: string; detail: string; c?: Connection; at?: number } | null>(null) // a connection that did not open: plain words first, the driver's text behind Technical details
   // connections with a workspace open in this browser tab: Connect becomes Resume. The list is this tab's memory, so it
   // is checked against the server once: a session the server no longer has (it restarted) is forgotten, not offered.
   const [open, setOpen] = useState(openSessions)
@@ -84,7 +84,7 @@ export function Connections() {
     let gone = false
     ;(async () => {
       for (const sid of Object.values(openSessions())) {
-        try { await api('GET', `/sessions/${sid}`) } catch (e) { if (/no such session/i.test(e instanceof Error ? e.message : '')) forget(sid) }
+        try { await api('GET', `/sessions/${sid}`) } catch (e) { if (e instanceof ApiError && e.status === 404) forget(sid) } // not a 410: the connection was edited, and Resume says so
       }
       if (!gone) setOpen(openSessions())
     })()
@@ -99,15 +99,31 @@ export function Connections() {
   const save = useMutation({
     onMutate: () => { setSaveErr(''); setMsg('') },
     mutationFn: (list: Connection[]) => api('PUT', '/connections', list.map(stripLast), undefined, etags['/connections'] ? { 'If-Match': etags['/connections'] } : undefined),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['conns'] }); setEdit(null) },
+    onSuccess: (_, after) => {
+      qc.invalidateQueries({ queryKey: ['conns'] }); setEdit(null)
+      // a deleted connection takes its open workspace with it (a renamed one is still there, in its place), and a new one starts empty
+      const has = (l: Connection[], c: Connection) => l.some((o) => o.Name === c.Name)
+      const renamed = (i: number) => after.length === list.length && !has(list, after[i])
+      for (const c of list.filter((c, i) => !has(after, c) && !renamed(i))) {
+        const sid = openSessions()[c.Name]
+        if (sid) { forget(sid); api('DELETE', `/sessions/${sid}`).catch(() => {}) }
+        dropConnection(c.Name)
+      }
+      if (after.length > list.length) for (const c of after) if (!has(list, c)) dropConnection(c.Name)
+      setOpen(openSessions())
+    },
     onError: (e) => { if (e instanceof ApiError && e.status === 409) { qc.invalidateQueries({ queryKey: ['conns'] }); setEdit(null); setMsg('The connection list changed elsewhere. It was reloaded: make your change again.') } else if (edit) setSaveErr(e.message); else setMsg(`The change was not saved: ${e.message}`) },
   })
   const connect = useMutation({
     mutationFn: (name: string) => { workspaceCode.get().catch(() => {}); return openSession(name) }, // the page it opens loads meanwhile
-    onMutate: (name) => { setMsg(`Connecting to ${name}…`); setFail(null) },
     onSuccess: (r) => nav({ to: '/s/$sessionId', params: { sessionId: r.id } }),
-    onError: (e, name) => { setMsg(''); if (e.message === 'Cancelled') return; setFail({ head: `Could not connect to ${name}`, detail: e.message, c: conns.data?.find((c) => c.Name === name) }) },
+    onError: (e, name) => { setMsg(''); setFail(e.message === 'Cancelled' ? null : { head: `Could not connect to ${name}`, detail: e.message, c: conns.data?.find((c) => c.Name === name), at: Date.now() }) },
+    onSettled: () => { opening.current = false },
   })
+  // One connection opens at a time, and nothing above the list comes or goes before it is open or has failed: the second
+  // press of a double click would fall on another row. A ref, because that press can come before the page is drawn again.
+  const opening = useRef(false)
+  const connectTo = (name: string) => { if (opening.current) return; opening.current = true; connect.mutate(name) }
 
   const list = conns.data ?? []
   // [general] reopen_workspaces: on the first visit of this browser tab, the workspaces that were open last time come back, each on its database
@@ -143,10 +159,15 @@ export function Connections() {
     if (list.some((c) => c.Source && inGroup(c, g))) return setMsg('Some connections in this group come from a connection source file. Edit that file to move them.')
     save.mutate(list.map((c) => (inGroup(c, g) ? { ...c, Group: n + (c.Group ?? '').slice(g.length) } : c)))
   }
+  // what deleting connections does to their open workspaces (their unsent changes were asked about on the way to this page)
+  const closes = (gone: Connection[]) => {
+    const n = gone.filter((c) => open[c.Name]).map((c) => c.Name)
+    return n.length ? `${n.length === 1 ? `The open workspace of ${n[0]}` : `The open workspaces of ${n.join(', ')}`} will be closed, with the SQL in the tabs and anything still running there.` : undefined
+  }
   const deleteGroup = async (g: string) => {
     const gone = list.filter((c) => inGroup(c, g))
     if (gone.some((c) => c.Source)) return setMsg('Some connections in this group come from a connection source file. Edit that file to remove them.')
-    const t = await askMatch(`Type ${g} to delete this group and its ${gone.length} connection${gone.length === 1 ? '' : 's'}`, g)
+    const t = await askMatch(`Type ${g} to delete this group and its ${gone.length} connection${gone.length === 1 ? '' : 's'}`, g, closes(gone))
     if (t === null) return
     if (t !== g) return setMsg('The name did not match; nothing deleted.')
     save.mutate(list.filter((c) => !inGroup(c, g)))
@@ -181,13 +202,18 @@ export function Connections() {
     } catch (e) { setMsg(''); setFail({ head: `Could not connect to ${c.Name}`, detail: e instanceof Error ? e.message : String(e), c }) }
   }
   // the connection menu is meta.menus.welcome (labels and order); entries are dispatched by action name, as the terminal does
-  const openConn = (c: Connection) => { setMsg(''); setFail(null); open[c.Name] ? nav({ to: '/s/$sessionId', params: { sessionId: open[c.Name] } }) : connect.mutate(c.Name) }
+  const openConn = (c: Connection) => {
+    if (!open[c.Name]) return connectTo(c.Name)
+    if (opening.current) return
+    opening.current = true
+    void nav({ to: '/s/$sessionId', params: { sessionId: open[c.Name] } }).finally(() => { opening.current = false })
+  }
   const doRow = (a: string, c: Connection, idx: number) => {
     switch (a) {
       case 'connect': return openConn(c)
       case 'edit': return setEdit({ c: structuredClone(c), idx })
       case 'duplicate': return duplicate(c)
-      case 'delete_item': return void confirm(`Delete ${c.Name}?`, undefined, 'Delete').then((ok) => ok && save.mutate(list.filter((_, i) => i !== idx)))
+      case 'delete_item': return void confirm(`Delete ${c.Name}?`, closes([c]), 'Delete').then((ok) => ok && save.mutate(list.filter((_, i) => i !== idx)))
       case 'test': return void testConn(c)
       case 'copy_url': return void copyUrl(c, false)
       case 'copy_url_password': return void copyUrl(c, true)
@@ -222,14 +248,15 @@ export function Connections() {
     <div className={PAGE}><div className={COLUMN}>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2.5"><Favicon /><Mark size={38} /><h1 className={`flex-auto ${HEADING}`}>Connections</h1><div className="flex flex-wrap items-center gap-1 max-[760px]:-ml-2.5"><button className={ACTION} onClick={() => openSqlFile().then(viewFile, (e) => setMsg(e.message))} title="Read a .sql file without connecting">Open file…</button><button className={ACTION} onClick={() => setDlg('settings')}>Settings</button>{(meta.data?.login || meta.data?.secure) && <button className={ACTION} onClick={() => signOut()} title="Forget the access token in this browser tab">Log out</button>}<button className={ACTION} onClick={() => setIo('import')}>Import…</button><button className={ACTION} onClick={() => setIo('export')} disabled={!list.length}>Export…</button><button className="btn-primary ml-2 max-[760px]:ml-2.5" onClick={() => setEdit({ c: blank(), idx: -1 })}>Add connection</button></div></header>
       <p className="mt-2.5 mb-0 ml-[50px] max-w-[60ch] text-body leading-relaxed text-pretty text-ink-2 max-[760px]:ml-0">Pick a database to browse and edit. Each connection's safe mode decides what needs a confirmation or a password before it is sent.</p>
-      {msg && <p className={`mt-5 mb-0 wrap-anywhere ${/^(Copied|Connected|Connecting|Testing|Paste)/.test(msg) ? 'text-ink-2' : 'text-del'}`} role={/^(Copied|Connected|Connecting|Testing|Paste)/.test(msg) ? 'status' : 'alert'}>{msg}</p>}
+      <p className="sr-only" role="status">{connect.isPending && `Connecting to ${connect.variables}…`}</p>
+      {msg && <p className={`mt-5 mb-0 wrap-anywhere ${/^(Copied|Connected|Testing|Paste)/.test(msg) ? 'text-ink-2' : 'text-del'}`} role={/^(Copied|Connected|Testing|Paste)/.test(msg) ? 'status' : 'alert'}>{msg}</p>}
       {fail && (
-        <div className="mt-5 max-w-[72ch] rounded-[10px] bg-panel border border-del/50 px-3.5 py-2.5 motion-safe:animate-rise" role="alert">
+        <div key={fail.at} className="mt-5 max-w-[72ch] rounded-[10px] bg-panel border border-del/50 px-3.5 py-2.5 motion-safe:animate-rise" role="alert">
           <div className="flex items-start gap-3"><div className="flex-1 min-w-0"><div className="text-del font-semibold">{fail.head}</div><div className="text-ink-2 mt-0.5">{hint(fail.detail)}</div></div>
             <button className="btn-ghost btn-icon -mr-1.5 -mt-0.5" aria-label="Dismiss" onClick={() => setFail(null)}><Icon n="x" /></button></div>
           <div className="flex flex-wrap items-center gap-2 mt-2">
             {fail.c && !fail.c.Source && <button onClick={() => { const c = fail.c!; setFail(null); setEdit({ c, idx: list.findIndex((o) => o.Name === c.Name) }) }}>Edit connection…</button>}
-            {fail.c && <button className={ACTION} onClick={() => connect.mutate(fail.c!.Name)}>Try again</button>}
+            {fail.c && <button className={ACTION} disabled={connect.isPending} onClick={() => connectTo(fail.c!.Name)}>{connect.isPending && connect.variables === fail.c.Name ? 'Connecting…' : 'Try again'}</button>}
             <details className="min-w-0 text-small open:basis-full"><summary className="cursor-pointer text-ink-2 hover:text-ink select-none">Technical details</summary><pre className="m-0 mt-1.5 whitespace-pre-wrap wrap-anywhere text-ink-2 max-h-[30vh] overflow-auto overscroll-contain">{fail.detail}</pre></details>
           </div>
         </div>
@@ -250,8 +277,8 @@ export function Connections() {
                   if ((c.Group ?? '') !== g) return null
                   const where = fileBased.includes(c.Driver) ? c.Database : `${c.Host}${c.Port ? ':' + c.Port : ''}${c.Database ? '/' + c.Database : ''}`
                   return (
-                    <div className="flex items-center gap-3 min-h-[60px] py-2.5 pl-2.5 pr-3 border-t border-rule first:border-t-0 first:rounded-t-[9px] last:rounded-b-[9px] cursor-pointer hover:bg-hover focus-visible:-outline-offset-2 max-[760px]:flex-wrap max-[760px]:gap-y-1.5" key={c.Name} style={{ '--c': themed(c.Color || tagColor(c)) } as CSSProperties} tabIndex={0} draggable={!c.Source} onDragStart={() => setDrag(c.Name)} onDragEnd={() => setDrag(null)}
-                      onClick={(e) => { if ((e.target as HTMLElement).closest('button')) return; openConn(c) }}
+                    <div className="flex items-center gap-3 min-h-[60px] py-2.5 pl-2.5 pr-3 border-t border-rule first:border-t-0 first:rounded-t-[9px] last:rounded-b-[9px] cursor-pointer hover:bg-hover focus-visible:-outline-offset-2 max-[760px]:flex-wrap max-[760px]:gap-y-1.5" key={c.Name} style={{ '--c': themed(c.Color || tagColor(c)) } as CSSProperties} tabIndex={0} aria-busy={connect.isPending && connect.variables === c.Name} draggable={!c.Source} onDragStart={() => setDrag(c.Name)} onDragEnd={() => setDrag(null)}
+                      onClick={(e) => { if (e.detail > 1 || (e.target as HTMLElement).closest('button')) return; openConn(c) }} // detail 2: the second press of a double click, by now perhaps on another row
                       onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter') openConn(c); else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setRowMenu({ x: r.left + 40, y: r.bottom, c, idx }) } }}
                       onContextMenu={(e) => { e.preventDefault(); setRowMenu({ x: e.clientX, y: e.clientY, c, idx }) }}>
                       <div className="w-1 h-[34px] flex-none rounded-[2px] bg-[var(--c,var(--rule-2))]" aria-hidden />
@@ -268,7 +295,7 @@ export function Connections() {
                       <div className="flex items-center gap-2.5 max-[760px]:basis-full max-[760px]:pl-12">
                         {c.lastConnected && <span className="mr-1 text-small text-ink-3 whitespace-nowrap max-[760px]:mr-auto" title={new Date(c.lastConnected).toLocaleString()}>connected {ago(c.lastConnected)}</span>}
                         <button className="btn-ghost btn-icon max-[760px]:ml-auto" aria-label={`More actions for ${c.Name}`} aria-haspopup="menu" title="Connect, edit, duplicate, copy as URL, test, delete" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setRowMenu({ x: r.left, y: r.bottom + 2, c, idx }) }}><Icon n="more" /></button>
-                        <button className="min-w-[78px]" disabled={connect.isPending} onClick={() => { setMsg(''); open[c.Name] ? nav({ to: '/s/$sessionId', params: { sessionId: open[c.Name] } }) : connect.mutate(c.Name) }}>{connect.isPending && connect.variables === c.Name ? 'Connecting…' : open[c.Name] ? 'Resume' : 'Connect'}</button>
+                        <button className="min-w-[8.5em]" disabled={connect.isPending} onClick={(e) => { if (e.detail < 2) openConn(c) }}>{connect.isPending && connect.variables === c.Name ? 'Connecting…' : open[c.Name] ? 'Resume' : 'Connect'}</button>
                       </div>
                     </div>
                   )
