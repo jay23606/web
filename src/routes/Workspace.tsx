@@ -253,9 +253,10 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     }).catch(() => {})
   }, [info.data, meta.data])
   useEffect(() => { schedule() }, [tabs])
+  const shownAt = actives.map((id) => tabs.findIndex((t) => t.id === id)).join() // a double click in the sidebar and the keys that move a tab change its place, not which one is shown
   useEffect(() => { // the shown tab stays in view in a tab bar that scrolls (phones, many tabs), also when a side panel or a split takes room from the bar
     document.querySelectorAll('[data-tabbar] > [aria-selected=true]').forEach((el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
-  }, [actives, drawer, split, collapsed, zen])
+  }, [actives, shownAt, drawer, split, collapsed, zen])
   // a connection URL that named a table (schema, table, column, operation, value, condition) opens it right after the connect
   const openedTarget = useRef(false)
   const dirty = useRef<Record<number, boolean>>({}) // table tabs with pending edits, reported by DataTab
