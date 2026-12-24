@@ -9,6 +9,7 @@ import { layersOpen, useReturnFocus } from './Layer'
 import { Icon } from './Icon'
 import { ACTIONS } from './ui'
 import { saveFailed } from '../../utils/failure'
+import { WAITING, useSend } from '../../hooks/useSend'
 
 export { ask, askMatch, askSecret, confirm } from '../../utils/prompts'
 
@@ -141,31 +142,28 @@ export function On({ sid, text }: { sid: string; text?: string }) {
 
 // PlanDialog previews statements the server planned and applies them. The server re-checks the
 // safe-mode gate on apply, so a wrong password or missing confirmation comes back as a 409 here.
+// Until that answer is there the dialog stays: closing it would look like a cancel, and only Cancel (useSend) stops the change.
 export function PlanDialog({ sid, plan, onClose, onApplied, onFailed }: { sid: string; plan: Plan; onClose: () => void; onApplied: () => void; onFailed?: (e: unknown) => void }) {
   const [password, setPassword] = useState('')
-  const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const { send: apply, stop, sending } = useSend(sid, setErr), busy = !!sending
   const send = async () => {
-    setBusy(true); setErr('')
-    try {
-      await api('POST', `/sessions/${sid}/apply`, { planId: plan.planId, confirmed: true, password })
-      onApplied()
-    } catch (e) {
-      setErr(saveFailed(e))
-      setBusy(false); onFailed?.(e)
-    }
+    setErr('')
+    try { await apply(plan.planId, password) } catch (e) { setErr(saveFailed(e)); onFailed?.(e); return }
+    onApplied()
   }
   return (
-    <Dialog title={`Send ${plan.statements.length} statement${plan.statements.length === 1 ? '' : 's'}?`} onClose={onClose}>
+    <Dialog title={`Send ${plan.statements.length} statement${plan.statements.length === 1 ? '' : 's'}?`} onClose={() => !busy && onClose()}>
       <On sid={sid} />
       {!!plan.warnings?.length && <ul className="m-0 mb-2.5 pl-4 text-ink-2" aria-label="Warnings">{plan.warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
       <pre>{visible(plan.statements.map((s) => s.display).join('\n'))}</pre>
       {!plan.transactions && <div className="text-ink-2">This database applies statements one at a time. If one fails, the ones before it stay applied.</div>}
       <GateFields gate={plan.gate} label={plan.levelLabel} password={password} setPassword={setPassword} onEnter={() => { if (!busy) send() }} />
       {err && <div className="text-del mt-2 whitespace-pre-wrap wrap-anywhere" role="alert">{err}</div>}
+      <div role="status">{sending?.slow && <div className="text-ink-2 mt-2">{WAITING}</div>}</div>
       <div className={ACTIONS}>
         <button className="btn-ghost mr-auto" onClick={() => openInWindow('SQL preview', plan.statements.map((s) => s.display).join('\n'))} title="Open the SQL preview in its own window">Open in window</button>
-        <button onClick={onClose}>Cancel</button>
+        <button disabled={sending?.stopping} onClick={busy ? stop : onClose}>{sending?.stopping ? 'Cancelling…' : 'Cancel'}</button>
         <button className="btn-primary" disabled={busy || (plan.gate.password && !password)} onClick={send}>{busy ? 'Sending…' : 'Send changes'}</button>
       </div>
     </Dialog>
