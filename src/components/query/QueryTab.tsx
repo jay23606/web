@@ -460,9 +460,10 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   }
   const reformat = async (mode: 'beautify' | 'uglify') => {
     const v = view.current; if (!v) return
+    if (info.caps.Editor !== 'sql') return notify('beautify works on SQL editors only') // JavaScript and Redis commands: another case or blank is another statement
     try {
       const { from, to } = await stmtTarget(v)
-      const r = await api<{ text: string }>('POST', '/format', { text: v.state.sliceDoc(from, to), mode, dialect: info.caps.Dialect, IndentType: ed.IndentType })
+      const r = await api<{ text: string }>('POST', '/format', { text: v.state.sliceDoc(from, to), mode, dialect: info.caps.Dialect, session: sid, IndentType: ed.IndentType })
       v.dispatch({ changes: { from, to, insert: r.text } })
     } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
@@ -888,8 +889,10 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         <span className={`flex-1 min-w-0 ${TIGHT.space}`} />
         {built ? built.tools : <div className={`tool-group ${TIGHT.group}`}>
         {info.caps.QueryBuilder && <button className={QUIET} onClick={onBuild} aria-label="Query builder" title="Query builder: pick tables, columns and filters without writing SQL">Builder</button>}
+        {info.caps.Editor === 'sql' && <>
         <button className={QUIET} onClick={() => reformat('beautify')} title="Beautify SQL (the selection, else the statement at the cursor)">Beautify</button>
         <button className={QUIET} onClick={() => reformat('uglify')} title="Uglify SQL (the selection, else the statement at the cursor)">Uglify</button>
+        </>}
         <button onClick={toggleSecond} className={`${QUIET} ${second !== null ? 'btn-on' : ''}`} aria-pressed={second !== null} title="Stack a second editor under this one">Split down</button>
         <button onClick={save} disabled={!text.trim()}>Save query</button>
         </div>}
