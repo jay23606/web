@@ -110,7 +110,7 @@ test('in a page zoomed to 200% the rows of a result and of a table can be reache
 
 test('a table opened by a double click comes into view in a tab bar that scrolls', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   const item = (n: string) => page.getByRole('treeitem', { name: n, exact: true }).last(), add = page.getByRole('button', { name: 'New query tab' })
   await expect(item('customers')).toBeVisible()
   await item('customers').click()
