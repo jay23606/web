@@ -65,11 +65,11 @@ export function StructureEditor({ sid, caps, obj, notify, onPlan, columns: given
     ? { name: obj.Name, cols: [{ orig: '', name: 'id', type: types[0] ?? 'integer', nullable: false, def: '', pk: true, extra: '' }], idx: [], fks: [] }
     : draftOf(obj.Name, columns, idxQ.data ?? [], fkQ.data ?? [], obj.Schema)),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [creating, obj.Name, columns, idxQ.data, fkQ.data])
+  [creating, obj.Name, columns, idxQ.data, fkQ.data, creating && types[0]])
   const [d, setD] = useState<Draft>(base)
   const seen = useRef<Draft | null>(null)
-  // a new table's draft is set once: its base is rebuilt on every render (its options are read meanwhile), and resetting it would undo each edit
-  useEffect(() => { if (loaded && seen.current !== base && !(creating && seen.current)) { seen.current = base; setD(base) } }, [loaded, base])
+  // a new table's draft is set again only until its first edit: the engine's types arrive after it opens, and resetting it later would undo each edit
+  useEffect(() => { if (loaded && seen.current !== base && !(creating && seen.current && dirty(d, seen.current))) { seen.current = base; setD(base) } }, [loaded, base])
 
   const changed = creating || dirty(d, base)
   useEffect(() => { onDirty?.(!!changed && !creating) }, [changed]) // eslint-disable-line react-hooks/exhaustive-deps
