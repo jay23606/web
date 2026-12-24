@@ -17,6 +17,7 @@ import { StructureEditor, type StructureCtl } from './StructureEditor'
 import { Triggers } from './Triggers'
 import { cellMatches, findNext, replaceIn } from '../../utils/gridfind'
 import { CellEditor, type CellTarget } from './CellEditor'
+import { Boundary } from '../shell/Boundary'
 import { CopyAsDialog } from '../query/CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
 import { ImportDialog } from '../tools/ImportDialog'
@@ -37,7 +38,7 @@ import { cannot } from '../shell/Logo'
 import { columnDef, columnTip, listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
 import { carriedOf, letGo, type Carried } from '../../utils/carry'
-import { downHint, mayHaveSaved, READ_AGAIN, readAgain, savedOf, saveFailed } from '../../utils/failure'
+import { downHint, mayHaveSaved, READ_AGAIN, readAgain, savedOf, saveFailed, structureNote } from '../../utils/failure'
 import { ItemMenu } from './ItemMenu'
 import { Icon } from '../shell/Icon'
 import { Splitter } from '../shell/Splitter'
@@ -54,6 +55,8 @@ const HALF = 'flex flex-wrap items-center gap-x-4 gap-y-1.5 max-[760px]:gap-x-1.
 const STRUCT_ACTS = new Set(['add_row', 'delete_rows', 'set_value', 'undo', 'redo', 'commit', 'discard']) // the structure answers these itself
 type View = 'data' | 'structure' | 'json' | 'tree' | 'ddl'
 
+const KEPT = 'Your unsent changes to the rows are kept.' // they are state of the tab, outside every part that can fail
+
 export function DataTab({ sid, info, meta, obj, notify, active, initFilters, initView, carry, onHold, onFollow, onDirty, onFilters, onSql, onRenamed }: { carry?: string; onHold?: (get: () => Carried | null) => void; onSql?: (sql: string) => void; onRenamed?: (name: string) => void; sid: string; info: SessionInfo; meta: Meta; obj: ObjRef; notify: (m: string) => void; active?: boolean; initFilters?: FilterSet; initView?: View; onFollow?: (ref: ObjRef, f: FilterSet) => void; onDirty?: (dirty: boolean, lost?: number) => void; onFilters?: (f: FilterSet) => void }) {
   const base = `/sessions/${sid}`
   const refQ = qs({ schema: obj.Schema, name: obj.Name, kind: obj.Kind })
@@ -69,7 +72,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const [offset, setOffset] = useState(carried?.offset ?? 0)
   const [limit, setLimit] = useState(carried?.limit ?? info.rowLimit)
   const page = info.rowLimit > 0 ? Math.min(limit, info.rowLimit) : limit // the server never returns more than [general] row_limit rows at once
-  const [nonce, setNonce] = useState(0)
+  const [nonce, setNonce] = useState(0), [structNote, setStructNote] = useState('')
   const [exact, setExact] = useState(false)
   const [ready, setReady] = useState(false)
 
@@ -231,7 +234,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }
   const guard = async () => pending === 0 || (await confirm('Discard pending changes?', undefined, 'Discard'))
   // the columns are read again too: the structure draft starts from them, so unsent structure changes are asked about
-  const reload = async () => { if (structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; if (await guard()) { clearPending(); setNonce((n) => n + 1); cols.refetch() } }
+  const reload = async () => { if (structDirty && !(await confirm('Discard the unsent structure changes?', undefined, 'Discard'))) return; if (await guard()) { clearPending(); setStructNote(''); setNonce((n) => n + 1); cols.refetch() } }
   const change = <T,>(set: (v: T) => void) => async (v: T) => { if (await guard()) { clearPending(); setOffset(0); set(v) } }
 
   // Row keys follow the primary-key value, so a pending edit stays on its row when a reload reorders or shifts the page.
@@ -397,7 +400,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   }
   // only the grid's own commit sends the staged edits; a plan from a tool (bulk update, column edit, move column) leaves them staged
   const applied = (own: boolean) => {
-    setPlan(null)
+    setPlan(null); setStructNote('')
     if (!own && renamed.current) { onRenamed?.(renamed.current); return notify(`Renamed to ${renamed.current}`) }
     setNonce((n) => n + 1); cols.refetch()
     if (own) {
@@ -425,6 +428,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const failed = (e: unknown, own: boolean, stmts?: Plan['statements']) => {
     if (own && savedOf(e).length) { const { p } = leftOver(savedPart(sent.current, savedOf(e)), nowRef.current); clearPending(); setPend(p) }
     if (mayHaveSaved(e)) setNonce((n) => n + 1)
+    if (!own && view === 'structure' && mayHaveSaved(e)) { cols.refetch(); setStructNote(structureNote(e)) }
     if (stmts) notify(saveFailed(e, stmts))
   }
 
@@ -692,6 +696,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {view === 'data' && (
         <div className="flex-1 min-h-38 flex">
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+            <Boundary name="The grid" note={KEPT} of={res}>
             {res ? <Grid colRef={colRef} columns={res.columns} rows={rows} sort={sort} onSort={onSort} edited={editedAll} editable={res.editable && !stale} onOpen={openCell} pretty={!!meta.config.table.AutoPrettyJSON}
               empty={<div className="sticky left-0 py-14 px-8 max-w-[46ch] text-ink-2 text-title leading-normal font-sans">
                 <p className="m-0">{hasActive ? 'No rows match these filters.' : res.editable ? 'This table has no rows yet.' : 'This table has no rows.'}</p>
@@ -700,6 +705,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
               selected={selected} onSelect={setSelected} marked={marked} onMark={res.editable && !stale ? mark : undefined} onSpace={() => setDetail(!detail)} onHeaderMenu={(col, x, y) => setHmenu({ col, x, y })}
               zebra={!!cfg(meta, 'table', 'alternatingRows', false)} spatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false} colTips={colTips} onCellMenu={(x, y) => setCmenu({ x, y })} onAddRow={() => res.editable && !stale && addRow()} onAddColumn={addColumn}
               widths={pxWidths} onResize={onResize} focusCell={focusCell} onCursor={(col, r) => setCursor((c) => (c.col === col && JSON.stringify(c.range) === JSON.stringify(r) ? c : { col, range: r }))} onFind={gridFind} /> : <div className="flex-1" />}
+            </Boundary>
             {marks.length > 0 && (
               <div className="relative flex-none border-t border-rule bg-panel flex flex-col max-h-[clamp(96px,var(--tray-h,182px),70%)] motion-safe:animate-rise" role="region" aria-label="Staged changes">
                 {trayOpen && <Splitter pane="tray" edge="top" label="Resize staged changes" />}
@@ -755,22 +761,29 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
                 }} /></label>
             </div></div>
           </div>
+          <Boundary name="Row details" dialog onClose={() => setDetail(false)}>
           {detail && res && <RowDetail columns={res.columns} cells={selRow?.cells ?? []} edited={selRow ? editedAll[selRow.key] : undefined} rows={selRows.length} editable={!!res.editable && !stale && !!selRow && selRow.state !== 'deleted'}
             cursorCol={cc()} fieldQ={fieldQ} onFieldQ={setFieldQ} best={best} pretty={!!meta.config.table.AutoPrettyJSON} hasRow={!!selRow}
             onSet={(col, v) => selRows.forEach((r) => onEdit(r.key, col, v))} onOpen={(col) => selRow && setCell({ row: selRow.key, col, readOnly: !res.editable || selRow.state === 'deleted' })} onClose={() => setDetail(false)} />}
+          </Boundary>
         </div>
       )}
+      <Boundary name="The editor of this cell" note={KEPT} dialog onClose={() => setCell(null)}>
       {cell && res && (() => {
         const r = rows.find((x) => x.key === cell.row); const ci = res.columns.findIndex((c) => c.name === cell.col)
         return r && ci >= 0 ? <CellEditor key={`${cell.row}:${cell.col}`} col={cell.col} readOnly={cell.readOnly} value={show(editedAll[r.key]?.[cell.col], r.cells[ci])}
           imagePreview={cfg<boolean>(meta, 'table', 'imagePreview', true) !== false} decodeSpatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
           onDone={(v, move) => { setCell(null); if (v !== undefined) onEdit(cell.row, cell.col, v); if (move) nextCell(cell, move) }} /> : null
       })()}
+      </Boundary>
+      <Boundary name="This view" note={KEPT} of={view}>
       {view === 'json' && <JsonView docs={res?.docs ?? []} />}
       {view === 'tree' && <Tree docs={res?.docs ?? []} />}
       {view === 'ddl' && <Ddl sid={sid} refQ={refQ} nonce={nonce} />}
-      {view === 'structure' && obj.Kind === 'table' && designer && <StructureEditor sid={sid} caps={info.caps} obj={obj} notify={notify} onPlan={toolPlan} columns={cols.data ?? (cols.isSuccess ? NO_COLUMNS : undefined)} total={total} section={section} selected={structCol} onSelect={setStructCol} nonce={nonce} ctl={structCtl} onDirty={setStructDirty} onSql={onSql} />}
+      {view === 'structure' && obj.Kind === 'table' && designer && <StructureEditor sid={sid} caps={info.caps} obj={obj} notify={notify} onPlan={toolPlan} columns={cols.data ?? (cols.isSuccess ? NO_COLUMNS : undefined)} total={total} section={section} selected={structCol} onSelect={setStructCol} nonce={nonce} note={structNote} ctl={structCtl} onDirty={setStructDirty} onSql={onSql} />}
       {view === 'structure' && !(obj.Kind === 'table' && designer) && <Structure sid={sid} refQ={refQ} caps={info.caps} columns={cols.data ?? []} section={section} obj={obj} total={total} notify={notify} onPlan={toolPlan} selected={structCol} onSelect={setStructCol} onEdit={(c) => setColForm(c)} onSql={onSql} />}
+      </Boundary>
+      <Boundary name="This dialog" note={KEPT} dialog onClose={() => { setColForm(null); setPlan(null); setDlg(''); setHmenu(null); setCmenu(null) }}>
       {colForm && <ColumnDialog sid={sid} obj={obj} col={colForm} onPlan={toolPlan} onClose={() => setColForm(null)} />}
       {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={() => applied(planOwn)} onFailed={(e) => failed(e, planOwn)} />}
       {dlg === 'export' && <ExportDialog sid={sid} dialect={info.caps.Dialect} notify={notify} onClose={() => setDlg('')} source={{ mode: 'table', ref: obj, filters: expFilters ?? filters, sort, columns: hidden.length ? visible : [], limit: expFilters ? 0 : limit, offset: expFilters ? 0 : offset }} />}
@@ -786,6 +799,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       {dlg === 'page' && <PageDialog limit={limit} offset={offset} onClose={() => setDlg('')} onApply={async (l, o) => { setDlg(''); if (await guard()) { clearPending(); setLimit(l); setOffset(o) } }} />}
       {dlg === 'copyas' && <CopyAsDialog onClose={() => setDlg('')} onPick={(f) => { setDlg(''); copyRows(f) }} />}
       {dlg === 'cellsas' && <CopyAsDialog onClose={() => setDlg('')} onPick={(f) => { setDlg(''); copyCellsAs(f) }} />}
+      </Boundary>
     </div>
   )
 }
