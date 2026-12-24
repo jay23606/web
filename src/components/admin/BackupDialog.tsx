@@ -59,7 +59,7 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
   const call = async (run: boolean) => {
     setErr('')
     if (run && !restore && rev?.exists && !(await confirm('That backup file already exists in the backups folder. Overwrite it?', undefined, 'Overwrite'))) return
-    if (run && restore && !(await confirm(`Restore ${showing(sid)?.database ?? info.database} on ${info.name}?`, [...(rev?.create?.length ? [`First creates database ${dbName.trim()}:`, ...rev.create.map((c) => c.Text), ''] : []), rev?.display ?? ''].join('\n'), 'Restore'))) return // it overwrites data: asked like the terminal does, whichever key or button got here
+    if (run && restore && !(await confirm(`Restore ${showing(sid)?.database ?? info.database} on ${info.name}?`, [...(rev?.create?.length ? [`First creates database ${dbName.trim()}:`, ...rev.create.map((c) => c.Text), ''] : newDb ? [`Into the new database ${dbName.trim()}:`] : []), rev?.display ?? ''].join('\n'), 'Restore'))) return // it overwrites data: asked like the terminal does, whichever key or button got here
     if (run) askNotify()
     try {
       const r = await api<Review>('POST', path, { ...body, Run: run, Confirmed: run, Password: password })
@@ -94,7 +94,7 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
             {!restore && <label className="flex items-center gap-1.5"><input type="checkbox" checked={schemaOnly} onChange={(e) => { setSchemaOnly(e.target.checked); setRev(null) }} />schema only</label>}
           </div></div>}
           {restore && <div>
-            <label className={CHECK}><input type="checkbox" checked={newDb} onChange={(e) => { setNewDb(e.target.checked); setRev(null) }} />{server ? 'Restore into a new database' : 'Restore into a new database, created first'}</label>
+            <label className={CHECK}><input type="checkbox" checked={newDb} onChange={(e) => { setNewDb(e.target.checked); setRev(null) }} />{server || info.driver === 'mongodb' ? 'Restore into a new database' : 'Restore into a new database, created first' /* mongorestore makes it */}</label>
             {server && !newDb && <div className={HINT}>The restore goes into a new database first; only once it worked is the current one renamed aside (kept) and replaced.</div>}
             {newDb && <div className={`${CHECK} flex-wrap [&>input]:flex-1 [&>input]:min-w-[15em] [&>input:first-child]:basis-full`}><input aria-label="New database name" placeholder="new database name" value={dbName} onChange={(e) => { setDbName(e.target.value); setRev(null) }} />
               {opts && !server && <><input aria-label="Encoding" placeholder="encoding (optional)" value={enc} onChange={(e) => { setEnc(e.target.value); setRev(null) }} /><input aria-label="Collation" placeholder="collation (optional)" value={col} onChange={(e) => { setCol(e.target.value); setRev(null) }} /></>}</div>}
