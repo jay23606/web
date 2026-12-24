@@ -1,7 +1,7 @@
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { liveSort, tableStateBody } from '../../utils/tablestate'
-import { api, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
+import { liveSort, sortBack, tableStateBody } from '../../utils/tablestate'
+import { api, ApiError, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { PlanDialog, confirm } from '../shell/Dialogs'
 import { SENDING, WAITING, useSend } from '../../hooks/useSend'
 import { Select } from '../shell/Select'
@@ -157,12 +157,32 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const nActive = filters.Filters.filter((f) => f.Enabled).length
 
   const own = useId()
+  const readWith = useRef<{ sort: Sort[]; filters: FilterSet; limit: number; offset: number } | null>(null) // what the rows on screen were read with
   const rowsQ = useQuery({
     queryKey: ['rows', sid, obj, filters, sort, hidden, offset, limit, nonce, own], // own: a page belongs to one tab, which gives it back to the server
-    queryFn: ({ signal }) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort, columns: hidden.length ? visible : [], limit, offset }, signal),
+    // A sort that the server refuses must not take the rows away, nor lock a table that has it saved: the page is read once more in the
+    // order it had, and the sort is dropped when that works (below). When it fails too, it was not the sort: the first error counts.
+    queryFn: async ({ signal }): Promise<ResultData & { refused?: { sort: Sort[]; offset: number; why: string } }> => {
+      const read = (s: Sort[], at: number) => api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort: s, columns: hidden.length ? visible : [], limit, offset: at }, signal)
+      try { return await read(sort, offset) } catch (e) {
+        if (!(e instanceof ApiError) || e.status !== 400 || liveSort(sort, cols.data ?? [])) throw e
+        const back = sortBack({ sort, filters, limit, offset }, readWith.current)
+        if (!back) throw e
+        const r = await read(back.sort, back.offset).catch(() => { throw e })
+        return { ...r, refused: { ...back, why: e.message } }
+      }
+    },
     enabled: ready && cols.isSuccess, placeholderData: keepPreviousData, gcTime: 0,
   })
   useHeldResults(sid, rowsQ.data?.resultId ? [rowsQ.data.resultId] : [])
+  useEffect(() => {
+    if (!rowsQ.data || rowsQ.isPlaceholderData) return
+    const no = rowsQ.data.refused
+    if (!no) { readWith.current = { sort, filters, limit, offset }; return }
+    notify(`Not sorted by ${sort.map((s) => s.Column).join(', ')}: ${no.why}`)
+    if (sortChosen.current || saved.data?.sort?.length) setSortChosen(no.sort); else setSort(no.sort) // the default sort is nobody's choice: nothing to save
+    setOffset(no.offset)
+  }, [rowsQ.data, rowsQ.isPlaceholderData]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // only after a failed load: a document store may sort by a field that the sampled columns miss
     const live = rowsQ.isError && cols.data ? liveSort(sort, cols.data) : null
     if (live) setSortChosen(live)
