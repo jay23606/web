@@ -114,7 +114,8 @@ test('tabs that are restored late stay behind the table that a link opened', asy
   let go = () => {}
   const held = new Promise<void>((ok) => { go = ok })
   await page.route('**/api/state/tabs*', async (r) => { if (r.request().method() !== 'GET') return r.fulfill({ json: {} }); await held; await r.fulfill({ json: [{ kind: 'sql', text: 'select 1' }, { kind: 'table', name: 'orders' }] }) })
-  await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (k.startsWith('manydb-tabs-')) sessionStorage.removeItem(k) })
+  // in the next page: this one writes its tabs once more when it is left
+  await page.addInitScript(() => { for (const k of Object.keys(sessionStorage)) if (k.startsWith('manydb-tabs-')) sessionStorage.removeItem(k) })
   await page.goto(`${page.url()}/t/-/customers`)
   await expect(page.getByRole('tab', { name: 'customers' })).toHaveAttribute('aria-selected', 'true')
   go()

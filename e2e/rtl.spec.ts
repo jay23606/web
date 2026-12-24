@@ -71,5 +71,43 @@ test('right-to-left values and names keep their places in the editor, the staged
   await expect(staged).toHaveCount(0)
   await expect(grid.getByText('אמא', { exact: true })).toBeVisible()
   await grid.locator('[data-c="1"]').first().dblclick()
-  await expect(editor).toHaveValue('משה \u202e7') // stored as it was typed
+  await expect(editor).toHaveText('משה •7') // drawn as a dot, not obeyed
+})
+
+test('row details, the filter and the cell editor show a value as the grid does', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
+  await type(page, `create table detail_rtl (id integer primary key, v text, "שם" text); insert into detail_rtl values (1, 'pay ' || char(8238) || '001' || char(8236) || ' to bob', '{"שם": "דוד כהן", "גיל": "לוי"}'), (2, 'عربي (1) x', 'a')`)
+  await run(page)
+  await page.getByRole('treeitem', { name: 'detail_rtl', exact: true }).last().click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), details = page.getByRole('region', { name: 'Row details' }), dialog = page.getByRole('dialog')
+  const cell = (row: number, col: number) => grid.locator(`[data-c="${col}"]`).nth(row)
+  await cell(0, 1).click()
+  await page.keyboard.press('Control+d'); await page.keyboard.press('Space')
+  const field = (n: number) => details.locator('[data-value]').nth(n)
+  await expect(field(1)).toHaveText('pay <U+202E>001<U+202C> to bob')
+  await inOrder(field(1), ['pay', '001', 'to bob'])
+  await inOrder(field(2), ['שם', 'דוד', 'גיל', 'לוי'])
+  await expect(details.locator('[aria-current=true]')).toContainText('pay')
+
+  // it is not edited in the panel, whose text box would show 100
+  await field(1).click()
+  await expect(dialog.getByRole('textbox')).toHaveText('pay •001• to bob')
+  await inOrder(dialog.getByRole('textbox'), ['pay', '001', 'to bob'])
+  await dialog.getByRole('textbox').press('ControlOrMeta+End')
+  await page.keyboard.type('!')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(field(1)).toHaveText('pay <U+202E>001<U+202C> to bob!') // the characters are still there
+  await expect(details.locator('[data-edited]')).toHaveCount(1)
+
+  await cell(0, 2).dblclick() // the raw view of a JSON text
+  for (const line of [['שם', 'דוד'], ['גיל', 'לוי']]) await inOrder(dialog.getByRole('textbox'), line)
+  await page.keyboard.press('Escape')
+
+  await cell(1, 1).click()
+  const at = (l: Locator) => l.evaluate((el) => { const n = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode() as Text, x = (i: number) => { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 1); return r.getBoundingClientRect().left }; return x(n.length - 1) < x(0) })
+  expect([await at(cell(1, 1)), await at(field(1))]).toEqual([true, true]) // x, the last letter, stands left of the first
+  await page.getByRole('button', { name: /^Filter/ }).first().click()
+  await expect(page.getByLabel('Filter value')).toHaveAttribute('dir', 'auto')
 })

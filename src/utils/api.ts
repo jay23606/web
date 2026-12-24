@@ -43,6 +43,9 @@ export const signOut = (go: () => void = () => location.assign('/')) => logoutSt
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body: any) { super(message) }
 }
+// adviceOf is the server's sentence about what to check when a connection did not open (internal/db/advice.go, shown by both UIs); '' = it
+// has none, and the error is shown alone.
+export const adviceOf = (e: unknown): string => (e instanceof ApiError && e.body?.advice) || ''
 
 // Requests that run user queries are tracked, so cancel_queries can abort whatever is in flight.
 const inflight = new Map<AbortController, string>() // -> its path

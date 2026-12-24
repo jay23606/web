@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { markOrder } from '../../utils/visible'
-import { hasRtl } from '../../utils/bidi'
+import { ownWay } from '../../utils/bidi'
 import { clip, type ResultCol, type Sort, type Val } from '../../utils/api'
 import type { CellTarget } from './CellEditor'
 import { rowWkt } from '../../utils/wkb'
@@ -299,7 +299,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
                 const val = show(ed, row.cells[i])
                 const kind = specialOf(ed, val, isNew)
                 const wkt = spatial && val ? rowWkt(row.cells, i, val) : null
-                const rtl = !kind && !/^\s*[[{]/.test(val!) && hasRtl(val!.slice(0, 200)) // such a value starts at its right end: that end must show when it is cut
+                const rtl = !kind && ownWay(val!) // such a value starts at its right end: that end must show when it is cut
                 const cur = sel && col === i, picked = ed === undefined && (sel || mk || inRange(v.index, i)) // picked: styles.css puts the theme's cell_selection on it
                 return (
                   <div key={idOf(c)} id={`${uid}-${v.index}-${i}`} data-c={i} role="gridcell" dir={rtl ? 'auto' : undefined} aria-colindex={i + 1} aria-selected={sel && col === i} data-selected={picked ? '' : undefined} data-edited={ed !== undefined && !del ? '' : undefined} className={`${CELL} ${ROW} ${numeric[i] ? 'text-right' : rtl ? 'text-left' : ''} ${kind ? 'italic' : ''} ${
