@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, api, type Gate, type Plan, type SessionInfo } from '../../utils/api'
 import { openInWindow } from '../../utils/binary'
 import { enterSubmits } from '../../utils/forms'
+import { raiseModal } from '../../utils/keys'
 import { askSecret, enterAnswers, isDanger, setPromptHost, typedOk, type PromptReq } from '../../utils/prompts'
 import { onPlace } from '../../utils/showing'
 import { visible } from '../../utils/visible'
@@ -57,6 +58,7 @@ export function Dialog({ title, children, onClose, onOutside = onClose, wide, un
     if (el && !el.contains(document.activeElement)) ((!unasked && el.querySelector<HTMLElement>(FOCUSABLE)) || el).focus()
     const me = {}
     stack.push(me)
+    const lower = raiseModal(el)
     // Escape is heard on the window, not on the box: when Save disables the focused button the focus falls to <body>, where the box hears nothing.
     // An open menu (Layer) takes Escape first; a field that used it (preventDefault) keeps it.
     const key = (e: KeyboardEvent) => {
@@ -65,7 +67,7 @@ export function Dialog({ title, children, onClose, onOutside = onClose, wide, un
       else if (e.key === 'Tab' && el && !el.contains(document.activeElement)) { e.preventDefault(); (el.querySelector<HTMLElement>(FOCUSABLE) ?? el).focus() }
     }
     window.addEventListener('keydown', key)
-    return () => { window.removeEventListener('keydown', key); stack.splice(stack.indexOf(me), 1) }
+    return () => { window.removeEventListener('keydown', key); stack.splice(stack.indexOf(me), 1); lower() }
   }, [])
   useEffect(() => { // the focused control went away or was disabled (Save while saving): keep the focus inside the dialog
     // looked at a moment later: between one field's blur and the next one's focus nothing has the focus either, and a render just

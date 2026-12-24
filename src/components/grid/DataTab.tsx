@@ -1,7 +1,7 @@
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { liveSort, sortBack, tableStateBody } from '../../utils/tablestate'
-import { api, ApiError, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
+import { api, ApiError, beacon, clip, qs, recentKey, type Column, type Filter, type FilterSet, type Meta, type ObjRef, type Plan, type ResultData, type SessionInfo, type Sort, type Val } from '../../utils/api'
 import { PlanDialog, confirm } from '../shell/Dialogs'
 import { SENDING, WAITING, useSend } from '../../hooks/useSend'
 import { Select } from '../shell/Select'
@@ -20,7 +20,7 @@ import { ImportDialog } from '../tools/ImportDialog'
 import { PageDialog } from './PageDialog'
 import { pageBefore } from '../../utils/paging'
 import { SetValueDialog } from './SetValueDialog'
-import { discardQuestion, dupVals, emptyPend, insertsBody, leftOver, lostSources, moveSources, pendCount, rowsText, savedPart, selectedRows, takeStep, toggleMarks, type Insert, type Pend, type Step } from '../../utils/pending'
+import { discardQuestion, dupVals, emptyPend, insertsBody, leftOver, lostSources, moveSources, pendCount, rowsText, savedPart, selectedRows, takeStep, toggleMarks, wholeRows, type Insert, type Pend, type Step } from '../../utils/pending'
 import { SortDialog } from './SortDialog'
 import { TabMenu } from '../shell/TabMenu'
 import { Tree } from './Tree'
@@ -114,7 +114,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   const nowRef = useRef(now); nowRef.current = now
   const sent = useRef<Pend>(now) // the changes the last plan was made from
   const setPend = (p: Pend) => { setEdits(p.edits); setDeletes(p.deletes); setInserts(p.inserts) }
-  const record = () => { undone.current = []; if (hist.current.at(-1)?.p !== now) hist.current.push({ id: 't', p: now }) } // before a change; one that touches several rows is one step
+  const record = () => { undone.current = []; const p = nowRef.current; if (hist.current.at(-1)?.p !== p) hist.current.push({ id: 't', p }) } // before a change; one that touches several rows is one step
   const colRef = useRef(0)
   const cc = () => Math.max(0, Math.min(colRef.current, (rowsQ.data?.columns.length ?? 1) - 1)) // the cursor column, clamped: hiding it leaves colRef past the end
   const nextId = useRef(Math.max(0, ...(carried?.pend.inserts ?? []).map((n) => n.id)) + 1)
@@ -343,12 +343,24 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
   useEffect(() => { setMarked((m) => (m.size ? new Set() : m)) }, [rowsQ.data])
   const picked = selectedRows(rows, cursor.range, selected, marked), keepRows = picked.length > 0 && picked.every((r) => r.state === 'deleted')
   const nMarked = marked.size ? rows.reduce((n, r) => n + (marked.has(r.key) ? 1 : 0), 0) : 0 // of the rows that are there: a new row that was taken back keeps no mark
-  const duplicate = () => {
+  const duplicate = async () => {
     if (!picked.length || !res) return
+    // with hidden columns the page does not have the whole of a loaded row: it is read again with all of them, or the copy would lack their values
+    const loaded = picked.filter((r) => r.state !== 'new'), whole = new Map<string, { vals: Insert['vals']; like?: string }>()
+    if (hidden.length && loaded.length) {
+      try {
+        const full = await api<ResultData>('POST', `${base}/rows`, { ref: obj, filters, sort, columns: [], limit, offset })
+        if (full.resultId) beacon(`/sessions/${sid}/results/${full.resultId}`)
+        const at = wholeRows(res.columns, loaded.map((r) => r.cells), full), rest = full.columns.map((c) => ({ ...c, auto: c.auto || res.columns.some((s) => s.name === c.name) })) // auto: not taken from here
+        if (at.includes(-1)) return notify('Not duplicated: a row is not the same on the server any more. Reload the table')
+        loaded.forEach((r, i) => whole.set(r.key, { vals: dupVals(rest, full.cells[at[i]], undefined, show, full.docs?.[at[i]]), like: full.docs?.[at[i]] }))
+      } catch (e) { return notify(`Not duplicated: the hidden columns could not be read: ${e instanceof Error ? e.message : String(e)}`) }
+    }
     record()
     const add = picked.map((r): Insert => {
-      const { like, from } = r.state === 'new' ? inserts.find((n) => 'n' + n.id === r.key)! : { like: res.docs?.[rowIdx(r.key)], from: r.key }
-      return { id: nextId.current++, like, from, vals: r.state === 'new' ? { ...editedAll[r.key] } : dupVals(res.columns, r.cells, editedAll[r.key], show, like) }
+      const w = whole.get(r.key)
+      const { like, from } = r.state === 'new' ? inserts.find((n) => 'n' + n.id === r.key)! : { like: w?.like ?? res.docs?.[rowIdx(r.key)], from: r.key }
+      return { id: nextId.current++, like, from, vals: r.state === 'new' ? { ...editedAll[r.key] } : { ...dupVals(res.columns, r.cells, editedAll[r.key], show, like), ...w?.vals } }
     })
     setInserts((l) => [...l, ...add]); setSelected('n' + add[0].id)
   }

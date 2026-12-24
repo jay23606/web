@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { raiseModal } from '../../utils/keys'
 
 // Layer is the one place a floating menu renders: a portal to the end of the page (LAYERS, inside the part that the lock screen and
 // the sign-in hide: a menu left open goes away with it), so it sits above every dialog, drawer and
@@ -14,6 +15,7 @@ export function Layer({ onClose, children }: { onClose: () => void; children: Re
   const close = useRef(onClose); close.current = onClose
   useEffect(() => {
     open++
+    const lower = raiseModal(box.current!.firstElementChild)
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close.current() } }
     const off = () => close.current()
     // a fixed menu would float away from its opener when the page scrolls; a scroll inside a menu is fine
@@ -23,7 +25,7 @@ export function Layer({ onClose, children }: { onClose: () => void; children: Re
     window.addEventListener('resize', off)
     // from the next frame on: the click that opened the menu may have scrolled its half hidden button into view, and that event is still to come
     const later = requestAnimationFrame(() => window.addEventListener('scroll', scroll, true))
-    return () => { open--; cancelAnimationFrame(later); window.removeEventListener('keydown', key); window.removeEventListener('blur', off); window.removeEventListener('resize', off); window.removeEventListener('scroll', scroll, true) }
+    return () => { open--; lower(); cancelAnimationFrame(later); window.removeEventListener('keydown', key); window.removeEventListener('blur', off); window.removeEventListener('resize', off); window.removeEventListener('scroll', scroll, true) }
   }, [])
   // at() and atPoint() clamp with the width they were given; a CSS-sized menu that came out wider is pulled back inside here
   const box = useRef<HTMLDivElement>(null)
