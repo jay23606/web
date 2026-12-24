@@ -5,6 +5,7 @@ import { api, ApiError } from '../../utils/api'
 import { quietSince } from '../../utils/quiet'
 import { visible } from '../../utils/visible'
 import { Dialog } from './Dialogs'
+import { Sql } from './Sql'
 import { ACTIONS } from './ui'
 
 type Approval = { id: string; token: string; connection: string; sql: string }
@@ -39,7 +40,7 @@ function ApprovalDialog({ approval, answer }: { approval: Approval; answer: (ok:
   return (
     <Dialog title="MCP client wants to run a statement" onClose={() => go(false)} unasked>
       <div className="text-ink-2 mb-2">Token <b>{visible(approval.token)}</b> on connection <b>{visible(approval.connection)}</b></div>
-      <pre>{visible(approval.sql)}</pre>
+      <pre><Sql text={approval.sql} /></pre>
       <div className={ACTIONS}><button onClick={() => go(false)}>Deny</button><button className="btn-primary" onClick={() => go(true)}>Approve</button></div>
     </Dialog>
   )

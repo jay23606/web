@@ -129,6 +129,25 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => {
   if (e.key !== 'Tab' && (el === document.body || el.closest?.('[inert]'))) e.preventDefault()
 }, true)
 
+// raiseModal: a dialog, the palette or a menu is open until the answer is called. Every key is for it, as in the terminal, where nothing
+// behind an open dialog reacts: no shortcut runs (modalOpen), and a prefix pressed before it opened is forgotten (MODAL).
+// One that a tab in the background shows (a query there is slow) is not on the screen, and does not count.
+const modals = new Set<{ el: Element | null }>()
+export const MODAL = 'manydb:modal'
+export const modalOpen = () => [...modals].some((m) => !!m.el?.getClientRects().length)
+export function raiseModal(el: Element | null): () => void {
+  const me = { el }
+  modals.add(me)
+  if (modalOpen()) window.dispatchEvent(new Event(MODAL))
+  return () => { modals.delete(me) }
+}
+// The prefix is not left to the browser there: Ctrl+D would open its bookmark dialog.
+export function keyForModal(e: KeyboardEvent, k: string, prefix: string): boolean {
+  if (!modalOpen()) return false
+  if (k === prefix) e.preventDefault()
+  return true
+}
+
 // contextOf finds the focused TUI context from the DOM: the nearest data-ctx around the focused element,
 // else around the last thing clicked (grid cells are not focusable), else global.
 let lastClick: Element | null = null

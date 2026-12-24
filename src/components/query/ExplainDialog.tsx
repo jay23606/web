@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../../utils/api'
 import { copyText } from '../../utils/copy'
 import { Dialog } from '../shell/Dialogs'
+import { Sql } from '../shell/Sql'
 import { ACTIONS, msg } from '../shell/ui'
 
 type Node = { depth: number; label: string; cost?: string; rows?: string }
@@ -16,7 +17,7 @@ export function ExplainDialog({ sid, body, onClose, onSql, notify }: { sid: stri
       {q.isLoading && <div className="text-ink-2">Planning…</div>}
       {q.error && <div className="text-del whitespace-pre-wrap">{msg(q.error)}</div>}
       {q.data && <>
-        <pre>{q.data.statement}</pre>
+        <pre><Sql sid={sid} text={q.data.statement} /></pre>
         <div className="font-mono text-small mt-3 max-h-[50vh] overflow-auto overscroll-contain" role="tree" aria-label="Query plan">
           {q.data.nodes.map((n, i) => (
             <div key={i} role="treeitem" aria-level={n.depth + 1} className="flex gap-3 py-1 border-b border-hair last:border-b-0" style={{ paddingLeft: n.depth * 18 }}>
@@ -45,7 +46,7 @@ function Suggestions({ a, onSql, notify }: { a: Answer; onSql?: (text: string) =
       {list.map((s) => (
         <div key={s.sql} className="mb-3">
           <div className="mb-1.5">{s.reason}</div>
-          <pre>{s.sql}</pre>
+          <pre><Sql text={s.sql} /></pre>
           <div className="flex gap-2 mt-1.5">
             <button onClick={() => copyText(s.sql).then(() => notify('Copied the CREATE INDEX'), (e) => notify(String(e)))}>Copy</button>
             {onSql && <button onClick={() => onSql(`-- ${s.reason}\n${s.sql}\n`)} title="Opens the statement in a new query tab; nothing is run">Open in editor</button>}

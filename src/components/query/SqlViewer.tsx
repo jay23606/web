@@ -6,6 +6,7 @@ import CodeMirror from '@uiw/react-codemirror'
 import { StandardSQL, sql } from '@codemirror/lang-sql'
 import { EditorState } from '@codemirror/state'
 import { cmTheme } from './cmtheme'
+import { sqlBidi } from './bidi'
 import { api, type Meta } from '../../utils/api'
 import { openRecentFile, openSqlFile } from '../../utils/files'
 import { useKeymap } from '../../hooks/useKeymap'
@@ -54,7 +55,7 @@ export function SqlViewer() {
           </div>
         ))}
       </div>
-      {f ? <div className="flex-1 min-h-0 overflow-auto" data-ctx="editor"><CodeMirror key={current + f.name} value={f.text} className="h-full" height="100%" theme={cmTheme} editable={false} extensions={[sql({ dialect: StandardSQL }), EditorState.readOnly.of(true)]} basicSetup={{ lineNumbers: true, foldGutter: true }} /></div>
+      {f ? <div className="flex-1 min-h-0 overflow-auto" data-ctx="editor"><CodeMirror key={current + f.name} value={f.text} className="h-full" height="100%" theme={cmTheme} editable={false} extensions={[sql({ dialect: StandardSQL }), sqlBidi, EditorState.readOnly.of(true)]} basicSetup={{ lineNumbers: true, foldGutter: true }} /></div>
         : <div className="px-8 py-14 max-w-[46ch] text-title leading-normal">Open a .sql file to read it here.</div>}
       {recent && <RecentDialog onClose={() => setRecent(false)} onPick={(e) => add(openRecentFile(e))} />}
     </div>
