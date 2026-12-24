@@ -2,20 +2,20 @@
 import { useCallback, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, saveBlob } from '../../utils/api'
-import { axisLabels, valueScale } from '../../utils/axis'
+import { axisLabels, scaleRoom, valueScale } from '../../utils/axis'
 import { ask } from '../shell/Dialogs'
 import { msg } from '../shell/ui'
 
 export type Series = { kind: string; labels: string[]; values: number[]; series?: { name: string; values: number[] }[] }
 
-export function ChartView({ stmt, columns, cells, notify }: { stmt: string; columns: string[]; cells: (string | null)[][]; notify?: (m: string) => void }) {
+export function ChartView({ sid, stmt, columns, cells, notify }: { sid: string; stmt: string; columns: string[]; cells: (string | null)[][]; notify?: (m: string) => void }) {
   const [kind, setKind] = useState('')
   const q = useQuery({ queryKey: ['chart', stmt, columns, cells, kind], queryFn: () => api<Series>('POST', '/chart', { Stmt: stmt, Kind: kind, Columns: columns, Cells: cells }), gcTime: 0 })
   const s = q.data
   const kinds = ['bar', 'line', 'pie']
   const addToBoard = async () => {
     const name = await ask('Metrics board name'); if (!name) return
-    try { await api('POST', '/boards', { Name: name, Query: stmt, Kind: kind || s?.kind }); notify?.(`Added to board ${name}`) } catch (e) { notify?.(msg(e)) }
+    try { await api('POST', '/boards', { Name: name, Query: stmt, Kind: kind || s?.kind, Sid: sid }); notify?.(`Added to board ${name}`) } catch (e) { notify?.(msg(e)) }
   }
   const box = useRef<HTMLDivElement>(null)
   // PNG: the SVG is drawn into a canvas with the CSS variables resolved (an image cannot see the page's :root); a pie is a list of bars, so it is drawn directly.
@@ -68,7 +68,7 @@ export function Plot({ s, fill }: { s: Series; fill?: boolean }) {
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
 const cut = (l: string, n = 12) => (l.length > n ? l.slice(0, n - 1) + '…' : l)
-const H = 240, PAD = 40, LEFT = 18, FONT = 11, CH = 7 // H: the least height. PAD: the room under the baseline, and left of a line for its scale. LEFT: left of the bars, which carry their values. CH: the width of one character of a label at FONT
+const H = 240, PAD = 40, LEFT = 18, FONT = 11, CH = 7 // H: the least height. PAD: the room under the baseline, and the least left of a line for its scale. LEFT: left of the bars, which carry their values. CH: the width of one character of a label at FONT
 // a label on the chart. The class sizes it on the page; the fontSize attribute it outranks is for the saved PNG, which has no stylesheet
 const LABEL = { className: 'font-mono text-caption', fontSize: FONT, fill: 'var(--ink-2)' }
 // a bar: its top corners are rounded, its foot stands square on the zero line. h below zero: it hangs from the line, rounded at its lower end
@@ -108,12 +108,13 @@ function Columns({ s, W, H, ch }: { s: Series; W: number; H: number; ch: number 
 function Line({ s, W, H, ch }: { s: Series; W: number; H: number; ch: number }) {
   const list = many(s), all = list.flatMap((x) => x.values), n = s.labels.length || s.values.length
   const { min, max, y } = valueScale(all, 14, H - PAD)
-  const step = n > 1 ? (W - PAD - 10) / (n - 1) : 0, axis = axisLabels(s.labels, (step || W) / ch)
-  const pt = (v: number, i: number) => [PAD + i * step, y(v)]
+  const left = scaleRoom([fmt(max), fmt(min)], ch, PAD)
+  const step = n > 1 ? (W - left - 10) / (n - 1) : 0, axis = axisLabels(s.labels, (step || W) / ch)
+  const pt = (v: number, i: number) => [left + i * step, y(v)]
   return (
     <div><Legend list={list} />
     <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block overflow-visible" role="img" aria-label="Line chart">
-      <line x1={PAD} x2={W} y1={y(0)} y2={y(0)} stroke="var(--rule-2)" />
+      <line x1={left} x2={W} y1={y(0)} y2={y(0)} stroke="var(--rule-2)" />
       {list.map((ser, k) => <g key={k}>
         <polyline fill="none" stroke={hueOf(k)} strokeWidth="2" points={ser.values.map((v, i) => pt(v, i).join(',')).join(' ')} />
         {ser.values.map((v, i) => { const [x, y] = pt(v, i); return <g key={i}><title>{`${s.labels[i]}${ser.name ? ' / ' + ser.name : ''}: ${fmt(v)}`}</title><circle cx={x} cy={y} r={step < 10 ? 1.5 : 3} fill={hueOf(k)} /></g> })}</g>)}

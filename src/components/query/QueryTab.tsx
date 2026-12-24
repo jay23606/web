@@ -18,10 +18,12 @@ import { CopyAsDialog } from './CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
 import { VariablesDialog } from './VariablesDialog'
 import { Dialog, GateFields, On, PlanDialog, ask, confirm } from '../shell/Dialogs'
+import { SENDING, WAITING, useSend } from '../../hooks/useSend'
 import { Icon } from '../shell/Icon'
 import { ACTIONS } from '../shell/ui'
 import { Select, type SelectHandle } from '../shell/Select'
 import { Grid, show, type GridRow, type Range } from '../grid/Grid'
+import { useHeldResults } from '../grid/useHeldResults'
 import { FindBar, newFind, type FindState } from '../grid/GridFind'
 import { SetValueDialog } from '../grid/SetValueDialog'
 import { SortDialog } from '../grid/SortDialog'
@@ -29,11 +31,11 @@ import { cellsAs, columnText, columnIds, rectOf, rectSize } from '../../utils/se
 import { cannot } from '../shell/Logo'
 import { listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
-import { downHint, saveFailed } from '../../utils/failure'
+import { downHint, READ_AGAIN, readAgain, savedOf, saveFailed } from '../../utils/failure'
 import { foldedIndexes, loadHashes, saveHashes, stmtHash } from '../../utils/folds'
 import { ItemMenu } from '../grid/ItemMenu'
 import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfind'
-import { discardQuestion, dupVals, editedMap, emptyPend, leftOver, lostSources, onNewRows, pendCount, pendOf, planBody, rowNo, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
+import { deleteOrder, discardQuestion, dupVals, editedMap, emptyPend, leftOver, lostSources, onNewRows, pendCount, pendOf, planBody, rowNo, savedPart, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
 import { CellEditor, type CellTarget } from '../grid/CellEditor'
 import { ExplainDialog } from './ExplainDialog'
 import { atLimit } from '../../utils/cutlist'
@@ -107,6 +109,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const setChart = (on: boolean) => setResView((v) => (on ? 'chart' : v === 'chart' ? 'rows' : v))
   const uid = useId() // ties each result tab to the result panel for screen readers
   const [results, setResults] = useState<ExecItem[]>([])
+  useHeldResults(sid, results.flatMap((r) => r.resultId ?? []))
   const [active, setActive] = useState(0)
   useEffect(() => { setMsgView(false); setChart(false); setJson(false) }, [active]) // the view toggles belong to one result: another tab starts on its rows
   // a run opens on the statement that failed, and next/previous result move by key: the strip scrolls to the active tab
@@ -147,11 +150,12 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const nextId = useRef(1)
   const [plan, setPlan] = useState<Plan | null>(null)
   const busy = useRef(false)
+  const { send: apply, stop: stopApply, sending } = useSend(sid, notify)
   const pendingTotal = Object.values(pends).reduce((n, p) => n + pendCount(p), 0)
   useEffect(() => { onDirty?.(pendingTotal > 0, pendingTotal) }, [pendingTotal]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [explain, setExplain] = useState<{ Text: string; Current?: boolean; Offset?: number } | null>(null)
-  const pinId = pinIdOf(tabKey)
+  const [pinId] = useState(() => pinIdOf(tabKey)) // kept when the connection is renamed: an open transaction is under this id
   const [pinned, setPinned] = useState(false) // this tab keeps one dedicated connection (BEGIN, SET and temp tables carry over)
   const pinnedRef = useRef(false); pinnedRef.current = pinned
   const [inTx, setInTx] = useState(false) // a transaction is open on the pinned connection (the server says, after each run)
@@ -582,15 +586,28 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     notify(`Exported ${list.length} result tab${list.length === 1 ? '' : 's'}${cut ? `. Only the loaded rows: ${cut} of ${list.length} queries return more` : ''}`)
   }
   // Save query asks for a name each time; :w writes to the name this tab already has (asking the first time); [editor] auto_save_queries keeps writing it on every change
-  const writeAs = async (name: string): Promise<boolean> => {
+  const writing = useRef<Promise<unknown>>(Promise.resolve()) // one write at a time: each says what the one before it left in the file
+  const writeAs = (name: string, auto = false): Promise<boolean> => { const w = writing.current.then(() => writeNow(name, auto)); writing.current = w; return w }
+  const writeNow = async (name: string, auto: boolean): Promise<boolean> => {
     const own = writable() && savedName() === name ? savedAs.current! : undefined
+    if (auto && !own) return false // it stopped writing there while this one waited
+    const stop = () => { savedAs.current = undefined; onSaved?.() }
     try {
-      if (own) await api('PUT', '/queries/' + encPath(own.Path), { SQL: text }) // the update keeps the file's keywords
-      else { const q: SavedRef = await postQuery('/queries', { Name: name, SQL: text }); savedAs.current = { Path: q.Path, Name: q.Name, Folder: q.Folder }; onSaved?.(savedAs.current) }
+      if (own) { // the update keeps the file's keywords
+        const put = (was?: string) => api('PUT', '/queries/' + encPath(own.Path), { SQL: text, Was: was })
+        try { await put(lastSaved.current) } catch (e) {
+          if (!(e instanceof ApiError && e.body?.changed)) throw e
+          if (!(await confirm(`The saved query ${name} has another text now. Overwrite it?`, 'It is not the text this tab opened or saved last: something else changed it. Overwriting it replaces that text with the text of this tab.', 'Overwrite'))) {
+            if (autoSave) { stop(); notify(`This tab no longer writes to ${name}: use Save query to keep its text`) } // or the next change would ask again
+            return false
+          }
+          await put()
+        }
+      } else { const q: SavedRef = await postQuery('/queries', { Name: name, SQL: text }); savedAs.current = { Path: q.Path, Name: q.Name, Folder: q.Folder }; onSaved?.(savedAs.current) }
       lastSaved.current = text; return true
     } catch (e) {
       if (own && e instanceof ApiError) { // the file was renamed, moved or deleted: say it once instead of after every change
-        savedAs.current = undefined; onSaved?.()
+        stop()
         notify(`Could not save to ${name}: ${e.message}. This tab no longer writes to it: use Save query to keep the text`)
       } else notify(String(e))
       return false
@@ -608,7 +625,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const autoSave = !!cfg(meta, 'editor', 'autoSaveQueries', false)
   useEffect(() => {
     if (!autoSave || !writable() || text === lastSaved.current) return
-    const t = setTimeout(() => { writeAs(savedName()) }, 1000)
+    const t = setTimeout(() => { writeAs(savedName(), true) }, 1000)
     return () => clearTimeout(t)
   }, [text, autoSave]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -727,10 +744,10 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const step = (from: Step[], to: Step[], none: string) => { const p = takeStep(from, to, rid, P); if (!p) return notify(none); setPends((m) => ({ ...m, [rid]: p })) }
   const undo = () => step(hist.current, undone.current, 'Nothing to undo')
   const redo = () => step(undone.current, hist.current, 'Nothing to redo')
-  const discard = async () => { const q = discardQuestion(pendCount(P)); if (!q || (await confirm(q, undefined, 'Discard'))) dropPend(rid) }
+  const discard = async () => { if (busy.current) return notify(SENDING); const q = discardQuestion(pendCount(P)); if (!q || (await confirm(q, undefined, 'Discard'))) dropPend(rid) }
   const makePlan = async (): Promise<Plan | null> => {
     sent.current = P
-    try { return await api<Plan>('POST', `/sessions/${sid}/plan`, planBody(rid, curCols, cur!.cells, P)) } catch (e) { txLost(e); notify(e instanceof Error ? e.message : String(e)); return null }
+    try { return await api<Plan>('POST', `/sessions/${sid}/plan`, planBody(rid, curCols, cur!.cells, P)) } catch (e) { txLost(e); if (readAgain(e)) { notify(READ_AGAIN); void refresh(active, cur!, 0) } else notify(e instanceof Error ? e.message : String(e)); return null }
   }
   // after a commit the statement runs again for the fresh rows (and a fresh resultId); the other result tabs stay
   const refresh = async (idx: number, item: ExecItem, added: number) => {
@@ -745,7 +762,8 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         next = n
       }
       const late = pendsNow.current[item.resultId ?? '']
-      if (pendCount(late)) { // edited while the changes were on their way: the edits move to the same rows of the new result
+      if (pendCount(late) && (next.table?.schema !== item.table?.schema || next.table?.name !== item.table?.name)) return notify('The statement reads another table now, so your changes were not moved to its rows')
+      if (pendCount(late)) { // edited while the changes were on their way, or the server dropped the rows they were made on: the edits move to the same rows of the new result
         const { p, lost, uncopied } = onNewRows(late, item.columns, item.cells, next.cells)
         dropPend(item.resultId ?? '')
         if (next.resultId) setPends((m) => ({ ...m, [next.resultId!]: p }))
@@ -762,7 +780,17 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     notify(late ? 'Changes sent. A new row was changed while it was being sent: that change is not in it' : pendCount(p) ? 'Changes sent, except what you changed since' : 'Changes sent')
     refresh(was, item, sent.current.inserts.length)
   }
-  const preview = async () => { if (!canEdit || !pendCount(P)) return notify('No pending changes'); const p = await makePlan(); if (p) setPlan(p) }
+  // a commit that broke off half way: what it saved is not pending any more, the rest moves to the rows of the reloaded result
+  const failed = (e: unknown) => {
+    txLost(e)
+    if (!savedOf(e).length) return
+    const was = active, item = cur!, part = savedPart(sent.current, savedOf(e), deleteOrder(sent.current))
+    const { p } = leftOver(part, pendsNow.current[rid] ?? emptyPend())
+    dropPend(rid); setSel(null)
+    setPends((m) => ({ ...m, [rid]: p }))
+    refresh(was, item, part.inserts.length)
+  }
+  const preview = async () => { if (busy.current) return notify(SENDING); if (!canEdit || !pendCount(P)) return notify('No pending changes'); const p = await makePlan(); if (p) setPlan(p) }
   const commit = async () => {
     if (!canEdit || !pendCount(P)) return notify('No pending changes')
     if (busy.current) return
@@ -770,7 +798,8 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     try {
       const p = await makePlan(); if (!p) return
       if (p.gate.confirm || p.gate.password) return setPlan(p)
-      try { await api('POST', `/sessions/${sid}/apply`, { planId: p.planId, confirmed: true }); applied() } catch (e) { txLost(e); notify(saveFailed(e, p.statements)) }
+      try { await apply(p.planId) } catch (e) { failed(e); return notify(saveFailed(e, p.statements)) }
+      applied()
     } finally { busy.current = false }
   }
   // find / replace over the result's rows; replace edits through the pending changes, so it is offered only when the result is editable
@@ -813,7 +842,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         : cur.hasRows ? (
           json && cur.docs ? <JsonView docs={cur.docs} /> : <>
             {find && <FindBar value={find} columns={ids} editable={canEdit} onChange={setFind} onStep={stepRes} onReplace={replaceOne} onReplaceAll={replaceAll} onClose={() => setFind(null)} />}
-            {chart ? <ChartView notify={notify} stmt={cur.stmt} columns={cur.columns.map((c) => c.name)} cells={cur.cells} />
+            {chart ? <ChartView sid={sid} notify={notify} stmt={cur.stmt} columns={cur.columns.map((c) => c.name)} cells={cur.cells} />
               : <Grid colRef={colRef} ctx="results" columns={curCols} rows={gridRows} edited={edited} editable={canEdit} selected={sel} onSelect={setSel} onOpen={setCell} focusCell={focusCell}
                   sort={rsort} onSort={onSortCol} onHeaderMenu={(col, x, y) => setHmenu({ col, x, y })} onCellMenu={(x, y) => setCmenu({ x, y })} zebra={!!cfg(meta, 'table', 'alternatingRows', false)} spatial={cfg<boolean>(meta, 'table', 'decodeSpatial', true) !== false}
                   onCursor={(col, r) => setCursor((c) => (c.col === col && JSON.stringify(c.range) === JSON.stringify(r) ? c : { col, range: r }))} onAddRow={canEdit ? addRow : undefined}
@@ -914,9 +943,10 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         </div>
         <span className="flex-1" />
         <div className="tool-group">
+          {sending ? <>{sending.slow && <span className="text-ink-2 text-small" role="status">{WAITING}</span>}<button className={SMALL} disabled={sending.stopping} onClick={stopApply}>{sending.stopping ? 'Cancelling…' : 'Cancel'}</button></> : <>
           <button className={SMALL} onClick={preview} disabled={!pendCount(P)}>Preview SQL</button>
-          <button className={SMALL} onClick={discard} disabled={!pendCount(P)}>Discard</button>
-          <button className={pendCount(P) ? 'btn-primary text-small px-2! py-px!' : SMALL} onClick={commit} disabled={!pendCount(P)}>Send changes{pendCount(P) ? ` (${pendCount(P)} pending)` : ''}</button>
+          <button className={SMALL} onClick={discard} disabled={!pendCount(P)}>Discard</button></>}
+          <button className={pendCount(P) ? 'btn-primary text-small px-2! py-px!' : SMALL} onClick={commit} disabled={!pendCount(P) || !!sending}>{sending ? 'Sending…' : 'Send changes'}{pendCount(P) && !sending ? ` (${pendCount(P)} pending)` : ''}</button>
         </div>
       </div>}
       {error && <div className="px-3 py-2.5 text-body text-del border-b border-rule bg-[color-mix(in_srgb,var(--del)_8%,transparent)]" role="alert">{downHint(error) && <p className="m-0 mb-1 text-ink">{downHint(error)}</p>}{error}</div>}
@@ -931,9 +961,9 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         onFormat={async (f) => (await api<{ params: string[] }>('POST', '/params', { Text: vars.body.text, Dialect: info.caps.Dialect, ParamFormat: f, Current: vars.body.current, Offset: vars.body.offset })).params}
         onRun={(v, f) => { savedVars[sid] = { ...savedVars[sid], ...v }; const b = vars.body; setVars(null); send({ ...b, vars: v, paramFormat: f }) }} />}
       {explain && <ExplainDialog sid={sid} body={explain} onSql={onSql} notify={notify} onClose={() => setExplain(null)} />}
-      {dlg === 'export' && cur && <ExportDialog sid={sid} notify={notify} onClose={() => setDlg('')} source={{ mode: 'query', text: cur.stmt, columns: [], limit, resultId: cur.resultId, loaded: cur.cells.length, cut: cur.truncated }} />}
+      {dlg === 'export' && cur && <ExportDialog sid={sid} dialect={info.caps.Dialect} notify={notify} onClose={() => setDlg('')} source={{ mode: 'query', text: cur.stmt, columns: [], limit, resultId: cur.resultId, loaded: cur.cells.length, cut: cur.truncated }} />}
       {dlg === 'setvalue' && cur?.table && live.length > 0 && <SetValueDialog sid={sid} schema={cur.table.schema} col={cur.columns[Math.min(colRef.current, ids.length - 1)].name} dialect={info.caps.Dialect} onClose={() => setDlg('')} onPick={(v) => { const c = cur.columns[Math.min(colRef.current, ids.length - 1)].name; setDlg(''); change((p) => live.reduce((q, r) => setEdit(q, r.key, c, v), p)) }} />}
-      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={applied} onFailed={txLost} />}
+      {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={applied} onFailed={failed} />}
       {dlg === 'copyas' && <CopyAsDialog onClose={() => setDlg('')} onPick={(f) => { setDlg(''); copyRows(f) }} />}
       {dlg === 'cellsas' && <CopyAsDialog onClose={() => setDlg('')} onPick={(f) => { setDlg(''); copyCellsAs(f) }} />}
       {dlg === 'sort' && cur && <SortDialog columns={ids} sort={rsort} onClose={() => setDlg('')} onApply={(v) => { setDlg(''); setRsort(v) }} />}

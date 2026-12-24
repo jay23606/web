@@ -23,7 +23,7 @@ const anything = async (page: Page, label: string) => {
 async function played(page: Page) {
   await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) Object.assign(s.caps, { Users: true, ProcessList: true }); await r.fulfill({ response: a, json: s }) })
   await page.route(/\/users$/, (r) => r.fulfill({ json: { supported: true, users: [{ Name: 'reporting_readonly', Host: '%', Attrs: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'], Grants: [{ Object: 'shop.customers', Privs: ['SELECT', 'INSERT', 'UPDATE'] }] }] } }))
-  await page.route(/\/processes$/, (r) => r.fulfill({ json: { supported: true, processes: [{ id: '4711', user: 'reporting_readonly', db: 'warehouse', state: 'idle in transaction', elapsedMs: 1200, query: 'SELECT country, count(*) FROM orders JOIN customers ON customers.id = orders.customer_id GROUP BY country' }] } }))
+  await page.route(/\/processes$/, (r) => r.fulfill({ json: { supported: true, processes: [{ id: '4711', user: 'reporting_readonly', db: 'warehouse', state: 'idle in transaction', elapsedMs: 1200, query: 'SELECT country, count(*) FROM orders JOIN customers ON customers.id = orders.customer_id GROUP BY country', ends: 'runs nothing: Kill ends the session and rolls its transaction back' }] } }))
   await page.route(/\/processes\/kill$/, (r) => r.fulfill({ status: 409, json: { error: 'wrong password', gate: { confirm: true, password: true } } }))
 }
 
@@ -44,7 +44,11 @@ test('an error of the safe mode and of the process list stands above the buttons
   await anything(page, 'process list') // not its key: in a query tab, which the workspace may have restored, that key cancels the statement
   const list = page.getByRole('dialog', { name: 'Process list' })
   await list.getByRole('button', { name: 'Kill process 4711' }).click()
-  await page.getByRole('dialog', { name: 'Kill process 4711?' }).getByRole('button', { name: 'Kill', exact: true }).click()
+  const sure = page.getByRole('dialog', { name: 'Kill process 4711?' })
+  await expect(sure.getByText('4711 runs nothing: Kill ends the session and rolls its transaction back')).toBeVisible()
+  const sent = page.waitForRequest(/\/processes\/kill$/)
+  await sure.getByRole('button', { name: 'Kill', exact: true }).click()
+  expect((await sent).postDataJSON()).toMatchObject({ ID: '4711', Ends: true })
   await expect(list.getByText('wrong password')).toBeVisible()
   await above(list.getByText('wrong password'), list.getByRole('button', { name: 'Kill 4711', exact: true }))
 })
@@ -85,6 +89,20 @@ test('at phone width no dialog is cut off: every field and button is on the scre
   }
 })
 
+test('long account names wrap: every button of a user stays inside the dialog', async ({ page }) => {
+  await played(page)
+  const user = (Name: string, Host: string) => ({ Name, Host, Attrs: ['SELECT', 'REPLICATION SLAVE', 'CREATE TEMPORARY TABLES'], Grants: [{ Object: 'warehouse_production.customer_order_line_items', Privs: ['SELECT', 'INSERT', 'UPDATE'] }] })
+  await page.route(/\/users$/, (r) => r.fulfill({ json: { supported: true, users: [user('mysql.infoschema', 'localhost'), user('reporting_readonly_analytics_eu_w', 'worker-17.internal.analytics.example.com'), user('n'.repeat(63), '%')] } }))
+  await connect(page)
+  await anything(page, 'User management') // not its key: a query tab the workspace restored has that key too
+  const dialog = page.getByRole('dialog', { name: 'Users', exact: true })
+  await expect(dialog.getByRole('button', { name: /^Drop: / })).toHaveCount(3)
+  for (const width of [1440, 1280, 1024, 800]) {
+    await page.setViewportSize({ width, height: 700 })
+    await expect.poll(() => dialog.locator('table').evaluate((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth), String(width)).toBe(0)
+  }
+})
+
 test('a diagram that is restored behind another tab is fitted when it is shown', async ({ page }) => {
   await connect(page)
   await anything(page, 'Diagram')
@@ -120,4 +138,54 @@ test('a restore is asked about: no number of Enters in the File field runs it', 
   await dialog.getByRole('button', { name: 'Restore', exact: true }).click()
   await asked.getByRole('button', { name: 'Restore', exact: true }).click()
   await expect.poll(runs).toBe(1)
+})
+
+test('a change that is being sent is not closed away, and Cancel stops it', async ({ page }) => {
+  // the server's answers are played: nothing here waits for a lock, and nothing is saved
+  let answer: ((cancelled: boolean) => void) | undefined, stops = 0
+  await page.route(/\/sessions\/[^/]+\/apply$/, async (r) => {
+    const cancelled = await new Promise<boolean>((done) => { answer = done })
+    return cancelled ? r.fulfill({ status: 400, json: { error: 'context canceled', partial: false, unknown: false, cancelled: true } }) : r.fulfill({ json: { ok: true } })
+  })
+  await page.route(/\/apply\/cancel$/, (r) => { stops++; return r.fulfill({ json: null }) })
+  await connect(page)
+  await page.getByRole('treeitem', { name: 'customers', exact: true }).last().click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), staged = page.getByRole('region', { name: 'Staged changes' })
+  await grid.getByRole('gridcell', { name: 'Ann', exact: true }).dblclick()
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Value of name' }).fill('Unsent')
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
+
+  // the preview
+  await staged.getByRole('button', { name: 'Preview SQL' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Send 1 statement?' })
+  await dialog.getByRole('button', { name: 'Send changes' }).click()
+  await expect(dialog.getByRole('button', { name: 'Sending…' })).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await page.mouse.click(5, 400) // beside the dialog
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('Still sending: it may be waiting for a lock')).toBeVisible()
+  expect(stops).toBe(0)
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(dialog.getByRole('button', { name: 'Cancelling…' })).toBeDisabled()
+  expect(stops).toBe(1)
+  answer!(true)
+  await expect(dialog.getByRole('alert')).toHaveText('Cancelled: nothing was saved. Your changes are still here.')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
+  // the bar under the grid, without a dialog
+  await staged.getByRole('button', { name: 'Send changes' }).click()
+  await expect(staged.getByRole('button', { name: 'Sending…' })).toBeDisabled()
+  await expect(staged.getByText('Nothing is sent until')).toHaveCount(0)
+  await expect(staged.getByRole('button', { name: 'Discard all' })).toHaveCount(0)
+  await expect(staged.getByText('Still sending: it may be waiting for a lock')).toBeVisible()
+  await grid.focus()
+  await key(page, 'Backspace') // the key of Discard
+  await expect(page.getByText('A change is still being sent.')).toBeVisible()
+  await staged.getByRole('button', { name: 'Cancel', exact: true }).click()
+  expect(stops).toBe(2)
+  answer!(false) // it was through before the server heard of it
+  await expect(page.getByText('Changes sent', { exact: true })).toBeVisible()
+  await expect(staged).toHaveCount(0)
 })
