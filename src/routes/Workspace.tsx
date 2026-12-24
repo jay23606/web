@@ -5,7 +5,7 @@ import { saver } from '../utils/draft'
 import { named, onPlace, show, showing, type Place } from '../utils/showing'
 import { api, ApiError, cancelInflight, clip, download, encPath, inflightCount, openWindow, signOut, postQuery, qs, RAN, recentKey, sameRef, saveBlob, statementRuns, switchSchema, type Connection, type FilterSet, type Meta, type ObjRef, type Plan, type SavedRef, type SessionInfo } from '../utils/api'
 import { DataTab } from '../components/grid/DataTab'
-import { Dialog, PlanDialog, ask, askMatch, confirm, openAgain, openSession } from '../components/shell/Dialogs'
+import { Dialog, PlanDialog, ask, askMatch, closeSession, confirm, openAgain, openSession } from '../components/shell/Dialogs'
 import { ACTIONS } from '../components/shell/ui'
 import { FakeDataDialog } from '../components/tools/FakeDataDialog'
 import { ConsolePane } from '../components/shell/ConsolePane'
@@ -36,12 +36,13 @@ import { Select } from '../components/shell/Select'
 import { Sql } from '../components/shell/Sql'
 import { Layer, MENU, at as place, menuKeys, useReturnFocus } from '../components/shell/Layer'
 import { copyText } from '../utils/copy'
+import { choose } from '../utils/going'
 import { queryLink, refOfKey, reloaded, tableLink } from '../utils/links'
 import { MODAL, Machine, canon, contextOf, display, focusTab, inTextField, keyForModal, keysLocked, modalOpen, moveFocus, noteFocus } from '../utils/keys'
 import { stopSends } from '../hooks/useSend'
 import { hold, otherServer, reconnectText, stopsText, type Carried } from '../utils/carry'
 import { pendCount } from '../utils/pending'
-import { dropWorkspace, forget, loadTabs, markReopened, noteWorkspace, openSessions, remember, saveTabs, tabsFor } from '../utils/workspaces'
+import { autosave, dropWorkspace, forget, loadTabs, markReopened, noteAutosaved, noteWorkspace, openSessions, remember, saveTabs, tabsFor, toAutosave, type OpenTab } from '../utils/workspaces'
 import { useCutList } from '../hooks/useCutList'
 import { objectsChanged } from '../utils/objects'
 import { dropPrompt } from '../utils/prompts'
@@ -71,7 +72,7 @@ export const SUPPORTED = new Set(['help', 'new_query_tab', 'new_tab', 'close_tab
 // plugin shortcuts are bindings named plugin:<plugin name> (config.KeymapWith); the web runs them through POST /plugins/run
 const supported = (a: string) => SUPPORTED.has(a) || a.startsWith('plugin:')
 
-type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl'; carry?: string } | { kind: 'query'; n: number; text: string; autorun?: boolean; saved?: SavedRef; fresh?: boolean } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' } | { kind: 'assistant'; first?: string } | { kind: 'builder'; first?: ObjRef; query?: Query }
+type Body = { kind: 'table'; obj: ObjRef; filters?: FilterSet; view?: 'structure' | 'ddl'; carry?: string } | { kind: 'query'; n: number; text: string; autorun?: boolean; saved?: SavedRef; fresh?: boolean; back?: boolean } | { kind: 'diagram'; focus?: ObjRef } | { kind: 'metrics' } | { kind: 'assistant'; first?: string } | { kind: 'builder'; first?: ObjRef; query?: Query }
 type Tab = Body & { id: number; pane: number; name?: string } // pane 0 = left group, 1 = right group; name is a rename
 const PAGES = { builder: 'Query builder', diagram: 'Diagram', metrics: 'Metrics', assistant: 'Assistant' }
 const tabText = (t: Tab): string => (t.name ? t.name : t.kind === 'table' ? t.obj.Name : t.kind === 'query' ? `Query ${t.n}` : String(PAGES[t.kind])) // tabLabel as plain text, for accessible names
@@ -89,6 +90,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const [tabs, setTabs] = useState<Tab[]>([])
   const tabsNow = useRef(tabs); tabsNow.current = tabs
   const [actives, setActives] = useState<[number, number]>([0, 0]) // the shown tab of each pane
+  const activesNow = useRef(actives); activesNow.current = actives
   // A table opens on the first click, in the place of the clean table tab that was showing (openObj). That tab is not dropped at once: it
   // waits out of sight, still mounted, for as long as a double click takes. If the click was the first of a double click it comes back as it
   // was (its page, sort and place) and the table gets a tab of its own; if not, it goes. Before, every click waited 200 ms to find out.
@@ -233,15 +235,18 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (!info.data || !meta.data || saveReady.current) return
     if (restored.current && loadTabs(sid)?.tabs.length) return
     if (autoSave === 'none') { saveReady.current = true; return }
-    api<{ kind: string; name?: string; text?: string; database?: string }[]>('GET', '/state/tabs' + qs({ conn: info.data.name })).then(async (list) => {
+    api<OpenTab[]>('GET', '/state/tabs' + qs({ conn: info.data.name })).then(async (list) => {
       // only a name with two dots needs the schemas, to tell where its schema ends
       const schemas = info.data!.caps.Schemas && list.some((t) => t.kind === 'table' && t.name!.split('.').length > 2) ? (await api<{ schemas: string[] | null }>('GET', `/sessions/${sid}/schemas`)).schemas ?? [] : []
       const here = info.data!.database, away = list.filter((t) => t.kind === 'table' && t.database !== undefined && t.database !== here)
       if (autoSave !== 'first' && away.length) notify(`Not opened again: ${away.map((t) => t.name).join(', ')} of ${away[0].database}. This workspace is on ${here}`)
-      for (const t of autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list) {
-        if (t.kind === 'sql') newQuery(t.text ?? '')
+      noteAutosaved(info.data!.name, list.map((t) => (t.kind === 'sql' ? { kind: t.kind, text: t.text ?? '' } : { kind: t.kind, name: t.name, database: t.database })))
+      const front = tabsNow.current.length ? activesNow.current : null // what a link or the user opened before this answer came
+      for (const t of autoSave === 'first' ? list.filter((x) => x.kind === 'sql') : list) {
+        if (t.kind === 'sql') newQuery(t.text ?? '', false, undefined, true)
         else if (t.kind === 'table' && t.name && !away.includes(t)) openObj({ ...refOfKey(t.name, schemas), Kind: 'table' }, false)
       }
+      if (front) setActives(front)
       saveReady.current = true // only after a good read: saving over tabs that failed to load would store []
     }).catch(() => {})
   }, [info.data, meta.data])
@@ -349,8 +354,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   if (!info.data || !meta.data) return <div className="flex flex-col h-full" role="status"><div className={PROGRESS} aria-label="Connecting" /><div className={EMPTY}>Connecting…</div></div>
   const i = info.data
   saveNow.current = () => {
-    const list = tabs.flatMap((t): { kind: string; name?: string; text?: string; database?: string }[] => (t.kind === 'query' ? [{ kind: 'sql', text: texts.current[t.id] ?? t.text }] : t.kind === 'table' ? [{ kind: 'table', name: recentKey(t.obj), database: showing(sid)?.database ?? i.database }] : []))
-    api('PUT', '/state/tabs' + qs({ conn: i.name, session: sid }), autoSave === 'first' ? list.filter((x) => x.kind === 'sql').slice(0, 1) : list).then(() => { tabsUnsaved.current = false },
+    const list = tabs.flatMap((t): (OpenTab & { back?: boolean })[] => (t.kind === 'query' ? [{ kind: 'sql', text: texts.current[t.id] ?? t.text, back: t.back }] : t.kind === 'table' ? [{ kind: 'table', name: recentKey(t.obj), database: showing(sid)?.database ?? i.database }] : []))
+    autosave(i.name, toAutosave(autoSave, list), (body) => api('PUT', '/state/tabs' + qs({ conn: i.name, session: sid }), body)).then(() => { tabsUnsaved.current = false },
       (e) => { if (e instanceof ApiError && !tabsUnsaved.current) { tabsUnsaved.current = true; notify(`Could not remember the open tabs: ${e.message}`) } }) // once until it works again; no answer at all is said elsewhere
   }
   persistTabs.current = (carry = {}) => saveTabs(sid, {
@@ -424,8 +429,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     objectsChanged(qc, sid)
   }
   const openHit = (o: ObjRef, filters: FilterSet) => { addTab({ kind: 'table', obj: o, filters }) }
-  const newQuery = (text = '', autorun = false, q?: SavedRef) => {
-    const id = addTab({ kind: 'query', n: ++queries.current, text, autorun, fresh: true, ...(q && { name: q.Name, saved: { Path: q.Path, Name: q.Name, Folder: q.Folder, Shared: q.Shared } }) }); texts.current[id] = text
+  const newQuery = (text = '', autorun = false, q?: SavedRef, back?: boolean) => {
+    const id = addTab({ kind: 'query', n: ++queries.current, text, autorun, fresh: true, back, ...(q && { name: q.Name, saved: { Path: q.Path, Name: q.Name, Folder: q.Folder, Shared: q.Shared } }) }); texts.current[id] = text
   }
   const openBuilder = (first?: ObjRef) => { if (i.caps.QueryBuilder) addTab({ kind: 'builder', first }); else notify('The query builder needs an engine with SQL joins') }
   const openPage = (kind: 'diagram' | 'metrics' | 'assistant', focusOn?: ObjRef) => {
@@ -490,15 +495,17 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (n !== null) setTabs((l) => l.map((x) => (x.id === id ? { ...x, name: n.trim() || undefined } : x)))
   }
   const reconnect = async () => { // a fresh session for the same connection; the old one is closed once the new one is up
+    const still = choose()
     try {
-      const r = await openAgain(i)
+      const r = await openAgain(i, still)
       const other = otherServer(i, r)
-      if (other && !(await confirm(`${i.name} goes to another server now`, `${other}${tabs.some((t) => dirty.current[t.id]) ? ' Changes that were not sent are lost.' : ''}`, 'Reconnect there', 'Stay on the old one'))) return void api('DELETE', `/sessions/${r.id}`).catch(() => {})
+      if (other && !(await confirm(`${i.name} goes to another server now`, `${other}${tabs.some((t) => dirty.current[t.id]) ? ' Changes that were not sent are lost.' : ''}`, 'Reconnect there', 'Stay on the old one'))) return closeSession(r.id)
+      if (!still()) return closeSession(r.id) // the user went to another workspace meanwhile: this one stays as it was
       persistTabs.current(other ? {} : Object.fromEntries(tabs.flatMap((t) => { const c = holds.current[t.id]?.(); return c ? [[t.id, hold(c)]] : [] })))
       const sv = loadTabs(sid); if (sv) saveTabs(r.id, sv) // the new session starts with the tabs this one had
-      await api('DELETE', `/sessions/${sid}`).catch(() => {})
+      closeSession(sid) // not waited for: the user could go elsewhere in between
       ended.current = true; forget(sid); qc.clear(); nav({ to: '/s/$sessionId', params: { sessionId: r.id } })
-    } catch (e) { notify(`Could not reconnect: ${e instanceof Error ? e.message : e}`) }
+    } catch (e) { if (still()) notify(`Could not reconnect: ${e instanceof Error ? e.message : e}`) }
   }
   const cycle = (d: number) => {
     const ids = Object.values(openSessions())
@@ -598,8 +605,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     switch (a) {
       case 'open': return db === i.database ? undefined : switchDb(db)
       case 'open_workspace': // a second workspace for this connection, on that database
-        try { const r = await openSession(i.name); await api('POST', `/sessions/${r.id}/database`, { Name: db }); nav({ to: '/s/$sessionId', params: { sessionId: r.id } }) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
-        return
+        return goTo(async (still) => { const r = await openSession(i.name, still); await api('POST', `/sessions/${r.id}/database`, { Name: db }); return r })
       case 'copy_name': return void copyText(db).then(() => notify('Copied the name'), (e) => notify(String(e)))
       case 'new_database': return kick('new_database')
       case 'rename': { const n = await ask(`Rename ${db} to`, db); if (n && n !== db) dbAdmin('rename_database', db, { new_name: n }); return }
@@ -652,15 +658,21 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (!(await okToDrop(tabs))) return // unsent changes are asked about first, as they are when a tab closes
     const stops = stopsText(statementRuns(), jobs.running)
     if (stops && !(await confirm(`Disconnect ${i.name}?`, stops, 'Disconnect'))) return
+    const still = choose()
     try { await api('DELETE', `/sessions/${sid}`) } catch (e) { if (!(e instanceof ApiError && e.status === 404)) return notify(`Could not disconnect: ${e instanceof Error ? e.message : e}. Try again.`) }
-    ended.current = true; dropWorkspace(i.name); forget(sid); qc.clear(); nav({ to: '/' }) }
+    ended.current = true; dropWorkspace(i.name); forget(sid); if (still()) { qc.clear(); nav({ to: '/' }) } }
+  // goTo shows the session that open answers, unless the user has chosen another place before it was there
+  const goTo = async (open: (still: () => boolean) => Promise<SessionInfo>) => {
+    const still = choose()
+    try { const r = await open(still); still() ? nav({ to: '/s/$sessionId', params: { sessionId: r.id } }) : closeSession(r.id) } catch (e) { if (still()) notify(e instanceof Error ? e.message : String(e)) }
+  }
   // Switching keeps this session open on the server, so coming back is instant; Disconnect closes it.
   const switchTo = async (name: string) => {
     setSwitcher(false)
     const open = openSessions()[name]
     if (open && open !== sid) return nav({ to: '/s/$sessionId', params: { sessionId: open } })
-    if (open === sid) return
-    try { const r = await openSession(name); nav({ to: '/s/$sessionId', params: { sessionId: r.id } }) } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
+    if (open === sid) return void choose() // the one on screen: a slower one chosen before does not come any more
+    return goTo((still) => openSession(name, still))
   }
   // cancelling on PostgreSQL / MySQL also opens the process list when the server still runs something. The server needs a moment to end
   // the query that was cancelled, and like in the terminal keys pressed since then were meant for the editor, so the list stays away.
@@ -1049,13 +1061,16 @@ function Ended({ sid, error: why }: { sid: string; error: Error }) {
   const leave = () => { if (old) api('DELETE', `/sessions/${sid}`).catch(() => {}); forget(sid) }
   const again = async () => {
     setBusy(true); setError('')
+    const still = choose()
     try {
-      let at = await openSession(name!), tabs = kept
+      let at = await openSession(name!, still), tabs = kept
+      if (!still()) return closeSession(at.id)
       // the connection was edited, or manydb runs with another configuration: the SQL in the tabs was written for the other server
       if (old) { if (tabs?.tabs.length && !(await confirm('Take the open tabs along?', `The tabs and their SQL are of the old workspace, on ${old.on}.`, 'Open them here', 'Start without them'))) tabs = null }
       else if (tabs?.tabs.length && tabs.place && at.place && tabs.place !== at.place && !(await confirm(`${name} goes to another server now`, 'The open tabs and their SQL are of the one before.', 'Open them here', 'Start without them'))) tabs = null
       // not there any more: the tables of the other database stay closed, and the workspace says so (tabsFor)
       if (!old && tabs?.database && at.database !== tabs.database) at = await api<SessionInfo>('POST', `/sessions/${at.id}/database`, { Name: tabs.database }).catch(() => at)
+      if (!still()) return closeSession(at.id)
       if (tabs) saveTabs(at.id, tabs)
       leave(); nav({ to: '/s/$sessionId', params: { sessionId: at.id } })
     } catch (e) { setBusy(false); setError(e instanceof Error ? e.message : String(e)) }

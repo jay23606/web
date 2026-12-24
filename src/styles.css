@@ -190,3 +190,17 @@ html.scrollbars-auto *:hover::-webkit-scrollbar-thumb { background-color: var(--
 html[data-theme-switch] *, html[data-theme-switch] ::before, html[data-theme-switch] ::after { transition: none !important; }
 /* reduced motion: the loading bars keep their meaning without sliding */
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }
+/* forced colours (Windows' contrast themes): the browser drops every background and shadow, which are what marks the current thing here.
+   The same states get an outline in the system's colours. The selected one has a solid line, one that also has the focus a double line. */
+@media (forced-colors: active) {
+  :is([role='option'], [role='tab'], [data-sb-item], tr)[aria-selected='true'], [data-sb-item][aria-current='true'], nav [aria-current='true'], button:is([aria-pressed='true'], [aria-checked='true'], .btn-on) { outline: 2px solid Highlight; outline-offset: -2px; }
+  :is([role='option'], [role='tab'], [data-sb-item], tr)[aria-selected='true']:focus-visible, [data-sb-item][aria-current='true']:focus-visible, nav [aria-current='true']:focus-visible, button:is([aria-pressed='true'], [aria-checked='true'], .btn-on):focus-visible { outline: 5px double Highlight; outline-offset: -5px; }
+  /* the grid: the cells that are picked are dashed, the cursor's is solid, and a changed value is underlined. A deleted row is struck
+     through and a new one has a plus for its number, in every mode */
+  [role='grid']:focus-visible { outline: 1px solid Highlight; outline-offset: -1px; }
+  [role='gridcell'][data-selected] { outline: 1px dashed Highlight; outline-offset: -1px; }
+  [role='gridcell'][aria-selected='true'] { outline: 3px solid Highlight; outline-offset: -3px; }
+  [role='gridcell'][data-edited] { text-decoration: underline 2px; text-underline-offset: 3px; }
+  /* the dot of a tab with unsent changes */
+  .bg-current { background-color: CanvasText; }
+}
