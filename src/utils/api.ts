@@ -229,7 +229,7 @@ export type DbObject = ObjRef & { Detail: string }
 // findObjects asks the server for the objects whose name holds text (Caps.ObjectLimit). More: stopped at the limit; Partial: not every name was looked at.
 export type Found = { Objects: DbObject[]; More: boolean; Partial: boolean }
 export const findObjects = (sid: string, text: string, limit: number, signal?: AbortSignal) => api<Found>('GET', `/sessions/${sid}/objects/find` + qs({ text, limit }), undefined, signal)
-export type Column = { Name: string; Type: string; Nullable: boolean; Default: string; HasDef: boolean; PK: boolean; Extra: string; FK: { Columns?: string[]; RefSchema: string; RefTable: string; RefColumns: string[] } | null }
+export type Column = { Name: string; Type: string; Nullable: boolean; Default: string; HasDef: boolean; PK: boolean; Extra: string; Invisible?: boolean; FK: { Columns?: string[]; RefSchema: string; RefTable: string; RefColumns: string[] } | null }
 export type Filter = { Column: string; Op: string; Value: string; Enabled: boolean }
 export type FilterSet = { Filters: Filter[]; Or: boolean }
 export type Sort = { Column: string; Desc: boolean }
