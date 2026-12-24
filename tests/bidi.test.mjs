@@ -1,7 +1,7 @@
 // Run: node --test tests/bidi.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apart, sqlParts } from '../src/utils/bidi.ts'
+import { apart, hardToType, ownWay, sqlParts } from '../src/utils/bidi.ts'
 
 const cut = (s, dialect) => {
   const l = sqlParts(s, dialect)
@@ -33,4 +33,8 @@ test('#268: a long text with an open quote is cut in a moment', () => {
 })
 test('#268: a value inside a plain string', () => {
   assert.equal(apart('דוד'), '\u2068דוד\u2069'); assert.equal(apart('Dave'), 'Dave')
+})
+test('#305: which values turn as a whole, and which a plain text box would show as another value', () => {
+  assert.deepEqual(['عربي (1) x', 'x דוד', 'a b', '{"שם": 1}', '["א"]'].map(ownWay), [true, true, false, false, false])
+  assert.deepEqual(['pay \u202e001\u202c to bob', '\u2067a', '{"שם": "דוד"}', 'שלום', '{"a": 1}', 'a\u200db'].map(hardToType), [true, true, true, false, false, false])
 })

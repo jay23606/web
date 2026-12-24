@@ -43,6 +43,9 @@ export const signOut = (go: () => void = () => location.assign('/')) => logoutSt
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body: any) { super(message) }
 }
+// adviceOf is the server's sentence about what to check when a connection did not open (internal/db/advice.go, shown by both UIs); '' = it
+// has none, and the error is shown alone.
+export const adviceOf = (e: unknown): string => (e instanceof ApiError && e.body?.advice) || ''
 
 // Requests that run user queries are tracked, so cancel_queries can abort whatever is in flight.
 const inflight = new Map<AbortController, string>() // -> its path
@@ -87,10 +90,12 @@ const reach = (path: string, init: RequestInit) => fetch('/api' + path, init).ca
 export function troubled(d: any) { if (d?.trouble) setTimeout(() => window.dispatchEvent(new CustomEvent('manydb:trouble', { detail: d.trouble })), 100) }
 
 async function send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> {
+  const sent = body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body)
   const res = await reach(path, {
     method, signal,
+    keepalive: method === 'PUT' && path.startsWith('/state/table?') && typeof sent === 'string' && sent.length < 16_000, // sent also when the page is just being left; browsers refuse more than 64 KB
     headers: { Authorization: 'Bearer ' + token(), ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...placeHeaders(path), ...headers },
-    body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
+    body: sent,
   })
   const tag = res.headers.get('ETag')
   if (tag && method === 'GET') etags[path] = tag
@@ -231,6 +236,7 @@ export type Sort = { Column: string; Desc: boolean }
 export type ResultCol = { name: string; type: string; pk?: boolean; auto?: boolean; id?: string } // auto: the server gives a new row its value; id: tells two result columns of one name apart (columnIds)
 export type ResultData = {
   resultId?: string; columns: ResultCol[]; cells: (string | null)[][]; docs?: string[]; affected: number
+  docsLeft?: boolean // docs was left out, because it is large: ask for it with onlyDocs
   hasRows: boolean; message?: string; durationMs: number; truncated: boolean; editable: boolean
   unordered?: string // a table page without a fixed order: what to tell the user
   pageSort?: string // a table page that is sorted only by itself, because the server cannot sort by that column: what to tell the user
@@ -279,6 +285,7 @@ export async function watchJob(sid: string, id: string, onSnap: (j: Job) => void
 }
 export type Gate = { confirm: boolean; password: boolean }
 export type Plan = { planId: string; statements: { display: string; readOnly: boolean }[]; gate: Gate; transactions: boolean; levelLabel: string; warnings?: string[]
+  schema?: string // set by the page: the schema the statements change, when that is not the current one
   // then: what the workspace does with the open tabs once the plan is applied. Set by the page that asked for the plan, not by the engine:
   // a table that is deleted has no tab any more, and a renamed one keeps its tab under the new name
   then?: { dropped?: ObjRef[]; droppedSchema?: string; renamed?: [ObjRef, string] } }

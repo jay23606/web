@@ -77,6 +77,31 @@ test('a result of 500 columns draws the ones near the view, each under its heade
   await expect(cell(grid, 0, 3)).toHaveCount(0)
 })
 
+test('columns without a name, and two of one name: the result shows, and each column is sorted, copied, found and charted as itself', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await connect(page)
+  await runSQL(page, `select 1 as "", 20 as "", 3 as a, 'x' as a union all select 2, 10, 4, 'w'`)
+  const grid = page.getByRole('grid', { name: 'Query result' }).last(), head = (c: number) => grid.locator(`[data-h="${c}"]`)
+  const texts = (c: number) => grid.locator(`[data-rk] [data-c="${c}"]`).allTextContents()
+  await expect(cell(grid, 0, 1)).toHaveText('20')
+  await expect(head(1)).toHaveAttribute('title', /^\(no name\) \(2\)/)
+  for (const [c, sorted, line] of [[1, ['10', '20'], '2\t10\t4\tw'], [3, ['w', 'x'], '2\t10\t4\tw']] as const) { // the second of each pair
+    await head(c).click()
+    await expect(head(c)).toHaveAttribute('aria-sort', 'ascending')
+    await expect(head(c - 1)).not.toHaveAttribute('aria-sort')
+    expect(await texts(c)).toEqual(sorted)
+    await cell(grid, 0, 0).click()
+    await page.keyboard.press('Shift+End')
+    await page.keyboard.press('Control+d'); await page.keyboard.press('Shift+C') // the prefix, then copy_cells
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(line)
+    await head(c).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Copy all column values' }).click()
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(sorted.join('\n'))
+  }
+  await page.getByRole('button', { name: 'Chart', exact: true }).last().click()
+  await expect(page.getByRole('img', { name: 'Bar chart' })).toBeVisible()
+})
+
 test('a result of one column', async ({ page }) => {
   await connect(page)
   await runSQL(page, "select 'only' as c0")
@@ -621,4 +646,28 @@ test('in forced colours the cursor, a changed cell, the open tab and table, and 
   expect(await line(page.getByRole('option', { selected: false }).first())).toMatch(/^none/)
   await page.keyboard.press('Escape')
   await staged.getByRole('button', { name: 'Undo' }).click()
+})
+
+test('the documents of a page of large values are read when the JSON view or a copy of a row needs them', async ({ page }) => {
+  await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) s.caps.Document = true; await r.fulfill({ response: a, json: s }) })
+  const asked: string[] = []
+  await page.route(/\/rows$/, async (r) => { // SQLite has no documents: they are played
+    const q = r.request().postDataJSON(), a = await r.fetch(), page = await a.json()
+    const docs = page.cells.map((c: (string | null)[]) => JSON.stringify({ id: Number(c[0]), name: c[1] })) // no email and no city: they only read as NULL
+    asked.push(q.onlyDocs ? 'docs' : q.leaveLargeDocs ? 'page' : 'whole')
+    await r.fulfill({ response: a, json: q.onlyDocs ? { docs: ['{"only":"docs"}'], cells: [], columns: [] } : q.leaveLargeDocs ? { ...page, docsLeft: true } : { ...page, docs } })
+  })
+  await connect(page)
+  await item(page, 'customers').click()
+  const grid = page.getByRole('grid', { name: 'Table data' })
+  await expect(cell(grid, 1, 1)).toHaveText('Bob')
+  expect(asked).toEqual(['page'])
+  await cell(grid, 1, 1).click()
+  await page.getByRole('button', { name: 'Duplicate', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Staged changes' })).toContainText('name = Bob')
+  await expect(page.getByRole('region', { name: 'Staged changes' })).not.toContainText('email') // the document does not have the field
+  expect(asked).toEqual(['page', 'whole'])
+  await page.keyboard.press('Control+d'); await page.keyboard.press('Shift+J')
+  await expect(page.locator('[data-ctx=json]')).toContainText('"only": "docs"')
+  expect(asked).toEqual(['page', 'whole', 'docs'])
 })
