@@ -1,6 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { forgetTables } from './state'
 
 // Wide results and tables: the grid draws only the columns near the view, and everything it does with columns has to work for the others too.
+
+test.beforeEach(({ request }) => forgetTables(request))
 
 test.afterEach(async ({ page }) => { // the server holds a limited number of sessions
   await page.evaluate(async () => {
@@ -381,6 +384,35 @@ test('a page that is reloaded, and a result that is run again, are given back to
   await expect.poll(() => back).toEqual([shown[0], shown[1], shown[3]])
 })
 
+test('a preview that is cancelled is given back to the server, one that is sent is not', async ({ page }) => {
+  const made: string[] = [], back: string[] = []
+  page.on('response', async (r) => { if (r.url().endsWith('/plan')) made.push((await r.json()).planId) })
+  page.on('request', (r) => { if (r.method() === 'DELETE' && r.url().includes('/plans/')) back.push(r.url().split('/').pop()!) })
+  await connect(page)
+  await runSQL(page, 'create table if not exists previewed (id integer primary key, name text); insert or replace into previewed values (1, \'one\')')
+  await expect(page.getByRole('tab', { name: /^ok 2 insert/ })).toBeVisible()
+  await runSQL(page, 'select * from previewed')
+  await page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell', { name: 'one', exact: true }).dblclick()
+  const edit = page.getByRole('dialog', { name: 'Edit name' })
+  await edit.getByRole('textbox', { name: 'Value of name' }).fill('uno')
+  await edit.getByRole('button', { name: 'Save', exact: true }).click()
+  const preview = async (n: number, button: string) => {
+    await page.evaluate(() => { window.dispatchEvent(new CustomEvent('manydb:action', { cancelable: true, detail: { action: 'preview' } })) })
+    const dialog = page.getByRole('dialog', { name: 'Send 1 statement?' })
+    await expect(dialog).toBeVisible()
+    await expect.poll(() => made.length).toBe(n)
+    await page.waitForTimeout(100) // an open dialog keeps its preview
+    expect(back).toEqual(made.slice(0, n - 1))
+    await dialog.getByRole('button', { name: button, exact: true }).click()
+    await expect(dialog).toBeHidden()
+  }
+  await preview(1, 'Cancel')
+  await expect.poll(() => back).toEqual(made)
+  await preview(2, 'Send changes')
+  await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell', { name: 'uno', exact: true })).toBeVisible()
+  expect(back).toEqual([made[0]])
+})
+
 test('changes on rows that the server has dropped stay, and are sent after the rows were read again', async ({ page }) => {
   await connect(page)
   await runSQL(page, 'create table if not exists dropped (id integer primary key, name text); insert or replace into dropped values (1, \'one\'), (2, \'two\')')
@@ -501,7 +533,7 @@ test('rows copied as CSV with Header are pasted without the line of names', asyn
   await grid.getByRole('gridcell', { name: 'Bob', exact: true }).click({ modifiers: ['Shift'] })
   await page.keyboard.press('Control+d'); await page.keyboard.press('Alt+c') // copy rows as…
   await page.getByRole('dialog', { name: 'Copy as' }).getByRole('button', { name: 'CSV with Header', exact: true }).click()
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^id,name,email,city\n[12],.*\n[12],/) // either order: an earlier test may have left the table sorted
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/^id,name,email,city\n1,.*\n2,/)
   await expect(grid).toBeFocused()
   await page.keyboard.press('Control+d'); await page.keyboard.press('v') // paste rows
   await expect(staged).toBeVisible()
@@ -543,6 +575,7 @@ test('a sort the server refuses leaves the rows as they were, and a saved one do
   await item(page, 'customers').dblclick()
   const grid = page.getByRole('grid').last(), head = (name: string) => grid.getByRole('columnheader', { name })
   try {
+    await expect(head('name')).not.toHaveAttribute('aria-sort')
     await head('name').click(); await expect(head('name')).toHaveAttribute('aria-sort', 'ascending')
     await head('name').click(); await expect(head('name')).toHaveAttribute('aria-sort', 'descending')
     await expect(cell(grid, 0, 1)).toHaveText('Dee <b>')

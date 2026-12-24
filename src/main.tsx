@@ -13,6 +13,7 @@ import { SqlViewer, Workspace, viewerCode, workspaceCode } from './components/pa
 import { Loading, PATIENCE } from './components/shell/Part'
 import { Lock } from './components/shell/Lock'
 import { parseFilter } from './utils/links'
+import { choose } from './utils/going'
 import { warm } from './utils/warm'
 import { Prompts } from './components/shell/Dialogs'
 import { Approvals } from './components/shell/Approvals'
@@ -93,6 +94,7 @@ const viewer = createRoute({ getParentRoute: () => root, path: '/sql', ...after(
 const router = createRouter({ routeTree: root.addChildren([home, session, tableLinkRoute, queryLinkRoute, viewer]),
   // the last resort, for what no Boundary inside the page has caught
   defaultErrorComponent: ({ error, reset }) => <Failed name="This page" note="Try again, or reload it: the tabs and the typed SQL come back." error={error} again={reset} /> })
+router.subscribe('onBeforeNavigate', (e) => { if (e.pathChanged) choose() }) // another page, however it was reached: a slow answer for an earlier choice no longer goes anywhere
 declare module '@tanstack/react-router' { interface Register { router: typeof router } }
 
 // one React root per page: a hot update in development re-runs this module, and a second createRoot on the same element would stack a second app (and its key listeners) on the first
