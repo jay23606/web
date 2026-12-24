@@ -63,3 +63,10 @@ test('P2-48/59: the import dialog sends NULL as, Empty is NULL, Keep formula apo
 test('import dialog wording', () => {
   assert.match(dialog('tools/ImportDialog.tsx'), /\(empty: the \[csv\] null_as setting\)/)
 })
+
+test('both export dialogs ask for the INVISIBLE columns of Oracle', () => {
+  assert.match(dialog('tools/ExportDialog.tsx'), /invisible: table && !page && invisible/)
+  const several = dialog('tools/MultiExportDialog.tsx')
+  assert.match(several, /structure: structure && format === 'sql', invisible, job: true/)
+  assert.match(several, /Dialect === 'oracle' && <label[^\n]*Include INVISIBLE columns, if any/)
+})

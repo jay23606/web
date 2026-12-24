@@ -92,13 +92,13 @@ const LN = 'sticky left-0 z-[2] text-right cursor-pointer text-caption'
 const BOX = 'size-[13px] m-0 p-0 flex-none cursor-pointer'
 const SEL_BG = 'bg-[var(--selection,color-mix(in_srgb,var(--accent)_13%,transparent))]' // bg-tint
 const SEL_LN = 'bg-[color-mix(in_srgb,var(--accent)_13%,var(--canvas))]'
-const SEL_FILL = 'after:bg-[var(--cell-selection,color-mix(in_srgb,var(--accent)_13%,transparent))]' // the theme's cell_selection, as styles.css gives the cells
+const SEL_FILL = 'after:bg-[var(--selection,color-mix(in_srgb,var(--accent)_13%,transparent))]' // SEL_BG
 const CUR_BG = 'bg-[var(--selection,color-mix(in_srgb,var(--accent)_24%,transparent))]' // bg-tint-2
 const MOD_BG = 'bg-[var(--modified-row,color-mix(in_srgb,var(--edit)_12%,transparent))]'
 const NEW_BG = 'bg-[var(--new-row,transparent)]'
 const DEL_BG = 'bg-[var(--deleted-row,transparent)]'
 const ZEBRA = 'bg-[color-mix(in_srgb,var(--ink)_3%,transparent)]', ZEBRA_FILL = 'after:bg-[color-mix(in_srgb,var(--ink)_3%,transparent)]'
-const CUR = 'rounded-[2px] shadow-[inset_0_0_0_1.5px_var(--sel-cell,var(--cell-selection,var(--accent)))]'
+const CUR = 'rounded-[2px] shadow-[inset_0_0_0_1.5px_var(--cell-ring,var(--accent))]' // --cell-ring: styles.css, for a theme with a cell_selection
 
 // [table] auto_pretty_json: a JSON value shows with spaces after its separators; in a grid cell only when that still fits the column.
 export function prettyJson(v: string, indent = 2): string {
@@ -302,7 +302,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
                 const kind = specialOf(ed, val, isNew)
                 const wkt = spatial && val && !isCut(val) ? rowWkt(row.cells, i, val) : null
                 const rtl = !kind && ownWay(val!) // such a value starts at its right end: that end must show when it is cut
-                const cur = sel && col === i, picked = ed === undefined && (sel || mk || inRange(v.index, i)) // picked: styles.css puts the theme's cell_selection on it
+                const cur = sel && col === i, picked = ed === undefined && (sel || mk || inRange(v.index, i)) // picked: with a theme that has a cell_selection styles.css sets its text, and the ground of the cursor's cell
                 return (
                   <div key={idOf(c)} id={`${uid}-${v.index}-${i}`} data-c={i} role="gridcell" dir={rtl ? 'auto' : undefined} aria-colindex={i + 1} aria-selected={sel && col === i} data-selected={picked ? '' : undefined} data-edited={ed !== undefined && !del ? '' : undefined} className={`${CELL} ${ROW} ${numeric[i] ? 'text-right' : rtl ? 'text-left' : ''} ${kind ? 'italic' : ''} ${
                       del ? 'text-del line-through decoration-1' : ed !== undefined ? 'text-edit' : kind ? (picked ? 'text-ink-2' : 'text-ink-3') : ''} ${

@@ -35,7 +35,7 @@ export function MultiExportDialog({ sid, info, initial, onClose, notify }: { sid
   const schemas = info.caps.Schemas ? (sch.data?.schemas ?? [info.schema]).filter((n) => meta?.config.sidebar.LoadSystemSchemas || n === info.schema || !SYSTEM_SCHEMA.test(n)) : ['']
   const [picked, setPicked] = useState<Set<string>>(new Set(initial.map((o) => at(o.Schema, o.Name))))
   const [open, setOpen] = useState<Set<string>>(new Set(initial.length ? initial.map((o) => o.Schema) : [info.caps.Schemas ? info.schema : '']))
-  const [format, setFormat] = useState('csv'), [gzip, setGzip] = useState(false), [structure, setStructure] = useState(false)
+  const [format, setFormat] = useState('csv'), [gzip, setGzip] = useState(false), [structure, setStructure] = useState(false), [invisible, setInvisible] = useState(false)
   const [header, setHeader] = useState(true), [pattern, setPattern] = useState('')
   const [state, setState] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   const abort = useRef<AbortController | null>(null)
@@ -54,7 +54,7 @@ export function MultiExportDialog({ sid, info, initial, onClose, notify }: { sid
     try {
       for (const ref of list) {
         setState(`${++n}/${list.length}: ${ref.Name}`)
-        const { job } = await api<{ job: string }>('POST', `/sessions/${sid}/export`, { mode: 'table', ref: { ...ref, Kind: 'table' }, format, gzip: gzip && !BINARY.has(format), structure: structure && format === 'sql', job: true, header: format === 'csv' ? header : undefined, filename: pattern.trim() || undefined, fileName: pattern.trim() ? pattern.trim() : several ? `${ref.Schema}.${ref.Name}.${format}${gzip ? '.gz' : ''}` : undefined })
+        const { job } = await api<{ job: string }>('POST', `/sessions/${sid}/export`, { mode: 'table', ref: { ...ref, Kind: 'table' }, format, gzip: gzip && !BINARY.has(format), structure: structure && format === 'sql', invisible, job: true, header: format === 'csv' ? header : undefined, filename: pattern.trim() || undefined, fileName: pattern.trim() ? pattern.trim() : several ? `${ref.Schema}.${ref.Name}.${format}${gzip ? '.gz' : ''}` : undefined })
         running.current = job
         const j = await watchJob(sid, job, () => {}, ac.signal)
         running.current = ''
@@ -78,6 +78,7 @@ export function MultiExportDialog({ sid, info, initial, onClose, notify }: { sid
       <div className={ROW}><label className={LABEL}>Format</label><Select className={FIELD} look="choice" aria-label="Format" value={format} onChange={setFormat} options={exportFormats(info.caps.Dialect)} /></div>
         {!BINARY.has(format) && <label className={CHECK}><input type="checkbox" checked={gzip} onChange={(e) => setGzip(e.target.checked)} />gzip</label>}
         {format === 'sql' && sqlStructure(info.caps.Dialect) && <label className={CHECK}><input type="checkbox" checked={structure} onChange={(e) => setStructure(e.target.checked)} />structure</label>}
+        {info.caps.Dialect === 'oracle' && <label className={CHECK}><input type="checkbox" checked={invisible} onChange={(e) => setInvisible(e.target.checked)} />Include INVISIBLE columns, if any</label>}
       {format === 'csv' && <label className={CHECK}><input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} />Header row</label>}
       <div className={ROW}><label className={LABEL}>File name</label><input className="flex-1 min-w-0" aria-label="File name" placeholder={`${meta?.export?.filename || '{table}'} (per table)`} value={pattern} onChange={(e) => setPattern(e.target.value)} onKeyDown={(e) => enterSubmits(e, () => !busy && list.length > 0 && go())} /></div>
       <div className={HINT}>Tokens: <code>{'{connection} {database} {table} {tag} {date} {time}'}</code>.</div>

@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { PRESETS, onAccent, onNotice, themeStyle } from '../src/utils/theme.ts'
+import { PRESETS, onAccent, onCell, onNotice, themeStyle } from '../src/utils/theme.ts'
 
 const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i], 0)
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
@@ -53,4 +53,11 @@ test('manydb/engine#684: text in the accent takes the shade the theme has for it
   const of = (Colors) => themeStyle({ Name: 'light', Colors })
   assert.equal(of({ accent: '#56949f', accent_text: '#427179' })['--accent-ink'], '#427179')
   assert.equal(of({ accent: '#56949f' })['--accent-ink'], undefined, 'the stylesheet: var(--accent)')
+})
+
+test("#349: the text of the cursor's cell can be read on the cell_selection of any theme", () => {
+  const on = (cell_selection, sel_cell_fg) => onCell({ cell_selection, ...(sel_cell_fg && { sel_cell_fg }) })
+  assert.equal(on('#7aa2f7', '#1a1b26'), '#1a1b26', "the theme's own text reads on it")
+  assert.equal(on('#56949f', '#faf4ed'), '#000000', 'Rose Pine Dawn: its own text has 3.14:1')
+  assert.equal(onCell({ sel_cell_fg: '#ffffff' }), undefined, 'no cell_selection: the cell keeps the text colour')
 })
