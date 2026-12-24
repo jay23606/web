@@ -1,6 +1,6 @@
 // Copy the selected cell rectangle in any of the seven "Copy as" formats, and a whole column.
 // @ts-ignore: node --test (web/test) needs the .ts extension that tsc refuses
-import { clipCell, formatRows, keepCopy, type CopyFormat } from './copy.ts'
+import { formatRows, plainText, type CopyFormat } from './copy.ts'
 import type { Meta, ResultCol } from './api'
 
 export type Rect = { r0: number; r1: number; c0: number; c1: number }
@@ -16,11 +16,11 @@ export function cellsAs(fmt: CopyFormat, rect: Rect, cols: ResultCol[], cell: (r
   return formatRows(fmt, sub, rows, csv, dialect, table)
 }
 
-// one value per line; NULL shows as NULL and the word NULL in quotes, like Copy cells
+// one value per line, quoted where Copy cells quotes it: a value with a line break in it is one value for the paste too
 export function columnText(n: number, c: number, cell: (r: number, c: number) => string | null): string {
   const out: (string | null)[][] = []
   for (let r = 0; r < n; r++) out.push([cell(r, c)])
-  return keepCopy(out.map(([v]) => (v === 'NULL' && n > 1 ? '"NULL"' : clipCell(v))).join('\n'), out)
+  return plainText(out)
 }
 
 // columnIds names each result column once: a join returns two "id" columns, the second is "id (2)". A column without a name

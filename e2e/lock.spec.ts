@@ -15,7 +15,7 @@ test('the page loads after unlocking, and a workspace keeps its tabs over a relo
   await page.goto('/')
   await unlock()
   await expect(page.getByText('4 connections')).toBeVisible()
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await page.getByRole('treeitem', { name: 'customers', exact: true }).last().click()
   await expect(page.getByRole('grid', { name: 'Table data' })).toBeVisible()
   await page.reload()
@@ -34,7 +34,7 @@ test('a passcode that is switched on while the page is open keeps its unsent cha
     return locked ? r.fulfill({ status: 423, json: { error: 'manydb locked: enter the passcode' } }) : r.continue()
   })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await page.getByRole('treeitem', { name: 'customers', exact: true }).last().click()
   const grid = page.getByRole('grid', { name: 'Table data' })
   await grid.getByRole('gridcell', { name: 'Ann', exact: true }).dblclick()
@@ -72,7 +72,7 @@ test('nothing that is open can be read or used while the page is locked', async 
   const unlock = async () => { await pass.click(); await pass.fill('1234'); await page.getByRole('button', { name: 'Unlock' }).click(); await expect(pass).toBeHidden() }
   await page.goto('/')
   await unlock()
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await page.getByRole('treeitem', { name: 'customers', exact: true }).last().click()
   const grid = page.getByRole('grid', { name: 'Table data' }), cell = grid.getByRole('gridcell', { name: 'Bob', exact: true })
   const menu = page.getByRole('menu'), editor = page.getByRole('dialog').getByRole('textbox', { name: 'Value of name' })
@@ -108,6 +108,13 @@ test('nothing that is open can be read or used while the page is locked', async 
     await expect(it.seen).toBeHidden()
   })
   await expect(cell).toBeVisible() // no key or click reached the row
+  // unlocked without a click: the prefix pressed before the lock is forgotten, and its panel is gone
+  await open['the key panel'].open()
+  await expect(open['the key panel'].seen).toBeVisible()
+  await lock()
+  await pass.fill('1234'); await pass.press('Enter')
+  await expect(grid).toBeVisible()
+  await expect(open['the key panel'].seen).toBeHidden()
 })
 
 test('every input counts for the idle lock, a return to the window and a paste too; input after the time is over locks', async ({ page }) => {

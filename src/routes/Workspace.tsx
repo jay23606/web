@@ -20,6 +20,7 @@ import { LOCK_EVENT } from '../components/shell/Lock'
 import { ImportDialog } from '../components/tools/ImportDialog'
 import { filterMenu, whyNot } from '../utils/menus'
 import { stillRuns, type ProcRow } from '../utils/processes'
+import { useDropped } from '../utils/dropped'
 import { openRecentFile, openSqlFile, revealPath, sqlText } from '../utils/files'
 import { QueryTab } from '../components/query/QueryTab'
 import type { Query } from '../utils/querybuild'
@@ -253,9 +254,10 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     }).catch(() => {})
   }, [info.data, meta.data])
   useEffect(() => { schedule() }, [tabs])
+  const shownAt = actives.map((id) => tabs.findIndex((t) => t.id === id)).join() // a double click in the sidebar and the keys that move a tab change its place, not which one is shown
   useEffect(() => { // the shown tab stays in view in a tab bar that scrolls (phones, many tabs), also when a side panel or a split takes room from the bar
     document.querySelectorAll('[data-tabbar] > [aria-selected=true]').forEach((el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
-  }, [actives, drawer, split, collapsed, zen])
+  }, [actives, shownAt, drawer, split, collapsed, zen])
   // a connection URL that named a table (schema, table, column, operation, value, condition) opens it right after the connect
   const openedTarget = useRef(false)
   const dirty = useRef<Record<number, boolean>>({}) // table tabs with pending edits, reported by DataTab
@@ -353,6 +355,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     return () => { for (const name of Object.keys(vars)) body.style.removeProperty(name) }
   }, [worn])
   if (info.error && gone) { ended.current = true; return <Ended sid={sid} error={info.error} /> }
+  const dropped = useRef<(f: File) => void>(() => {}) // a file dropped on the sidebar, the top bar or a pane without a tab (a tab takes its own)
+  useDropped((f) => dropped.current(f), modalOpen)
   if (!info.data || !meta.data) return <div className="flex flex-col h-full" role="status"><div className={PROGRESS} aria-label="Connecting" /><div className={EMPTY}>Connecting…</div></div>
   const i = info.data
   saveNow.current = () => {
@@ -450,6 +454,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     if (/\.sql$/i.test(f.name)) return void sqlText(f).then(newQuery, (e) => notify(e.message))
     notify(t.kind === 'table' ? 'Drop a CSV, JSON or SQL file to import it into this table' : 'Drop a .sql file to open it')
   }
+  dropped.current = (f) => { if (/\.sql$/i.test(f.name)) sqlText(f).then(newQuery, (e) => notify(e.message)); else notify('Drop a .sql file to open it, or a CSV, JSON or SQL file on a table to import it') }
   // Log out: asks about unsent changes like closing every tab, closes this browser tab's sessions, forgets the token and the login cookie
   const logOut = async () => { if (await okToDrop(tabs)) signOut() }
   // Close other connections: every other open workspace of this browser tab is disconnected; this one stays

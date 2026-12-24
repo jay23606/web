@@ -145,7 +145,8 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
     [columns],
   )
   const table = useReactTable({ data: rows, columns: defs, getCoreRowModel: getCoreRowModel(), manualSorting: true })
-  const virt = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW_H, overscan: 12 })
+  // scrollPaddingEnd: the rows start under the header, so without it a row that is scrolled to from above stays below the edge, out of view
+  const virt = useVirtualizer({ count: rows.length, getScrollElement: () => scroller.current, estimateSize: () => ROW_H, overscan: 12, scrollPaddingEnd: HEAD_H })
   const [drag, setDrag] = useState<{ name: string; px: number } | null>(null)
   // widths: a drag wins, then a saved width, then one sized from the first rows (computed once per column set, so paging does not shift the columns)
   const colKey = columns.map((c) => `${c.name}\0${c.type}`).join('\n') // each page brings a new columns array: key on what it holds
@@ -290,7 +291,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
             <div key={row.key} data-rk={row.key} data-fill="1" className={`group flex absolute left-0 w-full ${FILL} ${sel || mk ? SEL_FILL : band ? ZEBRA_FILL : 'hover:after:bg-hover'}`}
               style={{ top: v.start, height: ROW_H }} role="row" aria-rowindex={v.index + 2} aria-selected={sel || mk}>
               <div className={`${CELL} ${ROW} ${LN} ${onMark ? 'flex items-center justify-between' : ''} ${del ? 'line-through decoration-1' : ''} ${sel || mk ? SEL_LN : 'bg-canvas group-hover:bg-[color-mix(in_srgb,var(--ink)_6%,var(--canvas))]'} ${isNew ? 'text-new' : sel ? 'text-accent-ink' : del ? 'text-del' : 'text-ink-3'} ${
-                sel ? 'font-semibold shadow-[inset_2px_0_0_var(--accent)]' : isNew ? 'font-semibold shadow-[inset_2px_0_0_var(--new)]' : ''}`} style={{ width: lnW }} role="rowheader" aria-label={row.state === 'new' ? 'New row, select' : `Row ${v.index + 1}, select`} onClick={() => onSelect?.(row.key)}>
+                sel ? 'font-semibold shadow-[inset_2px_0_0_var(--accent)]' : isNew ? 'font-semibold shadow-[inset_2px_0_0_var(--new)]' : ''}`} style={{ width: lnW }} role="rowheader" aria-label={row.state === 'new' ? 'New row, select' : `Row ${v.index + 1}, select`} onClick={(e) => { if (!e.shiftKey) setAnchor(null); onSelect?.(row.key) }}>
                 {onMark && <input type="checkbox" tabIndex={-1} className={`${BOX} ${mk || anyMarked ? '' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'}`} aria-label={row.state === 'new' ? 'Mark the new row' : `Mark row ${v.index + 1}`} title="Mark this row (x). Shift-click marks every row from the last one marked." checked={mk}
                   onClick={(e) => { e.stopPropagation(); shiftMark.current = e.shiftKey }} onChange={(e) => markAt(v.index, e.target.checked)} />}
                 <span>{row.state === 'new' ? '+' : v.index + 1}</span></div>
