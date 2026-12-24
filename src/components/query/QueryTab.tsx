@@ -377,7 +377,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       export: () => { if (cur?.hasRows && !cur.error) setDlg('export'); else notify('Run a query first, then export its result') },
       copy_rows: () => copyRows('Plain'), copy_rows_as: () => { if (cur?.hasRows) setDlg('copyas') }, copy_cells: copyCell,
       copy_cells_as: () => { if (cur?.hasRows) setDlg('cellsas') }, copy_column: () => copyColumn(), column_menu: () => { if (cur?.hasRows && !chart) headerAt(Math.min(colRef.current, cur.columns.length - 1)) },
-      chart: () => { if (cur?.hasRows) setChart(!chart) }, load_more: loadMore,
+      chart: () => { if (cur?.hasRows) setChart(!chart) }, load_more: loadMore, quick_look: quickLook,
       // select_next_occurrence ADDS a caret (CodeMirror keeps the earlier ranges; allowMultipleSelections is on in ext below), unlike the terminal's single jumping cursor
       select_next_occurrence: () => view.current && selectNextOccurrence(view.current), select_all_occurrences: () => view.current && selectSelectionMatches(view.current),
       select_word: selectWord, select_all: () => { const v = view.current; if (v) { v.focus(); selectAll(v) } },
@@ -390,7 +390,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     }
     const away = !cur?.hasRows || cur.error ? '' : msgView ? 'message' : json && cur.docs ? 'JSON' : chart ? 'chart' : ''
     const h = (e: Event) => { if (e.defaultPrevented) return; const a = (e as CustomEvent).detail.action
-      const why = contextOf() === 'results' || /^copy_|^column_menu$/.test(a) ? rowsAway(a, away, { message: 'Message', JSON: 'Rows', chart: 'Chart', '': '' }[away], pendCount(P)) : ''
+      const why = contextOf() === 'results' || /^copy_|^(column_menu|quick_look)$/.test(a) ? rowsAway(a, away, { message: 'Message', JSON: 'Rows', chart: 'Chart', '': '' }[away], pendCount(P)) : ''
       if (why) { e.preventDefault(); return notify(why) }
       const f = acts[a] ?? (canEdit && contextOf() === 'results' ? resActs[a] : undefined); if (f) { e.preventDefault(); f() } }
     // plugin output of type sql lands in the editor of the visible query tab
@@ -528,6 +528,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   }
   const copyRows = (f: CopyFormat) => {
     if (!cur?.hasRows) return
+    if (!gridRows.length) return notify('Nothing to copy')
     const rows = (picked.length ? picked : gridRows.filter((r) => r.state !== 'new')).map(shownRow) // the selected rows, else all of them, in the order on screen
     copyText(formatRows(f, cur.columns, rows, meta.config.csv, info.caps.Dialect, cur.table?.name)).then(() => notify(`Copied ${rows.length} row${rows.length === 1 ? '' : 's'}`), (e) => notify(String(e)))
   }
@@ -552,6 +553,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   }
   const copyColumn = (name?: string) => {
     if (!cur?.hasRows) return
+    if (!sortedRows.length) return notify('Nothing to copy')
     const ci = name ? ids.indexOf(name) : Math.min(colRef.current, cur.columns.length - 1)
     if (ci < 0) return
     copyText(columnText(sortedRows.length, ci, (r, c) => cellVal(sortedRows[r], c))).then(() => notify(`Copied the values of ${ids[ci]}`), (e) => notify(String(e)))
@@ -572,9 +574,14 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const r = root.current?.querySelector<HTMLElement>(`[data-h="${col}"]`)?.getBoundingClientRect()
     if (cur?.columns[col]) setHmenu({ col: ids[col], x: r ? r.left : 40, y: r ? r.bottom : 120 })
   }
+  const quickLook = () => {
+    if (!cur?.hasRows || !gridRows.length) return notify('Nothing to look at: this result has no rows')
+    const r = gridRows.find((x) => x.key === sel); if (!r) return notify('Select a cell first')
+    setCell({ row: r.key, col: ids[Math.min(colRef.current, ids.length - 1)], readOnly: true })
+  }
   // result grid cell menu actions: the grid's keymap actions, answered here
   const cellActs = (): Record<string, () => void> => ({
-    quick_look: () => { const r = gridRows.find((x) => x.key === sel); if (r && cur) setCell({ row: r.key, col: ids[Math.min(colRef.current, ids.length - 1)], readOnly: true }) },
+    quick_look: quickLook,
     add_row: addRow, duplicate_rows: duplicate, delete_rows: delRows, set_value: setValue,
     copy_rows: () => copyRows('Plain'), copy_rows_as: () => setDlg('copyas'), copy_cells: copyCell, copy_cells_as: () => setDlg('cellsas'), copy_column: () => copyColumn(),
     chart: () => setChart(!chart), load_more: loadMore, pin: () => cur && setResults((all) => all.map((x, i) => (i === active ? { ...x, pinned: !x.pinned } : x))), export: () => (cur?.hasRows && !cur.error ? setDlg('export') : notify('Run a query first, then export its result')),
