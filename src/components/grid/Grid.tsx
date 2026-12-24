@@ -6,6 +6,7 @@ import { ownWay } from '../../utils/bidi'
 import { clip, type ResultCol, type Sort, type Val } from '../../utils/api'
 import type { CellTarget } from './CellEditor'
 import { rowWkt } from '../../utils/wkb'
+import { isCut } from '../../utils/cutcell'
 import { rowOrder } from '../../utils/results'
 import { columnsIn } from '../../utils/columns'
 import { useColumnView } from './useColumnView'
@@ -299,7 +300,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
                 const ed = edited?.[row.key]?.[c.name]
                 const val = show(ed, row.cells[i])
                 const kind = specialOf(ed, val, isNew)
-                const wkt = spatial && val ? rowWkt(row.cells, i, val) : null
+                const wkt = spatial && val && !isCut(val) ? rowWkt(row.cells, i, val) : null
                 const rtl = !kind && ownWay(val!) // such a value starts at its right end: that end must show when it is cut
                 const cur = sel && col === i, picked = ed === undefined && (sel || mk || inRange(v.index, i)) // picked: with a theme that has a cell_selection styles.css sets its text, and the ground of the cursor's cell
                 return (

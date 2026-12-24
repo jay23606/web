@@ -122,11 +122,11 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
 
   const schemas = useQuery({ queryKey: ['schemas', sid, info.database], queryFn: () => api<{ schemas: string[] | null }>('GET', `/sessions/${sid}/schemas`), enabled: info.caps.Schemas, gcTime: 0 })
   const objects = useQuery({ queryKey: ['objects', sid, info.database, schema], queryFn: () => api<DbObject[]>('GET', `/sessions/${sid}/objects` + qs({ schema })), gcTime: 0 })
-  const short = useQuery({ queryKey: ['shortcuts', sid], queryFn: () => api<{ pinned: string[]; recent: string[] }>('GET', '/state/shortcuts' + qs({ conn: info.name })), gcTime: 0 })
-  const groupsQ = useQuery({ queryKey: ['groups', sid], queryFn: () => api<{ groups: ItemGroup[] }>('GET', '/state/groups' + qs({ conn: info.name })), gcTime: 0 })
+  const short = useQuery({ queryKey: ['shortcuts', sid], queryFn: () => api<{ pinned: string[]; recent: string[] }>('GET', '/state/shortcuts' + qs({ conn: info.name, session: sid })), gcTime: 0 })
+  const groupsQ = useQuery({ queryKey: ['groups', sid], queryFn: () => api<{ groups: ItemGroup[] }>('GET', '/state/groups' + qs({ conn: info.name, session: sid })), gcTime: 0 })
   const groups = groupsQ.data?.groups ?? []
-  const saveGroups = (next: ItemGroup[]) => api('PUT', '/state/groups' + qs({ conn: info.name }), { groups: next.filter((g) => g.items.length) }).then(() => groupsQ.refetch(), (e) => notify(e instanceof Error ? e.message : String(e)))
-  const pin = useMutation({ mutationFn: (o: ObjRef) => api('POST', '/state/pin', { Conn: info.name, Item: keyOf(o) }), onSuccess: () => qc.invalidateQueries({ queryKey: ['shortcuts', sid] }) })
+  const saveGroups = (next: ItemGroup[]) => api('PUT', '/state/groups' + qs({ conn: info.name, session: sid }), { groups: next.filter((g) => g.items.length) }).then(() => groupsQ.refetch(), (e) => notify(e instanceof Error ? e.message : String(e)))
+  const pin = useMutation({ mutationFn: (o: ObjRef) => api('POST', '/state/pin' + qs({ session: sid }), { Conn: info.name, Item: keyOf(o) }), onSuccess: () => qc.invalidateQueries({ queryKey: ['shortcuts', sid] }) })
 
   const all = objects.data ?? []
   const more = useCutList(sid, info, ['objects', sid, info.database, schema], objects.data, filter)

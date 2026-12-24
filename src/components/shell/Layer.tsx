@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { raiseModal } from '../../utils/keys'
+import { modalOpen, raiseModal } from '../../utils/keys'
 
 // Layer is the one place a floating menu renders: a portal to the end of the page (LAYERS, inside the part that the lock screen and
 // the sign-in hide: a menu left open goes away with it), so it sits above every dialog, drawer and
@@ -91,6 +91,21 @@ export function useKeepFocus<T extends HTMLElement>(quiet: boolean) {
     for (let d = 1; d < l.length; d++) for (const x of [l[i + d], l[i - d]]) if (ok(x)) return x.focus()
   })
   return box
+}
+
+// useFocusHome: the same for a tab with a grid. When the control that has the focus goes away or is greyed out (Undo, Discard all, Send changes),
+// the focus goes to home(), and not to the page, where the keys of the grid do nothing. The answer is the onFocusCapture of what holds such controls.
+export function useFocusHome(home: () => HTMLElement | null | undefined) {
+  const at = useRef<Element | null>(null)
+  useEffect(() => {
+    const was = at.current, now = document.activeElement
+    if (!was || modalOpen()) return // a dialog keeps the focus, and gives it back when it closes
+    if (now && now !== document.body && now !== was) { at.current = null; return } // elsewhere by now
+    if (was.isConnected && !was.matches(':disabled')) return
+    const el = home()
+    if (el) { at.current = null; el.focus({ preventScroll: true }) }
+  })
+  return (e: React.FocusEvent) => { if (!(e.target as Element).closest('[role=dialog]')) at.current = e.target }
 }
 
 // pointerMoved: the pointer itself moved over the element. A list that the arrow keys scroll slides under a resting pointer, and the browser
