@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Select } from '../shell/Select'
+import { Sql } from '../shell/Sql'
 import { forThisTab } from '../../utils/links'
 import { api, recentKey, type Filter, type FilterSet, type ObjRef } from '../../utils/api'
 import { cleaned as clean, noValue, RAW } from '../../utils/filters'
@@ -92,7 +93,7 @@ export function FilterBar({ sid, obj, value, columns, operators, onApply, onExpo
         </div>
       </div>
       {sql && <div className="flex items-start gap-2 border border-rule bg-canvas p-2 rounded-md motion-safe:animate-rise" role="status" aria-label="Generated WHERE clause">
-        <pre className={`flex-1 min-w-0 m-0 py-1 whitespace-pre-wrap wrap-anywhere text-small ${sql.err ? 'text-del' : ''}`}>{sql.err ? sql.text : sql.text ? 'WHERE ' + sql.text : 'No active filters: no WHERE clause.'}</pre>
+        <pre className={`flex-1 min-w-0 m-0 py-1 whitespace-pre-wrap wrap-anywhere text-small ${sql.err ? 'text-del' : ''}`}>{sql.err ? sql.text : sql.text ? <Sql sid={sid} text={'WHERE ' + sql.text} /> : 'No active filters: no WHERE clause.'}</pre>
         {!sql.err && sql.text && <button onClick={() => copyText(sql.text)}>Copy</button>}<button className="btn-ghost btn-icon" onClick={() => setSql(null)} aria-label="Close"><Icon n="x" /></button></div>}
     </div>
   )

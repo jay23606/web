@@ -4,6 +4,7 @@
 // and value, 400,000 on a page of 300 documents of 8 KB.
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { reformat } from '../../utils/jsonText'
+import { hasRtl } from '../../utils/bidi'
 
 const TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g
 
@@ -14,7 +15,8 @@ const escaped = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt
 export function colour(doc: string, indent: number | null = 2): string {
   const text = indent === null ? doc : reformat(doc, indent) ?? doc // not JSON: shown as it is
   return escaped(text).replace(TOKEN, (m, str, colon) =>
-    str ? (colon ? `<span class="text-ink-2">${str}</span>${colon}` : `<span class="text-new">${str}</span>`)
+    str ? (hasRtl(str) ? `<bdi class="${colon ? 'text-ink-2' : 'text-new'}">${str}</bdi>${colon ?? ''}` // a right-to-left key and its value must not change places
+      : colon ? `<span class="text-ink-2">${str}</span>${colon}` : `<span class="text-new">${str}</span>`)
       : `<span class="text-edit">${m}</span>`)
 }
 
