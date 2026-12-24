@@ -81,7 +81,7 @@ test('a large binary value comes with the page as its start, and is copied, open
   test.setTimeout(90_000)
   await page.addInitScript(() => { navigator.clipboard.writeText = async (t) => { (window as unknown as { copied: string }).copied = t } }) // nothing reaches the clipboard of this machine
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await expect(item(page, 'customers')).toBeVisible()
   await runSQL(page, `create table cut_values (id integer primary key, name text, v blob); insert into cut_values values (1, 'small', x'0102'), (2, 'large', randomblob(300000)), (3, 'other', randomblob(200000))`)
   await expect(page.getByRole('tab', { name: /^ok 2 insert/ })).toBeVisible()
