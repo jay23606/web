@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 // How the page starts: what it paints before its script is there, and what it loads before it is asked to.
 
-const WORKSPACE = /\/assets\/Workspace-[\w-]{8}\.js$/, EDITOR = /\/assets\/cmtheme-[\w-]{8}\.js$/
+const WORKSPACE = /\/assets\/Workspace-[\w-]{8}\.js$/, EDITOR = /\/assets\/(cmtheme|bidi)-[\w-]{8}\.js$/ // CodeMirror: the build names its file after one of the modules in it
 
 test.afterEach(async ({ page }) => { // the server holds a limited number of sessions
   await page.evaluate(async () => {
