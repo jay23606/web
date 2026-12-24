@@ -140,7 +140,7 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
     else if (colRef && colRef.current > Math.max(0, columns.length - 1)) colRef.current = Math.max(0, columns.length - 1)
   }, [columns.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const defs = useMemo<ColumnDef<GridRow>[]>(
-    () => columns.map((c, i) => ({ id: idOf(c), header: c.name, accessorFn: (r) => r.cells[i] })),
+    () => columns.map((c, i) => ({ id: String(i), header: c.name, accessorFn: (r) => r.cells[i] })), // by position: a column can have no name, and the table refuses an empty id
     [columns],
   )
   const table = useReactTable({ data: rows, columns: defs, getCoreRowModel: getCoreRowModel(), manualSorting: true })
@@ -265,16 +265,16 @@ export function Grid({ columns, rows, sort, onSort, edited, editable, onOpen, se
             <input type="checkbox" tabIndex={-1} className={BOX} aria-label="Mark all rows on this page" title="Mark all rows on this page" checked={allMarked} ref={(el) => { if (el) el.indeterminate = anyMarked && !allMarked }} onChange={(e) => onMark(rows.map((r) => r.key), e.target.checked)} /><span aria-hidden>#</span></div>
           : <div className={`${CELL} ${HEAD} ${LN} text-ink-3 bg-panel`} style={{ width: lnW }} role="cell"><span aria-hidden>#</span></div>}
         {drawn.map((c, n) => {
-          const h = heads[c]
-          const i = sortOf(h.column.id)
+          const h = heads[c], id = idOf(columns[c])
+          const i = sortOf(id)
           return (
-            <div key={h.id} data-h={h.index} role="columnheader" aria-colindex={c + 1} aria-sort={i < 0 ? undefined : sort![i].Desc ? 'descending' : 'ascending'} aria-haspopup={onHeaderMenu ? 'menu' : undefined} className={`${CELL} ${HEAD} relative flex text-small cursor-pointer hover:text-ink hover:bg-hover ${numeric[h.index] ? 'justify-end' : ''} ${i >= 0 ? 'text-ink' : 'text-ink-2'}`} style={{ width: colW[h.index], marginLeft: gap(n) }} title={`${colTips?.[h.column.id] ?? `${h.column.id} (${columns[h.index]?.type})`}${onSort ? '\nClick to sort, shift-click to add a column' : ''}`}
-              onClick={(e) => onSort?.(h.column.id, e.shiftKey)} onContextMenu={(e) => { if (onHeaderMenu) { e.preventDefault(); onHeaderMenu(h.column.id, e.clientX, e.clientY) } }}>
+            <div key={h.id} data-h={h.index} role="columnheader" aria-colindex={c + 1} aria-sort={i < 0 ? undefined : sort![i].Desc ? 'descending' : 'ascending'} aria-haspopup={onHeaderMenu ? 'menu' : undefined} className={`${CELL} ${HEAD} relative flex text-small cursor-pointer hover:text-ink hover:bg-hover ${numeric[h.index] ? 'justify-end' : ''} ${i >= 0 ? 'text-ink' : 'text-ink-2'}`} style={{ width: colW[h.index], marginLeft: gap(n) }} title={`${colTips?.[id] ?? `${id} (${columns[h.index]?.type})`}${onSort ? '\nClick to sort, shift-click to add a column' : ''}`}
+              onClick={(e) => onSort?.(id, e.shiftKey)} onContextMenu={(e) => { if (onHeaderMenu) { e.preventDefault(); onHeaderMenu(id, e.clientX, e.clientY) } }}>
               {columns[h.index]?.pk ? <span className="flex-none self-center text-accent-ink mr-[5px]" title="primary key" aria-label="primary key"><Icon n="key" size={8} /></span> : null}<span className="truncate">{flexRender(h.column.columnDef.header, h.getContext())}</span>
               {i >= 0 && <span className="flex-none text-accent-ink ml-1 text-caption" aria-label={sort![i].Desc ? 'descending' : 'ascending'}>{sort![i].Desc ? '▼' : '▲'}{sort!.length > 1 ? i + 1 : ''}</span>}
-              {onResize && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${h.column.id}`} aria-valuenow={colW[h.index]} aria-valuemin={MIN_W} aria-valuemax={MAX_W} tabIndex={0}
-                onKeyDown={(e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); e.stopPropagation(); onResize(h.column.id, Math.max(MIN_W, Math.min(MAX_W, colW[h.index] + (e.key === 'ArrowRight' ? 16 : -16)))) }}
-                className="absolute right-0 top-0 h-full w-[6px] cursor-col-resize hover:bg-accent/40" onMouseDown={(e) => startResize(e, h.column.id, colW[h.index])} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => { e.stopPropagation(); onResize(h.column.id, null) }} />}
+              {onResize && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${id}`} aria-valuenow={colW[h.index]} aria-valuemin={MIN_W} aria-valuemax={MAX_W} tabIndex={0}
+                onKeyDown={(e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); e.stopPropagation(); onResize(id, Math.max(MIN_W, Math.min(MAX_W, colW[h.index] + (e.key === 'ArrowRight' ? 16 : -16)))) }}
+                className="absolute right-0 top-0 h-full w-[6px] cursor-col-resize hover:bg-accent/40" onMouseDown={(e) => startResize(e, id, colW[h.index])} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => { e.stopPropagation(); onResize(id, null) }} />}
             </div>
           )
         })}
