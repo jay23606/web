@@ -232,6 +232,17 @@ const dropOn = (page: Page, selector: string, name: string, text: string) => pag
   return [ev('dragover'), ev('drop')]
 }, [selector, name, text])
 
+test('the hints of the URL field are not cut off', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await expect(page.getByText('Or the path of a SQLite or DuckDB file.')).toBeVisible()
+  const [has, needs] = await page.getByRole('textbox', { name: 'Connection URL' }).evaluate((el: HTMLInputElement) => {
+    const c = document.createElement('canvas').getContext('2d')!; c.font = getComputedStyle(el).font
+    return [el.clientWidth, c.measureText(el.placeholder).width]
+  })
+  expect(needs).toBeLessThanOrEqual(has)
+})
+
 test('the path of a database file opens the form for it, and one that is not there says so and keeps the text', async ({ page }) => {
   await page.goto('/')
   const box = page.getByRole('textbox', { name: 'Connection URL' })
