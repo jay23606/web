@@ -90,10 +90,12 @@ const reach = (path: string, init: RequestInit) => fetch('/api' + path, init).ca
 export function troubled(d: any) { if (d?.trouble) setTimeout(() => window.dispatchEvent(new CustomEvent('manydb:trouble', { detail: d.trouble })), 100) }
 
 async function send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> {
+  const sent = body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body)
   const res = await reach(path, {
     method, signal,
+    keepalive: method === 'PUT' && path.startsWith('/state/table?') && typeof sent === 'string' && sent.length < 16_000, // sent also when the page is just being left; browsers refuse more than 64 KB
     headers: { Authorization: 'Bearer ' + token(), ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...placeHeaders(path), ...headers },
-    body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
+    body: sent,
   })
   const tag = res.headers.get('ETag')
   if (tag && method === 'GET') etags[path] = tag
@@ -227,13 +229,14 @@ export type DbObject = ObjRef & { Detail: string }
 // findObjects asks the server for the objects whose name holds text (Caps.ObjectLimit). More: stopped at the limit; Partial: not every name was looked at.
 export type Found = { Objects: DbObject[]; More: boolean; Partial: boolean }
 export const findObjects = (sid: string, text: string, limit: number, signal?: AbortSignal) => api<Found>('GET', `/sessions/${sid}/objects/find` + qs({ text, limit }), undefined, signal)
-export type Column = { Name: string; Type: string; Nullable: boolean; Default: string; HasDef: boolean; PK: boolean; Extra: string; FK: { Columns?: string[]; RefSchema: string; RefTable: string; RefColumns: string[] } | null }
+export type Column = { Name: string; Type: string; Nullable: boolean; Default: string; HasDef: boolean; PK: boolean; Extra: string; Invisible?: boolean; FK: { Columns?: string[]; RefSchema: string; RefTable: string; RefColumns: string[] } | null }
 export type Filter = { Column: string; Op: string; Value: string; Enabled: boolean }
 export type FilterSet = { Filters: Filter[]; Or: boolean }
 export type Sort = { Column: string; Desc: boolean }
 export type ResultCol = { name: string; type: string; pk?: boolean; auto?: boolean; id?: string } // auto: the server gives a new row its value; id: tells two result columns of one name apart (columnIds)
 export type ResultData = {
   resultId?: string; columns: ResultCol[]; cells: (string | null)[][]; docs?: string[]; affected: number
+  docsLeft?: boolean // docs was left out, because it is large: ask for it with onlyDocs
   hasRows: boolean; message?: string; durationMs: number; truncated: boolean; editable: boolean
   unordered?: string // a table page without a fixed order: what to tell the user
   pageSort?: string // a table page that is sorted only by itself, because the server cannot sort by that column: what to tell the user

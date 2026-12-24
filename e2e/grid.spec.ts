@@ -647,3 +647,98 @@ test('in forced colours the cursor, a changed cell, the open tab and table, and 
   await page.keyboard.press('Escape')
   await staged.getByRole('button', { name: 'Undo' }).click()
 })
+
+test('the documents of a page of large values are read when the JSON view or a copy of a row needs them', async ({ page }) => {
+  await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) s.caps.Document = true; await r.fulfill({ response: a, json: s }) })
+  const asked: string[] = []
+  await page.route(/\/rows$/, async (r) => { // SQLite has no documents: they are played
+    const q = r.request().postDataJSON(), a = await r.fetch(), page = await a.json()
+    const docs = page.cells.map((c: (string | null)[]) => JSON.stringify({ id: Number(c[0]), name: c[1] })) // no email and no city: they only read as NULL
+    asked.push(q.onlyDocs ? 'docs' : q.leaveLargeDocs ? 'page' : 'whole')
+    await r.fulfill({ response: a, json: q.onlyDocs ? { docs: ['{"only":"docs"}'], cells: [], columns: [] } : q.leaveLargeDocs ? { ...page, docsLeft: true } : { ...page, docs } })
+  })
+  await connect(page)
+  await item(page, 'customers').click()
+  const grid = page.getByRole('grid', { name: 'Table data' })
+  await expect(cell(grid, 1, 1)).toHaveText('Bob')
+  expect(asked).toEqual(['page'])
+  await cell(grid, 1, 1).click()
+  await page.getByRole('button', { name: 'Duplicate', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Staged changes' })).toContainText('name = Bob')
+  await expect(page.getByRole('region', { name: 'Staged changes' })).not.toContainText('email') // the document does not have the field
+  expect(asked).toEqual(['page', 'whole'])
+  await page.keyboard.press('Control+d'); await page.keyboard.press('Shift+J')
+  await expect(page.locator('[data-ctx=json]')).toContainText('"only": "docs"')
+  expect(asked).toEqual(['page', 'whole', 'docs'])
+})
+
+test('Delete stages the rows that show as selected, after every key and click that moves the cursor', async ({ page }) => {
+  test.setTimeout(90_000)
+  await connect(page)
+  await runSQL(page, "drop table if exists moves; create table moves (id integer primary key, v text); insert into moves with recursive n(i) as (select 1 union all select i + 1 from n where i < 300) select i, 'v' || i from n")
+  await page.getByRole('button', { name: 'Refresh the list' }).click()
+  await item(page, 'moves').click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), tray = page.getByRole('region', { name: 'Staged changes' })
+  const at = (id: number) => grid.locator(`[data-rk='r["${id}"]']`), prefix = async (k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }
+  const start = async () => { // rows 67 to 69, with the cursor on 69
+    await grid.evaluate((g) => { g.scrollTop = 26 * 60 })
+    await at(67).locator('[data-c="1"]').click()
+    await page.keyboard.press('Shift+ArrowDown'); await page.keyboard.press('Shift+ArrowDown')
+    await expect(grid.locator('[data-rk]:has([data-selected])')).toHaveCount(3)
+  }
+  const moves: [string, () => Promise<void>, number, number][] = [ // what moves the cursor, the row it is on then, and how many rows are selected
+    ...([['ArrowDown', 70], ['j', 70], ['ArrowUp', 68], ['k', 68], ['ArrowLeft', 69], ['h', 69], ['ArrowRight', 69], ['l', 69], ['Home', 69], ['End', 69], ['PageDown', 89], ['PageUp', 49]] as const).map(([k, row]): [string, () => Promise<void>, number, number] => [k, () => page.keyboard.press(k), row, 1]),
+    ['first row', () => prefix('ArrowUp'), 1, 1], ['last row', () => prefix('ArrowDown'), 300, 1],
+    ['Shift+ArrowDown', () => page.keyboard.press('Shift+ArrowDown'), 70, 4], ['Shift+ArrowUp', () => page.keyboard.press('Shift+ArrowUp'), 68, 2], ['Shift+PageDown', () => page.keyboard.press('Shift+PageDown'), 89, 23],
+    ['a click on a cell', () => at(72).locator('[data-c="1"]').click(), 72, 1], ['a click on a row number', () => at(72).getByRole('rowheader').click(), 72, 1],
+  ]
+  for (const [name, move, row, n] of moves) await test.step(name, async () => {
+    await start()
+    await move()
+    await expect(at(row)).toHaveAttribute('aria-selected', 'true') // drawn, and
+    await expect(at(row)).toBeInViewport({ ratio: 0.9 })
+    await prefix('Delete')
+    await expect(tray.locator('strong')).toHaveText(`${n}staged change${n === 1 ? '' : 's'}`)
+    await expect(tray).toContainText(`remove id ${row}`)
+    await prefix('z')
+    await expect(tray).toHaveCount(0)
+  })
+  await test.step('the rows sent are gone, and no other', async () => {
+    await start()
+    await prefix('ArrowUp')
+    await prefix('Delete')
+    await tray.getByRole('button', { name: 'Send changes' }).click()
+    await expect(tray).toHaveCount(0)
+    await expect(at(1)).toHaveCount(0)
+    await runSQL(page, "select count(*) || ' from ' || min(id) from moves")
+    await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText('299 from 2')
+  })
+})
+
+test('a row that is duplicated, pasted or added is shown, in a table and in a result', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await connect(page)
+  await runSQL(page, "drop table if exists fresh; create table fresh (id integer primary key, v text); insert into fresh with recursive n(i) as (select 1 union all select i + 1 from n where i < 300) select i, 'v' || i from n; select id, v from fresh")
+  await page.getByRole('button', { name: 'Refresh the list' }).click()
+  const prefix = async (k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }
+  const check = async (grid: Locator, keys: string[]) => {
+    for (const k of keys) await test.step(k, async () => {
+      await grid.evaluate((g) => { g.scrollTop = 0 })
+      await cell(grid, 1, 1).click()
+      await page.keyboard.press('Shift+ArrowDown')
+      if (k === 'v') await page.evaluate(() => navigator.clipboard.writeText('901\tpasted\n902\tpasted too'))
+      await prefix(k)
+      const added = grid.locator('[data-rk^=n][aria-selected=true]')
+      await expect(added).toHaveCount(1)
+      await expect(added).toBeInViewport({ ratio: 0.9 })
+      await expect(grid.locator('[data-rk^=r] [data-selected]')).toHaveCount(0) // the rows that were selected before are not any more
+      await prefix('z')
+      await expect(grid.locator('[data-rk^=n]')).toHaveCount(0)
+    })
+  }
+  const result = page.getByRole('grid', { name: 'Query result' }).last()
+  await page.getByRole('tab', { name: /select id, v from fresh/ }).click()
+  await check(result, ['Shift+D', 'i'])
+  await item(page, 'fresh').click()
+  await check(page.getByRole('grid', { name: 'Table data' }), ['Shift+D', 'v', 'i'])
+})

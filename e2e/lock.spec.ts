@@ -108,6 +108,13 @@ test('nothing that is open can be read or used while the page is locked', async 
     await expect(it.seen).toBeHidden()
   })
   await expect(cell).toBeVisible() // no key or click reached the row
+  // unlocked without a click: the prefix pressed before the lock is forgotten, and its panel is gone
+  await open['the key panel'].open()
+  await expect(open['the key panel'].seen).toBeVisible()
+  await lock()
+  await pass.fill('1234'); await pass.press('Enter')
+  await expect(grid).toBeVisible()
+  await expect(open['the key panel'].seen).toBeHidden()
 })
 
 test('every input counts for the idle lock, a return to the window and a paste too; input after the time is over locks', async ({ page }) => {

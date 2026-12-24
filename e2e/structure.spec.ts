@@ -57,6 +57,29 @@ test('Reload reads the columns again and asks before it drops a draft; a rename 
   await expect(button(page, 'Preview changes')).toBeDisabled()
 })
 
+test('Reload drops a draft at once: without indexes and keys to read, and when the server does not answer', async ({ page }) => {
+  await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { // as Vertica: neither indexes nor foreign keys
+    if (r.request().method() === 'DELETE') return r.continue()
+    const response = await r.fetch(), json = await response.json()
+    if (json.caps) Object.assign(json.caps, { Indexes: false, ForeignKeys: false, Triggers: false })
+    await r.fulfill({ response, json })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
+  await item(page, 'customers').click()
+  await page.getByRole('button', { name: 'View', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: 'Structure' }).click()
+  const name = page.getByLabel('Column 2 name')
+  for (const down of [false, true]) {
+    await name.fill('draft')
+    if (down) await page.route('**/object/**', (r) => r.fulfill({ status: 500, json: { error: 'connection reset' } }))
+    await button(page, 'Reload').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Discard' }).click()
+    await expect(name).toHaveValue('name')
+    await expect(button(page, 'Preview changes')).toBeDisabled()
+  }
+})
+
 test('The structure editor by keyboard: the focus stays with what was pressed, moved or added', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /^Connect to / }).nth(3).click()

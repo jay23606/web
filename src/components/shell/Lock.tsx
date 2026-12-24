@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '../../utils/api'
 import { LAYERS, useReturnFocus } from './Layer'
+import { MODAL } from '../../utils/keys'
 
 export const LOCK_EVENT = 'manydb:lock'
 
@@ -39,6 +40,7 @@ export function Lock({ on, afterMins, ready = true, children }: { on: boolean; a
   useLayoutEffect(() => { // while locked no key reaches the page (keysLocked)
     if (!locked) return
     document.documentElement.dataset.locked = '1'
+    window.dispatchEvent(new Event(MODAL)) // a prefix pressed before is forgotten
     input.current?.focus()
     return () => { delete document.documentElement.dataset.locked }
   }, [locked])

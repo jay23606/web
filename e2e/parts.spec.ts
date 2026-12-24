@@ -248,3 +248,19 @@ test('a quick load shows no loading state, a slow one does', async ({ page }) =>
   go()
   await expect(page.getByRole('status').filter({ hasText: 'Loading…' })).toHaveCount(0)
 })
+
+test('the help of the query builder lists only what the builder does', async ({ page }) => {
+  await connect(page)
+  await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+  await page.locator('.cm-content:visible').last().click()
+  const help = page.getByRole('dialog', { name: 'Key bindings' })
+  await page.keyboard.press('Control+d'); await page.keyboard.press('?')
+  await expect(help.getByText('toggle line comment')).toBeVisible() // the editor of a query has it
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+d'); await page.keyboard.press('Shift+Q')
+  await page.locator('[data-offers]').click({ position: { x: 5, y: 5 } })
+  await page.keyboard.press('Control+d'); await page.keyboard.press('?')
+  await expect(help.getByText('run all statements')).toBeVisible()
+  await expect(help.getByText('set row limit')).toBeVisible()
+  await expect(help.getByText('toggle line comment')).toHaveCount(0)
+})

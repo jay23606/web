@@ -10,7 +10,7 @@ import { SearchQuery, findNext, findPrevious, getSearchQuery, openSearchPanel, s
 import { autocompletion, closeCompletion } from '@codemirror/autocomplete'
 import { selectAll, toggleBlockComment, toggleComment } from '@codemirror/commands'
 import { api, ApiError, beacon, download, encPath, findObjects, postQuery, qs, saveBlob, stream, troubled, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type SavedRef, type SessionInfo, type Sort, type Val } from '../../utils/api'
-import { contextOf } from '../../utils/keys'
+import { BUILDER_KEYS, contextOf } from '../../utils/keys'
 import { copyText, formatRows, plainText, type CopyFormat } from '../../utils/copy'
 import { ChartView } from '../parts'
 import { useVim } from './useVim'
@@ -34,6 +34,7 @@ import { listOf, menuItems } from '../../utils/contextmenu'
 import { cfg } from '../../utils/config'
 import { downHint, READ_AGAIN, readAgain, savedOf, saveFailed } from '../../utils/failure'
 import { foldedIndexes, loadHashes, saveHashes, stmtHash } from '../../utils/folds'
+import { sensitive } from '../../utils/workspaces'
 import { ItemMenu } from '../grid/ItemMenu'
 import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfind'
 import { deleteOrder, discardQuestion, dupVals, editedMap, emptyPend, leftOver, lostSources, onNewRows, pendCount, pendOf, planBody, rowNo, rowsAway, savedPart, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
@@ -144,6 +145,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const [find, setFind] = useState<FindState | null>(null) // the results find / replace bar; null = closed
   const [focusCell, setFocusCell] = useState<{ row: string; col: number; n: number } | null>(null)
   const focusN = useRef(0)
+  const goTo = (key: string, col = Math.max(0, Math.min(colRef.current, ids.length - 1))) => { setSel(key); setFocusCell({ row: key, col, n: ++focusN.current }) } // the grid shows the row and drops the shift-selected rectangle, as for an arrow key
   // pending changes of the editable results, by resultId (a re-run gets a new id). hist is the undo stack: the state before each change; undone is the redo stack.
   const [pends, setPends] = useState<Record<string, Pend>>({})
   const pendsRef = useRef(pends); pendsRef.current = pends
@@ -208,6 +210,8 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const blk = useRef<{ a: { line: number; col: number }; h: { line: number; col: number }; head: number } | null>(null)
   const ctrl = useRef<AbortController | null>(null)
 
+  // an editor of this tab begins with `-- sensitive`: what it runs is not written to the history
+  const secret = () => views.current.some((v) => v && sensitive(v.state.doc.line(1).text)) || undefined
   const send = async (body: Record<string, unknown>) => {
     if (running) return
     if (pendingTotal > 0 && !(await confirm('Discard pending changes in the result tabs?', undefined, 'Discard'))) return
@@ -220,7 +224,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const t0 = performance.now(), run = `${pinId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` // a cancelled run asks for its own answer, not for the next run's
     try {
       const keep = meta.config.editor.ResultMode === 'append' ? results : results.filter((r) => r.pinned) // append: earlier result tabs stay; a pinned one always does
-      const req = { ...body, run, limit, pin: pinned ? pinId : undefined, tab: pinId, syntax: info.caps.Editor === 'mongo' ? syntax : undefined }
+      const req = { ...body, sensitive: secret(), run, limit, pin: pinned ? pinId : undefined, tab: pinId, syntax: info.caps.Editor === 'mongo' ? syntax : undefined }
       // a big result streams in, so the first rows show while the rest arrives; small ones keep the one-shot path
       let items: ExecItem[], ranOn: string | undefined = showing(sid)?.database
       if (limit < 0 || (limit || info.rowLimit || -1) > 1000) items = await runStream(req, mine.signal, keep, (db) => { ranOn = db })
@@ -318,7 +322,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const saveFolds = (v: EditorView, rs: { from: number; to: number; text: string }[]) => {
     const idx: number[] = [], hashes: string[] = []
     rs.forEach((x, k) => foldedRanges(v.state).between(x.from, x.from, (a) => { if (a === x.from) { idx.push(k); hashes.push(stmtHash(x.text)) } }))
-    saveHashes(tabKey, hashes)
+    saveHashes(tabKey, secret() ? [] : hashes)
     api('PUT', '/state/folds' + foldKeyQ, idx).catch(() => {})
   }
   const foldStatement = async () => {
@@ -499,7 +503,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const dropPend = (id: string) => { for (const st of [hist, undone]) st.current = st.current.filter((h) => h.id !== id); setPends((m) => ({ ...m, [id]: emptyPend() })) }
   // moreOf returns the result x with up to size more rows
   const moreOf = async (x: ExecItem, size: number): Promise<ExecItem | undefined> => {
-    const p = await api<{ supported: boolean; reason?: string; notice?: string; replace?: boolean; result?: ExecItem; more?: boolean }>('POST', `/sessions/${sid}/exec/page`, { text: x.stmt, limit: size, offset: x.cells.length, cursor: x.cursor, resultId: x.resultId, tab: pinId, pin: pinned ? pinId : undefined })
+    const p = await api<{ supported: boolean; reason?: string; notice?: string; replace?: boolean; result?: ExecItem; more?: boolean }>('POST', `/sessions/${sid}/exec/page`, { text: x.stmt, limit: size, offset: x.cells.length, cursor: x.cursor, resultId: x.resultId, sensitive: secret(), tab: pinId, pin: pinned ? pinId : undefined })
     if (!p.supported || !p.result) { notify(p.reason ?? 'Nothing more to load'); return } // running the statement again would write
     const add = normItem(p.result), pageSize = x.pageSize ?? x.cells.length, notes = p.notice ? [p.notice] : []
     if (p.replace && x.resultId) { // the server no longer had the copy the pending changes were made on, so they could not be committed
@@ -581,7 +585,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     if (c >= cur.columns.length) { c = 0; r++ } else if (c < 0) { c = cur.columns.length - 1; r-- }
     const row = gridRows[r]
     if (!row) return
-    setSel(row.key); setFocusCell({ row: row.key, col: c, n: ++focusN.current })
+    goTo(row.key, c)
     setCell({ row: row.key, col: ids[c], readOnly: !canEdit || row.state === 'deleted' })
   }
 
@@ -733,7 +737,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const record = () => { hist.current.push({ id: rid, p: P }); undone.current = undone.current.filter((h) => h.id !== rid) } // a new change ends the redo chain
   const change = (f: (p: Pend) => Pend) => { record(); setPends((m) => ({ ...m, [rid]: f(m[rid] ?? emptyPend()) })) }
   const onEditCell = (key: string, col: string, v: Val) => change((p) => setEdit(p, key, col, v))
-  const addRow = () => { if (!canEdit) return; const id = nextId.current++; change((p) => ({ ...p, inserts: [...p.inserts, { id, vals: {} }] })); setSel('n' + id) }
+  const addRow = () => { if (!canEdit) return; const id = nextId.current++; change((p) => ({ ...p, inserts: [...p.inserts, { id, vals: {} }] })); goTo('n' + id) }
   // the row actions cover the shift-selected rows, else the cursor row; each is one undo step
   const picked = selectedRows(gridRows, cursor.range, sel), live = picked.filter((r) => r.state !== 'deleted')
   const keepRows = picked.length > 0 && !live.length
@@ -743,7 +747,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       const { like, from } = r.state === 'new' ? P.inserts.find((n) => 'n' + n.id === r.key)! : { like: cur?.docs?.[rowNo(r.key)], from: r.key }
       return { id: nextId.current++, like, from, vals: r.state === 'new' ? { ...edited[r.key] } : dupVals(curCols, r.cells, edited[r.key], show, like) }
     })
-    change((p) => ({ ...p, inserts: [...p.inserts, ...add] })); setSel('n' + add[0].id)
+    change((p) => ({ ...p, inserts: [...p.inserts, ...add] })); goTo('n' + add[0].id)
   }
   const delRows = () => {
     if (!canEdit || !picked.length) return notify('Select a row first')
@@ -762,7 +766,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const refresh = async (idx: number, item: ExecItem, added: number) => {
     const want = Math.max(item.cells.length + added, 1) // the new rows on top of what was loaded
     try {
-      const r = await api<{ results: ExecItem[] }>('POST', `/sessions/${sid}/exec`, { text: item.stmt, limit: want, vars: {}, tab: pinId, pin: pinned ? pinId : undefined })
+      const r = await api<{ results: ExecItem[] }>('POST', `/sessions/${sid}/exec`, { text: item.stmt, limit: want, vars: {}, sensitive: secret(), tab: pinId, pin: pinned ? pinId : undefined })
       if (!r.results[0] || r.results[0].error) return notify(r.results[0]?.error ?? 'Could not reload the result')
       let next: ExecItem = { ...normItem(r.results[0]), pageSize: item.pageSize }
       while (next.truncated && next.cells.length < want) { // the server caps one run at the row limit: load the rest of a grown result
@@ -819,7 +823,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const at = Math.max(0, gridRows.findIndex((r) => r.key === sel))
     const hit = findCell((r, c) => cellVal(gridRows[r], c), gridRows.length, ids, f, { r: at, c: Math.min(colRef.current, ids.length - 1) }, dir)
     if (!hit) return notify(`"${f.text}" is not in the loaded rows`)
-    setSel(gridRows[hit.r].key); setFocusCell({ row: gridRows[hit.r].key, col: hit.c, n: ++focusN.current })
+    goTo(gridRows[hit.r].key, hit.c)
   }
   const replaceCell = (r: GridRow, ci: number, f: FindState, into: Pend) => {
     if (r.state === 'deleted') return null
@@ -906,7 +910,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         </div>}
       </div>
       </div>
-      {built ? <div data-ctx="editor" onKeyDown={(e) => { if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || !e.currentTarget.contains(e.target as Node)) return; e.preventDefault(); setTimeout(() => runRef.current(true)) /* after the field has taken its text */ }}
+      {built ? <div data-ctx="editor" data-offers={BUILDER_KEYS} onKeyDown={(e) => { if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || !e.currentTarget.contains(e.target as Node)) return; e.preventDefault(); setTimeout(() => runRef.current(true)) /* after the field has taken its text */ }}
         className={showRes && (results.length > 0 || running || error) ? 'h-1/2 flex-none border-b border-rule' : 'flex-1 min-h-0'}>{built.above}</div> : <div className="relative border-b border-rule shrink min-h-20" style={{ height: edPx + 1 }} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
         {/* over the editor, not in the toolbar: a chip there pushes the buttons into a second line */}
         {blockOn && <span className="absolute right-2 top-1 z-[3] px-2 border border-rule-2 rounded-sm bg-panel text-caption text-ink-2 pointer-events-none" role="status">Block selection</span>}
