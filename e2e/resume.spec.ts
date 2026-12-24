@@ -21,9 +21,9 @@ async function open(page: Page, db: string, made: string) {
   await page.reload()
   await row(page, 'moving').getByRole('button', { name: 'Connect', exact: true }).click()
   await run(page, `create table if not exists ${made} (a int)`)
-  await expect(page.getByRole('status').filter({ hasText: /\d+ ms/ }).first()).toBeVisible()
+  await expect(page.getByText('Statement executed').last()).toBeVisible()
 }
-const home = async (page: Page) => { await page.getByRole('button', { name: /switch connection/ }).first().click(); await page.getByRole('menuitem', { name: 'All connections' }).click(); await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible() }
+const home = async (page: Page) => { await page.getByTitle(/switch connection/).first().click(); await page.getByRole('menuitem', { name: 'All connections' }).click(); await expect(page.getByRole('heading', { level: 1, name: 'Connections' })).toBeVisible() }
 
 test.afterEach(async ({ page }) => {
   await page.goto('/')
@@ -41,7 +41,7 @@ test('a deleted connection takes its workspace with it, and a new one of its nam
   await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
   expect((await closed).status()).toBe(200)
   await expect(row(page, 'moving')).toHaveCount(0)
-  await page.getByRole('button', { name: 'New SQLite connection' }).click()
+  await page.getByTitle('New SQLite connection').click()
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('moving')
   await page.getByRole('textbox', { name: 'File path' }).fill(await file(page, 'v1.db'))
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
