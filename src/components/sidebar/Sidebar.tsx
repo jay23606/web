@@ -16,6 +16,7 @@ import { filterMenu, kindCaps, whyNot, type MenuItem } from '../../utils/menus'
 import { cannot } from '../shell/Logo'
 import { onPlace, whereIs } from '../../utils/showing'
 import { createTemplate } from '../../utils/templates'
+import { DATA_FILES, importable } from '../../utils/dropped'
 import { Icon, type IconName } from '../shell/Icon'
 import { returnsTo } from '../shell/Layer'
 import { Splitter } from '../shell/Splitter'
@@ -289,13 +290,13 @@ export function Sidebar({ open, collapsed, head: top, foot, sid, info, meta, onO
     const n = { ...colors }; c ? (n[keyOf(o)] = c) : delete n[keyOf(o)]
     setColors(n); try { localStorage.setItem(colorKey(info.name), JSON.stringify(n)) } catch { /* private mode */ }
   }
-  const dropFile = (o: DbObject, e: React.DragEvent) => { // a CSV / JSON / SQL file dropped on a table opens the import wizard on it
+  const dropFile = (o: DbObject, e: React.DragEvent) => { // a data file dropped on a table opens the import wizard on it
     setOver(''); if (o.Kind !== 'table') return
     const f = e.dataTransfer.files?.[0]
     if (!f) return
     e.preventDefault()
     if (info.refused?.import) return notify(info.refused.import)
-    if (!/\.(csv|tsv|json|sql)$/i.test(f.name)) return notify('Drop a CSV, JSON or SQL file')
+    if (!importable(f.name)) return notify(`Drop a ${DATA_FILES}`)
     setTool({ kind: 'import', obj: o, file: f })
   }
   const rowKey = (o: DbObject | null, e: React.KeyboardEvent<HTMLDivElement>, open = () => onOpen(o!)) => { // o is null on a folder of Redis keys
