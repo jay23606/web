@@ -19,7 +19,7 @@ import { CopyAsDialog } from './CopyAsDialog'
 import { ExportDialog } from '../tools/ExportDialog'
 import { VariablesDialog } from './VariablesDialog'
 import { Dialog, GateFields, On, PlanDialog, ask, confirm } from '../shell/Dialogs'
-import { SENDING, WAITING, useSend } from '../../hooks/useSend'
+import { WAITING, useSend } from '../../hooks/useSend'
 import { Icon } from '../shell/Icon'
 import { Boundary } from '../shell/Boundary'
 import { ACTIONS } from '../shell/ui'
@@ -157,8 +157,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const sent = useRef<Pend>(emptyPend()) // the changes the last plan was made from
   const nextId = useRef(1)
   const [plan, setPlan] = useState<Plan | null>(null)
-  const busy = useRef(false)
-  const { send: apply, stop: stopApply, sending } = useSend(sid, notify)
+  const { send: apply, stop: stopApply, hold, blocked, sending } = useSend(sid, notify)
   const pendingTotal = Object.values(pends).reduce((n, p) => n + pendCount(p), 0)
   useEffect(() => { onDirty?.(pendingTotal > 0, pendingTotal) }, [pendingTotal]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -216,7 +215,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   // an editor of this tab begins with `-- sensitive`: what it runs is not written to the history
   const secret = () => views.current.some((v) => v && sensitive(v.state.doc.line(1).text)) || undefined
   const send = async (body: Record<string, unknown>) => {
-    if (running) return
+    if (running || blocked()) return
     if (pendingTotal > 0 && !(await confirm('Discard pending changes in the result tabs?', undefined, 'Discard'))) return
     setPends({}); hist.current = []; undone.current = []
     // like the terminal: with [editor] query_params off, variables the Variables dialog knows are sent unbound, so say how to bind them
@@ -381,7 +380,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       export: () => { if (cur?.hasRows && !cur.error) setDlg('export'); else notify('Run a query first, then export its result') },
       copy_rows: () => copyRows('Plain'), copy_rows_as: () => { if (cur?.hasRows) setDlg('copyas') }, copy_cells: copyCell,
       copy_cells_as: () => { if (cur?.hasRows) setDlg('cellsas') }, copy_column: () => copyColumn(), column_menu: () => { if (cur?.hasRows && !chart) headerAt(Math.min(colRef.current, cur.columns.length - 1)) },
-      chart: () => { if (cur?.hasRows) setChart(!chart) }, load_more: loadMore,
+      chart: () => { if (cur?.hasRows) setChart(!chart) }, load_more: loadMore, quick_look: quickLook,
       // select_next_occurrence ADDS a caret (CodeMirror keeps the earlier ranges; allowMultipleSelections is on in ext below), unlike the terminal's single jumping cursor
       select_next_occurrence: () => view.current && selectNextOccurrence(view.current), select_all_occurrences: () => view.current && selectSelectionMatches(view.current),
       select_word: selectWord, select_all: () => { const v = view.current; if (v) { v.focus(); selectAll(v) } },
@@ -394,7 +393,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     }
     const away = !cur?.hasRows || cur.error ? '' : msgView ? 'message' : json && cur.docs ? 'JSON' : chart ? 'chart' : ''
     const h = (e: Event) => { if (e.defaultPrevented) return; const a = (e as CustomEvent).detail.action
-      const why = contextOf() === 'results' || /^copy_|^column_menu$/.test(a) ? rowsAway(a, away, { message: 'Message', JSON: 'Rows', chart: 'Chart', '': '' }[away], pendCount(P)) : ''
+      const why = contextOf() === 'results' || /^copy_|^(column_menu|quick_look)$/.test(a) ? rowsAway(a, away, { message: 'Message', JSON: 'Rows', chart: 'Chart', '': '' }[away], pendCount(P)) : ''
       if (why) { e.preventDefault(); return notify(why) }
       const f = acts[a] ?? (canEdit && contextOf() === 'results' ? resActs[a] : undefined); if (f) { e.preventDefault(); f() } }
     // plugin output of type sql lands in the editor of the visible query tab
@@ -518,7 +517,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   }
   const loadMore = async () => {
     if (!cur?.truncated) return notify('Nothing more to load')
-    if (loadingMore.current) return
+    if (loadingMore.current || blocked()) return // an answer without the server's copy replaces the result
     loadingMore.current = true
     try {
       const next = await moreOf(cur, cur.pageSize ?? cur.cells.length)
@@ -528,6 +527,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   }
   const copyRows = (f: CopyFormat) => {
     if (!cur?.hasRows) return
+    if (!gridRows.length) return notify('Nothing to copy')
     const rows = (picked.length ? picked : gridRows.filter((r) => r.state !== 'new')).map(shownRow) // the selected rows, else all of them, in the order on screen
     copyText(formatRows(f, cur.columns, rows, meta.config.csv, info.caps.Dialect, cur.table?.name)).then(() => notify(`Copied ${rows.length} row${rows.length === 1 ? '' : 's'}`), (e) => notify(String(e)))
   }
@@ -552,6 +552,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   }
   const copyColumn = (name?: string) => {
     if (!cur?.hasRows) return
+    if (!sortedRows.length) return notify('Nothing to copy')
     const ci = name ? ids.indexOf(name) : Math.min(colRef.current, cur.columns.length - 1)
     if (ci < 0) return
     copyText(columnText(sortedRows.length, ci, (r, c) => cellVal(sortedRows[r], c))).then(() => notify(`Copied the values of ${ids[ci]}`), (e) => notify(String(e)))
@@ -572,9 +573,14 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const r = root.current?.querySelector<HTMLElement>(`[data-h="${col}"]`)?.getBoundingClientRect()
     if (cur?.columns[col]) setHmenu({ col: ids[col], x: r ? r.left : 40, y: r ? r.bottom : 120 })
   }
+  const quickLook = () => {
+    if (!cur?.hasRows || !gridRows.length) return notify('Nothing to look at: this result has no rows')
+    const r = gridRows.find((x) => x.key === sel); if (!r) return notify('Select a cell first')
+    setCell({ row: r.key, col: ids[Math.min(colRef.current, ids.length - 1)], readOnly: true })
+  }
   // result grid cell menu actions: the grid's keymap actions, answered here
   const cellActs = (): Record<string, () => void> => ({
-    quick_look: () => { const r = gridRows.find((x) => x.key === sel); if (r && cur) setCell({ row: r.key, col: ids[Math.min(colRef.current, ids.length - 1)], readOnly: true }) },
+    quick_look: quickLook,
     add_row: addRow, duplicate_rows: duplicate, delete_rows: delRows, set_value: setValue,
     copy_rows: () => copyRows('Plain'), copy_rows_as: () => setDlg('copyas'), copy_cells: copyCell, copy_cells_as: () => setDlg('cellsas'), copy_column: () => copyColumn(),
     chart: () => setChart(!chart), load_more: loadMore, pin: () => cur && setResults((all) => all.map((x, i) => (i === active ? { ...x, pinned: !x.pinned } : x))), export: () => (cur?.hasRows && !cur.error ? setDlg('export') : notify('Run a query first, then export its result')),
@@ -763,13 +769,14 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   }
   const delRows = () => {
     if (!canEdit || !picked.length) return notify('Select a row first')
+    if (picked.some((r) => r.state !== 'clean') && blocked()) return // a new row, or a mark that is taken back, may be on its way
     change((p) => toggleDelete(p, ...picked.map((r) => r.key))); if (sel?.[0] === 'n') setSel(null)
   }
   const setValue = () => { if (!canEdit || !live.length) return notify('Select a row first'); setDlg('setvalue') }
-  const step = (from: Step[], to: Step[], none: string) => { const p = takeStep(from, to, rid, P); if (!p) return notify(none); setPends((m) => ({ ...m, [rid]: p })) }
+  const step = (from: Step[], to: Step[], none: string) => { if (blocked()) return; const p = takeStep(from, to, rid, P); if (!p) return notify(none); setPends((m) => ({ ...m, [rid]: p })) }
   const undo = () => step(hist.current, undone.current, 'Nothing to undo')
   const redo = () => step(undone.current, hist.current, 'Nothing to redo')
-  const discard = async () => { if (busy.current) return notify(SENDING); const q = discardQuestion(pendCount(P)); if (!q || (await confirm(q, undefined, 'Discard'))) dropPend(rid) }
+  const discard = async () => { if (blocked()) return; const q = discardQuestion(pendCount(P)); if (!q || (await confirm(q, undefined, 'Discard'))) dropPend(rid) }
   const makePlan = async (): Promise<Plan | null> => {
     sent.current = P
     try { return await api<Plan>('POST', `/sessions/${sid}/plan`, planBody(rid, curCols, cur!.cells, P)) } catch (e) { txLost(e); if (readAgain(e)) { notify(READ_AGAIN); void refresh(active, cur!, 0) } else notify(e instanceof Error ? e.message : String(e)); return null }
@@ -815,17 +822,15 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     setPends((m) => ({ ...m, [rid]: p }))
     refresh(was, item, part.inserts.length)
   }
-  const preview = async () => { if (busy.current) return notify(SENDING); if (!canEdit || !pendCount(P)) return notify('No pending changes'); const p = await makePlan(); if (p) setPlan(p) }
+  const preview = async () => { if (blocked()) return; if (!canEdit || !pendCount(P)) return notify('No pending changes'); const p = await makePlan(); if (p) setPlan(p) }
   const commit = async () => {
     if (!canEdit || !pendCount(P)) return notify('No pending changes')
-    if (busy.current) return
-    busy.current = true
-    try {
+    await hold(async () => {
       const p = await makePlan(); if (!p) return
       if (p.gate.confirm || p.gate.password) return setPlan(p)
       try { await apply(p.planId) } catch (e) { failed(e); return notify(saveFailed(e, p.statements)) }
       applied()
-    } finally { busy.current = false }
+    })
   }
   // find / replace over the result's rows; replace edits through the pending changes, so it is offered only when the result is editable
   const cellVal = (r: GridRow, ci: number) => show(edited[r.key]?.[cur!.columns[ci].name], r.cells[ci])
