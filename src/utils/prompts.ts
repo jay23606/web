@@ -27,7 +27,7 @@ export const askMatch = (title: string, match: string, text?: string) => new Pro
 export const typedOk = (val: string, match?: string) => match === undefined ? val.trim() !== '' : val === match
 // isDanger: a confirm whose button names a destructive action is shown like the terminal's red dialogs: Cancel has the focus, so Enter
 // (a reflex) cancels and the action needs a click or its own key. Match on the start of the button label.
-const DANGER = /^(delete|drop|truncate|discard|kill|clear|roll back|overwrite|replace|close|reset|remove|restore|open and run|run|stop)\b/i
+const DANGER = /^(delete|drop|truncate|discard|kill|clear|roll back|overwrite|replace|close|reset|remove|restore|open and run|run|stop|continue on|reconnect there)\b/i
 export const isDanger = (ok?: string) => !!ok && DANGER.test(ok)
 // enterAnswers: does Enter on the dialog's focused field answer it? A prompt needs a complete typed answer; a confirm leaves Enter
 // to the focused button (Cancel on a danger dialog).

@@ -6,7 +6,8 @@ import { Dialog, ask, askMatch, askSecret, closeSession, confirm, notWanted, ope
 import { RecentDialog } from '../components/shell/RecentDialog'
 import { TabMenu } from '../components/shell/TabMenu'
 import { Help, SettingsDialog, viewerCode, workspaceCode } from '../components/parts'
-import { openRecentFile, openSqlFile } from '../utils/files'
+import { useDropped } from '../utils/dropped'
+import { openRecentFile, openSqlFile, sqlText } from '../utils/files'
 import { useKeymap } from '../hooks/useKeymap'
 import { Select } from '../components/shell/Select'
 import { Favicon, Mark } from '../components/shell/Mark'
@@ -32,7 +33,11 @@ const PRESETS = [
 const stripLast = ({ lastConnected: _l, ...c }: Connection): Connection => c // the list's lastConnected is output only
 const SORTS = [{ value: 'name', label: 'Name' }, { value: 'tag', label: 'Tag' }, { value: 'driver', label: 'Driver' }, { value: 'recent', label: 'Recent' }]
 // badUrl turns the parser's complaint about a pasted URL into what to do; other parse errors keep their own text
-const badUrl = (e: unknown) => { const m = e instanceof Error ? e.message : String(e); return /scheme/i.test(m) ? "That doesn't look like a database URL. It should start with postgresql://, mysql://, mongodb://, redis://…" : `That URL could not be read: ${m}` }
+const badUrl = (e: unknown, text: string) => {
+  const m = e instanceof Error ? e.message : String(e)
+  if (/unsupported URL scheme/.test(m)) return "That doesn't look like a database URL. It should start with postgresql://, mysql://, mongodb://, redis://…, or be the path of a SQLite or DuckDB file."
+  return text.includes('://') ? `That URL could not be read: ${m}` : `That path could not be opened: ${m}`
+}
 // colorHex: '' (no colour), a #rgb / #rrggbb code, or a CSS colour name turned into its #rrggbb code (the terminal UI draws hex only); null when it is neither
 export function colorHex(v: string): string | null {
   const t = v.trim()
@@ -163,6 +168,8 @@ export function Connections() {
     })()
   }, [meta.data, conns.data])
   const viewFile = (f: { name: string; text: string } | null) => { if (!f) return; const still = choose(); viewerCode.get().then((m) => { if (!still()) return; m.addViewerFile(f); nav({ to: '/sql' }) }, () => setMsg('The SQL viewer could not be loaded. Check that manydb is running, then try again, or reload the page.')) }
+  // a browser does not tell a page where a dropped file is, so a database cannot be opened by dropping it
+  useDropped((f) => { if (/\.sql$/i.test(f.name)) sqlText(f).then((text) => viewFile({ name: f.name, text }), (e) => setMsg(e.message)); else setMsg(`The browser does not say where ${f.name} is. To open a SQLite or DuckDB file, paste its path into the field for a connection URL.`) }, modalOpen)
   useKeymap(meta.data?.keymap, ['open_file', 'open_recent', 'settings', 'help'], (a) => { if (a === 'open_file') openSqlFile().then(viewFile, (e) => setMsg(e.message)); else if (a === 'open_recent') setDlg('recent'); else if (a === 'help') setDlg('help'); else setDlg('settings') })
   // Sort By: the order inside each group; `idx` stays the connection's place in the saved list, which Edit and Delete use
   // tag order is the tag list's, untagged last, like the terminal UI
@@ -257,7 +264,7 @@ export function Connections() {
   // Paste a URL on the start page: the server parses it and the form opens filled in.
   const fromUrl = async () => {
     if (!url.trim()) return
-    try { setEdit({ c: { ...blank(), ...(await api<Connection>('POST', '/connections/parse', { url })) }, idx: -1 }); setUrl(''); setMsg('') } catch (e) { setMsg(badUrl(e)) }
+    try { setEdit({ c: { ...blank(), ...(await api<Connection>('POST', '/connections/parse', { url })) }, idx: -1 }); setUrl(''); setMsg('') } catch (e) { setMsg(badUrl(e, url)) }
   }
 
   if (conns.error) return <div className={PAGE}><div className={COLUMN}><header className="flex flex-wrap items-center gap-3"><Mark size={38} /><h1 className={HEADING}>manydb</h1></header><p className="mt-2.5 mb-0 ml-[50px] max-w-[60ch] text-body text-del wrap-anywhere max-[760px]:ml-0">{conns.error.message}</p><footer className="mt-4 ml-[50px] text-ink-2 text-body max-[760px]:ml-0">Open the URL printed by <code>manydb --frontend</code>. It carries the access token.</footer></div></div>
@@ -326,7 +333,7 @@ export function Connections() {
           <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); fromUrl() }}>
             {/* the well is a label: a press on the prompt puts the cursor in the field, and the ring is the well's */}
             <label className="flex-1 min-w-0 flex items-center gap-2 h-[34px] px-2.5 rounded-md bg-canvas border border-rule-2 cursor-text focus-within:border-ink focus-within:outline-[3px] focus-within:outline-ink/22"><span className="font-mono font-semibold text-accent-ink" aria-hidden>&gt;</span>
-              <input ref={urlBox} className="flex-1 min-w-0 bg-transparent border-0 p-0 focus-visible:outline-0" aria-label="Connection URL" placeholder="Paste a connection URL" value={url} onChange={(e) => setUrl(e.target.value)} autoComplete="off" spellCheck={false} /></label>
+              <input ref={urlBox} className="flex-1 min-w-0 bg-transparent border-0 p-0 focus-visible:outline-0" aria-label="Connection URL" placeholder="Paste a connection URL, or the path of a SQLite file" value={url} onChange={(e) => setUrl(e.target.value)} autoComplete="off" spellCheck={false} /></label>
             <button className="h-[34px]" type="submit" disabled={!url.trim()}>Continue</button>
           </form>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(132px,100%),1fr))] gap-x-2 gap-y-0.5 mt-3.5 -mx-1" aria-label="Supported engines">
@@ -428,7 +435,7 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
         Name: x.Name || p.Name, Tag: p.Tag || x.Tag, Color: p.Color || x.Color })
       setC(merge)
       return merge(c)
-    } catch (e) { inflight.current = null; setUrlErr(badUrl(e)) } // a failed parse can be retried
+    } catch (e) { inflight.current = null; setUrlErr(badUrl(e, text)) } // a failed parse can be retried
   }
   const pasteUrl = async () => { // the URL box is masked, so a pasted URL comes in through a prompt and replaces it whole
     const u = (await ask('Paste a connection URL'))?.trim(); if (!u) return

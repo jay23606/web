@@ -77,7 +77,7 @@ test('a save of the open tabs says what this page read or saved last', async () 
 })
 
 test('auto_save_tabs = first keeps the editors that came back until they are closed', () => {
-  const tabs = [{ kind: 'table', name: 't' }, { kind: 'sql', text: ' ' }, { kind: 'sql', text: 'a' }, { kind: 'sql', text: 'b' }, { kind: 'sql', text: 'c', back: true }]
+  const tabs = [{ kind: 'table', name: 't' }, { kind: 'sql', text: ' ' }, { kind: 'sql', text: " -- Sensitive: keep out\nselect 'pw'" }, { kind: 'sql', text: 'a' }, { kind: 'sql', text: 'b' }, { kind: 'sql', text: 'c', back: true }]
   assert.deepEqual(toAutosave('first', tabs).map((t) => t.text), ['a', 'c'])
   assert.deepEqual(toAutosave('all', tabs), [{ kind: 'table', name: 't' }, { kind: 'sql', text: 'a' }, { kind: 'sql', text: 'b' }, { kind: 'sql', text: 'c' }])
 })

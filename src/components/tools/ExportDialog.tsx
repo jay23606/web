@@ -1,7 +1,7 @@
 // Export a table, query result or selection to a file.
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, download, exportFormats, saveBlob, sqlStructure, watchJob, type FilterSet, type Meta, type ObjRef } from '../../utils/api'
+import { api, download, exportFormats, qs, saveBlob, sqlStructure, watchJob, type Column, type FilterSet, type Meta, type ObjRef } from '../../utils/api'
 import { enterSubmits } from '../../utils/forms'
 import { CHECK, FIELD, HINT, LABEL } from './form'
 import { Dialog } from '../shell/Dialogs'
@@ -24,6 +24,9 @@ export function ExportDialog({ sid, dialect, source, onClose, notify }: { sid: s
   const [structure, setStructure] = useState(false)
   const [drop, setDrop] = useState(false)
   const [page, setPage] = useState(false) // current page only
+  const [invisible, setInvisible] = useState(false)
+  const cols = useQuery({ queryKey: ['cols', sid, table ? source.ref : null], enabled: table && dialect === 'oracle', queryFn: () => api<Column[]>('GET', `/sessions/${sid}/object/columns` + (source.mode === 'table' ? qs({ schema: source.ref.Schema, name: source.ref.Name, kind: source.ref.Kind }) : '')), gcTime: 0 })
+  const unseen = (cols.data ?? []).filter((c) => c.Invisible).map((c) => c.Name) // SELECT * leaves them out, and so does the file unless asked
   const [nullAs, setNullAs] = useState('')
   const [header, setHeader] = useState(true)
   const [lineBreak, setLineBreak] = useState('')
@@ -41,7 +44,7 @@ export function ExportDialog({ sid, dialect, source, onClose, notify }: { sid: s
     try {
       const body = {
         mode: source.mode === 'query' ? 'query' : page ? 'page' : 'table', format, gzip: gzip && !BINARY.has(format),
-        structure: structure && format === 'sql' && table, drop: drop && format === 'sql' && table, columns: source.columns, filename: name.trim() || undefined, fileName: name.trim() || undefined,
+        structure: structure && format === 'sql' && table, drop: drop && format === 'sql' && table, columns: source.columns, invisible: table && !page && invisible, filename: name.trim() || undefined, fileName: name.trim() || undefined,
         header: format === 'csv' ? header : undefined,
         // shortcut: the camelCase twins are the older spelling, drop them once the server only reads the snake_case names
         null_as: format === 'csv' && nullAs !== '' ? nullAs : undefined, nullAs: format === 'csv' && nullAs !== '' ? nullAs : undefined, lineBreak: format === 'csv' && lineBreak !== '' ? lineBreak : undefined,
@@ -67,6 +70,7 @@ export function ExportDialog({ sid, dialect, source, onClose, notify }: { sid: s
     <Dialog title={`Export ${table ? source.ref.Name : 'result'}`} onClose={() => { cancel(); onClose() }}>
       <div className={ROW}><label className={LABEL}>Format</label><Select className={FIELD} look="choice" aria-label="Format" value={format} onChange={setFormat} options={exportFormats(dialect)} /></div>
       {table && <div className={ROW}><label className={LABEL}>Rows</label><Select className={FIELD} look="choice" aria-label="Rows" value={page ? 'page' : 'all'} onChange={(v) => setPage(v === 'page')} options={[{ value: 'all', label: 'Whole table (filters applied)' }, { value: 'page', label: 'Current page only' }]} /></div>}
+      {unseen.length > 0 && !page && <label className={CHECK}><input type="checkbox" checked={invisible} onChange={(e) => setInvisible(e.target.checked)} />Include INVISIBLE columns ({unseen.join(', ')})</label>}
       {format === 'csv' && meta?.csvWarning && <div className={`${HINT} !text-edit`} role="alert">{meta.csvWarning}</div>}
       {format === 'csv' && <>
         <label className={CHECK}><input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} />Header row</label>
