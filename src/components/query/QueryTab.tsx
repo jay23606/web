@@ -10,7 +10,7 @@ import { SearchQuery, findNext, findPrevious, getSearchQuery, openSearchPanel, s
 import { autocompletion, closeCompletion } from '@codemirror/autocomplete'
 import { selectAll, toggleBlockComment, toggleComment } from '@codemirror/commands'
 import { api, ApiError, beacon, download, encPath, findObjects, postQuery, qs, saveBlob, stream, troubled, type Column, type DbObject, type ExecItem, type Gate, type Meta, type Plan, type SavedRef, type SessionInfo, type Sort, type Val } from '../../utils/api'
-import { contextOf } from '../../utils/keys'
+import { BUILDER_KEYS, contextOf } from '../../utils/keys'
 import { copyText, formatRows, plainText, type CopyFormat } from '../../utils/copy'
 import { ChartView } from '../parts'
 import { useVim } from './useVim'
@@ -37,7 +37,7 @@ import { foldedIndexes, loadHashes, saveHashes, stmtHash } from '../../utils/fol
 import { sensitive } from '../../utils/workspaces'
 import { ItemMenu } from '../grid/ItemMenu'
 import { cellMatches, findNext as findCell, replaceIn } from '../../utils/gridfind'
-import { deleteOrder, discardQuestion, dupVals, editedMap, emptyPend, leftOver, lostSources, onNewRows, pendCount, pendOf, planBody, rowNo, savedPart, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
+import { deleteOrder, discardQuestion, dupVals, editedMap, emptyPend, leftOver, lostSources, onNewRows, pendCount, pendOf, planBody, rowNo, rowsAway, savedPart, setEdit, toggleDelete, takeStep, selectedRows, rowsText, type Step, type Pend } from '../../utils/pending'
 import { CellEditor, type CellTarget } from '../grid/CellEditor'
 import { ExplainDialog } from './ExplainDialog'
 import { atLimit } from '../../utils/cutlist'
@@ -385,7 +385,11 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       ...(second !== null ? { next_pane: () => focusPane(1 - pane), prev_pane: () => focusPane(1 - pane) } : {}),
       invisibles: () => { setFlag('manydb-invisibles', !invis); setInvis(!invis) },
     }
-    const h = (e: Event) => { if (e.defaultPrevented) return; const a = (e as CustomEvent).detail.action; const f = acts[a] ?? (canEdit && contextOf() === 'results' ? resActs[a] : undefined); if (f) { e.preventDefault(); f() } }
+    const away = !cur?.hasRows || cur.error ? '' : msgView ? 'message' : json && cur.docs ? 'JSON' : chart ? 'chart' : ''
+    const h = (e: Event) => { if (e.defaultPrevented) return; const a = (e as CustomEvent).detail.action
+      const why = contextOf() === 'results' || /^copy_|^column_menu$/.test(a) ? rowsAway(a, away, { message: 'Message', JSON: 'Rows', chart: 'Chart', '': '' }[away], pendCount(P)) : ''
+      if (why) { e.preventDefault(); return notify(why) }
+      const f = acts[a] ?? (canEdit && contextOf() === 'results' ? resActs[a] : undefined); if (f) { e.preventDefault(); f() } }
     // plugin output of type sql lands in the editor of the visible query tab
     const ins = (e: Event) => { const v = view.current; if (v) { e.preventDefault(); v.dispatch(v.state.replaceSelection((e as CustomEvent).detail.text)) } }
     // :w saves the query (asks for a name the first time), :q closes the tab unless the text changed since the last write, :q! and :wq as in vim
@@ -465,9 +469,10 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   }
   const reformat = async (mode: 'beautify' | 'uglify') => {
     const v = view.current; if (!v) return
+    if (info.caps.Editor !== 'sql') return notify('beautify works on SQL editors only') // JavaScript and Redis commands: another case or blank is another statement
     try {
       const { from, to } = await stmtTarget(v)
-      const r = await api<{ text: string }>('POST', '/format', { text: v.state.sliceDoc(from, to), mode, dialect: info.caps.Dialect, IndentType: ed.IndentType })
+      const r = await api<{ text: string }>('POST', '/format', { text: v.state.sliceDoc(from, to), mode, dialect: info.caps.Dialect, session: sid, IndentType: ed.IndentType })
       v.dispatch({ changes: { from, to, insert: r.text } })
     } catch (e) { notify(e instanceof Error ? e.message : String(e)) }
   }
@@ -895,14 +900,16 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
         <span className={`flex-1 min-w-0 ${TIGHT.space}`} />
         {built ? built.tools : <div className={`tool-group ${TIGHT.group}`}>
         {info.caps.QueryBuilder && <button className={QUIET} onClick={onBuild} aria-label="Query builder" title="Query builder: pick tables, columns and filters without writing SQL">Builder</button>}
+        {info.caps.Editor === 'sql' && <>
         <button className={QUIET} onClick={() => reformat('beautify')} title="Beautify SQL (the selection, else the statement at the cursor)">Beautify</button>
         <button className={QUIET} onClick={() => reformat('uglify')} title="Uglify SQL (the selection, else the statement at the cursor)">Uglify</button>
+        </>}
         <button onClick={toggleSecond} className={`${QUIET} ${second !== null ? 'btn-on' : ''}`} aria-pressed={second !== null} title="Stack a second editor under this one">Split down</button>
         <button onClick={save} disabled={!text.trim()}>Save query</button>
         </div>}
       </div>
       </div>
-      {built ? <div data-ctx="editor" onKeyDown={(e) => { if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || !e.currentTarget.contains(e.target as Node)) return; e.preventDefault(); setTimeout(() => runRef.current(true)) /* after the field has taken its text */ }}
+      {built ? <div data-ctx="editor" data-offers={BUILDER_KEYS} onKeyDown={(e) => { if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || !e.currentTarget.contains(e.target as Node)) return; e.preventDefault(); setTimeout(() => runRef.current(true)) /* after the field has taken its text */ }}
         className={showRes && (results.length > 0 || running || error) ? 'h-1/2 flex-none border-b border-rule' : 'flex-1 min-h-0'}>{built.above}</div> : <div className="relative border-b border-rule shrink min-h-20" style={{ height: edPx + 1 }} data-ctx="editor" onFocusCapture={() => { if (views.current[0]) { view.current = views.current[0]; setPane(0) } }}>
         {/* over the editor, not in the toolbar: a chip there pushes the buttons into a second line */}
         {blockOn && <span className="absolute right-2 top-1 z-[3] px-2 border border-rule-2 rounded-sm bg-panel text-caption text-ink-2 pointer-events-none" role="status">Block selection</span>}

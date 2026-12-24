@@ -152,12 +152,22 @@ export function keyForModal(e: KeyboardEvent, k: string, prefix: string): boolea
 // else around the last thing clicked (grid cells are not focusable), else global.
 let lastClick: Element | null = null
 if (typeof window !== 'undefined') window.addEventListener('pointerdown', (e) => { lastClick = e.target as Element }, true)
-export function contextOf(): string {
+export function contextOf(): string { return focusedPane()?.getAttribute('data-ctx') || 'global' }
+function focusedPane(): Element | null {
   for (const el of [document.activeElement, lastClick]) {
-    const c = el?.closest?.('[data-ctx]')?.getAttribute('data-ctx')
-    if (c && document.contains(el!)) return c
+    const p = el?.closest?.('[data-ctx]')
+    if (p?.getAttribute('data-ctx') && document.contains(el!)) return p
   }
-  return 'global'
+  return null
+}
+
+// The actions of the editor's keys that the query builder has too: it counts as an editor, where the keys go, but has no text to
+// search, comment or format. It names them in data-offers; the terminal has the same list (builderKeys in internal/ui/tab_builder.go).
+export const BUILDER_KEYS = 'run_current run_all cancel_query set_limit'
+// offered tells for the focused pane which bindings the help and the panel after the prefix list.
+export function offered(): (b: Binding) => boolean {
+  const pane = focusedPane(), ctx = pane?.getAttribute('data-ctx'), only = pane?.getAttribute('data-offers')?.split(' ')
+  return (b) => !only || b.Context !== ctx || only.includes(b.Action)
 }
 
 // moveFocus moves keyboard focus to the nearest visible data-ctx region in a direction (sidebar, editor, results, grid, row detail, console).

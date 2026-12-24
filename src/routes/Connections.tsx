@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { ApiError, api, download, etags, saveBlob, signOut, type Connection, type Meta, type SessionInfo } from '../utils/api'
+import { ApiError, adviceOf, api, download, etags, saveBlob, signOut, type Connection, type Meta, type SessionInfo } from '../utils/api'
 import { Dialog, ask, askMatch, askSecret, closeSession, confirm, notWanted, openSession } from '../components/shell/Dialogs'
 import { RecentDialog } from '../components/shell/RecentDialog'
 import { TabMenu } from '../components/shell/TabMenu'
@@ -17,7 +17,6 @@ import { modalOpen } from '../utils/keys'
 import { dropConnection, forget, lastWorkspaces, markReopened, openSessions, remember, renameConnection, reopenDue } from '../utils/workspaces'
 import { ago, recentRank } from '../utils/ago'
 import { whyNot } from '../utils/menus'
-import { hint } from '../utils/hint'
 import { sectionAt } from '../utils/sections'
 import { Icon } from '../components/shell/Icon'
 import { themed } from '../utils/theme'
@@ -78,7 +77,7 @@ export function Connections() {
   const urlBox = useRef<HTMLInputElement>(null)
   const [drag, setDrag] = useState<string | null>(null) // a connection being dragged to another group
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; c: Connection; idx: number } | null>(null) // the ⋯ menu of one connection row
-  const [fail, setFail] = useState<{ head: string; detail: string; c?: Connection; at?: number } | null>(null) // a connection that did not open: plain words first, the driver's text behind Technical details
+  const [fail, setFail] = useState<{ head: string; advice: string; detail: string; c?: Connection; at?: number } | null>(null) // a connection that did not open: plain words first, the driver's text behind Technical details
   // connections with a workspace open in this browser tab: Connect becomes Resume. The list is this tab's memory, so it
   // is checked against the server once: a session the server no longer has (it restarted) is forgotten, not offered.
   const [open, setOpen] = useState(openSessions)
@@ -123,7 +122,7 @@ export function Connections() {
       return back || openSession(name, wanted.current)
     },
     onSuccess: (r) => (wanted.current() ? nav({ to: '/s/$sessionId', params: { sessionId: r.id } }) : openSessions()[r.name] === r.id ? undefined : closeSession(r.id)),
-    onError: (e, name) => { setMsg(''); setFail(e.message === 'Cancelled' ? null : { head: `Could not connect to ${name}`, detail: e.message, c: conns.data?.find((c) => c.Name === name), at: Date.now() }) },
+    onError: (e, name) => { setMsg(''); setFail(e.message === 'Cancelled' ? null : { head: `Could not connect to ${name}`, advice: adviceOf(e), detail: e.message, c: conns.data?.find((c) => c.Name === name), at: Date.now() }) },
     onSettled: () => { opening.current = false },
   })
   // One connection opens at a time, and nothing above the list comes or goes before it is open or has failed: the second
@@ -157,7 +156,7 @@ export function Connections() {
       for (const [name, database] of last) {
         if (picked.current.has(name) || openSessions()[name]) continue
         setReopening(name)
-        try { to = (await (coming.current = { name, back: reopen(name, database) }).back).id; setOpen(openSessions()) } catch (e) { if (e !== notWanted) setFail({ head: `Could not reopen ${name}`, detail: e instanceof Error ? e.message : String(e), c: conns.data?.find((c) => c.Name === name) }) }
+        try { to = (await (coming.current = { name, back: reopen(name, database) }).back).id; setOpen(openSessions()) } catch (e) { if (e !== notWanted) setFail({ head: `Could not reopen ${name}`, advice: adviceOf(e), detail: e instanceof Error ? e.message : String(e), c: conns.data?.find((c) => c.Name === name) }) }
       }
       coming.current = null; setReopening('')
       if (to && still() && !modalOpen() && !begun.current) nav({ to: '/s/$sessionId', params: { sessionId: to } })
@@ -217,7 +216,7 @@ export function Connections() {
         r = await go(pw)
       }
       setMsg(`Connected to ${c.Name}: ${r.serverInfo}`)
-    } catch (e) { setMsg(''); setFail({ head: `Could not connect to ${c.Name}`, detail: e instanceof Error ? e.message : String(e), c }) }
+    } catch (e) { setMsg(''); setFail({ head: `Could not connect to ${c.Name}`, advice: adviceOf(e), detail: e instanceof Error ? e.message : String(e), c }) }
   }
   // the connection menu is meta.menus.welcome (labels and order); entries are dispatched by action name, as the terminal does
   const openConn = (c: Connection) => {
@@ -270,12 +269,12 @@ export function Connections() {
       {msg && <p className={`mt-5 mb-0 wrap-anywhere ${/^(Copied|Connected|Testing|Paste)/.test(msg) ? 'text-ink-2' : 'text-del'}`} role={/^(Copied|Connected|Testing|Paste)/.test(msg) ? 'status' : 'alert'}>{msg}</p>}
       {fail && (
         <div key={fail.at} className="mt-5 max-w-[72ch] rounded-[10px] bg-panel border border-del/50 px-3.5 py-2.5 motion-safe:animate-rise" role="alert">
-          <div className="flex items-start gap-3"><div className="flex-1 min-w-0"><div className="text-del font-semibold">{fail.head}</div><div className="text-ink-2 mt-0.5">{hint(fail.detail)}</div></div>
+          <div className="flex items-start gap-3"><div className="flex-1 min-w-0"><div className="text-del font-semibold">{fail.head}</div><div className="text-ink-2 mt-0.5 whitespace-pre-wrap wrap-anywhere">{fail.advice || fail.detail}</div></div>
             <button className="btn-ghost btn-icon -mr-1.5 -mt-0.5" aria-label="Dismiss" onClick={() => setFail(null)}><Icon n="x" /></button></div>
           <div className="flex flex-wrap items-center gap-2 mt-2">
             {fail.c && !fail.c.Source && <button onClick={() => { const c = fail.c!; setFail(null); setEdit({ c, idx: list.findIndex((o) => o.Name === c.Name) }) }}>Edit connection…</button>}
             {fail.c && <button className={ACTION} disabled={connect.isPending} onClick={() => connectTo(fail.c!.Name)}>{connect.isPending && connect.variables === fail.c.Name ? 'Connecting…' : 'Try again'}</button>}
-            <details className="min-w-0 text-small open:basis-full"><summary className="cursor-pointer text-ink-2 hover:text-ink select-none">Technical details</summary><pre className="m-0 mt-1.5 whitespace-pre-wrap wrap-anywhere text-ink-2 max-h-[30vh] overflow-auto overscroll-contain">{fail.detail}</pre></details>
+            {fail.advice && <details className="min-w-0 text-small open:basis-full"><summary className="cursor-pointer text-ink-2 hover:text-ink select-none">Technical details</summary><pre className="m-0 mt-1.5 whitespace-pre-wrap wrap-anywhere text-ink-2 max-h-[30vh] overflow-auto overscroll-contain">{fail.detail}</pre></details>}
           </div>
         </div>
       )}
@@ -394,7 +393,7 @@ const ENGINE: Record<string, EngineForm> = {
 
 function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; init: Connection; isNew: boolean; error?: string; onSave: (c: Connection) => void; onClose: () => void }) {
   const [c, setC] = useState<Connection>(init)
-  const [test, setTest] = useState('')
+  const [test, setTest] = useState(''), [testDetail, setTestDetail] = useState('') // what to check, and the driver's text
   const [url, setUrl] = useState('')
   const [urlErr, setUrlErr] = useState('')
   const [showUrl, setShowUrl] = useState(false)
@@ -589,9 +588,9 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
       <div className={`${ACTIONS} mt-0!`}>
         {/* in the row that stays in view: the form is longer than the window, and an error under its last field was never seen */}
         {error && <p className="basis-full m-0 text-del [overflow-wrap:anywhere]" role="alert">{error}</p>}
-        {test ? <span className={`flex-1 min-w-0 text-left ${test.startsWith('Connected') || test.startsWith('Testing') ? 'text-ink-2' : 'text-del'}`}>{test}</span> : why && <span className="flex-1 min-w-0 text-left text-ink-2">{why}</span>}
+        {test ? <span className={`flex-1 min-w-0 text-left ${test.startsWith('Connected') || test.startsWith('Testing') ? 'text-ink-2' : 'text-del'}`}>{test}{testDetail && <span className="block mt-0.5 max-h-[9em] overflow-auto overscroll-contain whitespace-pre-wrap wrap-anywhere text-small text-ink-2">{testDetail}</span>}</span> : why && <span className="flex-1 min-w-0 text-left text-ink-2">{why}</span>}
         <button onClick={async () => {
-          setTest('Testing…')
+          setTest('Testing…'); setTestDetail('')
           const go = (askedPassword?: string) => api<{ serverInfo: string }>('POST', '/connections/test', { ...clean(), askedPassword })
           try {
             let r
@@ -602,7 +601,7 @@ function ConnForm({ meta, init, isNew, error, onSave, onClose }: { meta: Meta; i
               r = await go(pw)
             }
             setTest('Connected: ' + r.serverInfo)
-          } catch (e) { setTest(String(e instanceof Error ? e.message : e)) }
+          } catch (e) { const m = e instanceof Error ? e.message : String(e), advice = adviceOf(e); setTest(advice || m); if (advice) setTestDetail(m) }
         }}>Test</button>
         <button onClick={close}>Cancel</button>
         <button className="btn-primary" disabled={!!why} title={why || undefined} onClick={async () => { const m = await parseUrl(); if (m) onSave(clean(m)) }}>Save</button>

@@ -1,8 +1,11 @@
 import { writeFileSync } from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { forgetTables } from './state'
 
 // The connections the test server defines (e2e/server.mjs), in the order the page lists them (by name).
 const ORDER = ['frozen', 'locked', 'masked', 'shop']
+
+test.beforeEach(({ request }) => forgetTables(request))
 
 // Each test closes the sessions it opened. The server holds at most 32 and frees idle ones only after ten minutes, so a
 // run that leaves them open (--repeat-each, a longer suite) would fail at the 33rd connect.
@@ -413,6 +416,28 @@ test.describe('SQL editor', () => {
     await expect(chart).toHaveAttribute('aria-pressed', 'false')
     await message.click()
     await expect(page.getByRole('grid', { name: 'Query result' })).toBeVisible()
+  })
+
+  test('an action on rows does nothing while the message or the chart is shown in their place', async ({ page }) => {
+    await connect(page, 'shop')
+    await runSQL(page, 'select * from customers')
+    const grid = page.getByRole('grid', { name: 'Query result' }), message = page.getByRole('button', { name: 'Message', exact: true })
+    await grid.getByRole('gridcell', { name: 'Bob' }).click()
+    await expect(page.getByRole('button', { name: 'Delete row', exact: true })).toBeEnabled()
+    await message.click()
+    for (const k of ['Delete', 'c', 'z']) {
+      await page.locator('pre[data-ctx=results]').click() // the message is of the results pane: its keys reach the rows
+      await page.keyboard.press('Control+d')
+      await page.keyboard.press(k)
+      await expect(page.getByText('The message is shown, not the rows: Message goes back to them')).toBeVisible()
+      await page.getByRole('button', { name: 'Dismiss' }).click()
+    }
+    await message.click()
+    await expect(page.getByRole('button', { name: 'Send changes' })).toBeDisabled() // nothing was marked
+    await grid.getByRole('gridcell', { name: 'Bob' }).click()
+    await page.keyboard.press('Control+d')
+    await page.keyboard.press('Delete')
+    await expect(page.getByRole('button', { name: 'Send changes' })).toBeEnabled()
   })
 
   test('negative values have bars that hang from the zero line', async ({ page }) => {
@@ -976,8 +1001,26 @@ test.describe('editing', () => {
     await expect(page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
     await page.keyboard.press('Escape')
     await columns.click()
-    await page.getByRole('checkbox', { name: 'id', exact: true }).check() // the choice is remembered per table: put it back
+    await page.getByRole('checkbox', { name: 'id', exact: true }).check()
     await expect(page.getByRole('button', { name: 'Add row' })).toBeVisible()
+  })
+
+  test('a column hidden just before the tab is closed, or the page left, stays hidden', async ({ page }) => {
+    await connect(page, 'shop')
+    const grid = page.getByRole('grid', { name: 'Table data' }), heads = grid.getByRole('columnheader')
+    const toggle = async (name: string) => { await page.getByRole('button', { name: /^Columns/ }).click(); await page.getByRole('checkbox', { name, exact: true }).click(); await page.keyboard.press('Escape') }
+    await item(page, 'orders').dblclick()
+    await expect(heads).toHaveCount(4)
+    await toggle('placed')
+    await expect(heads).toHaveCount(3)
+    await page.getByRole('button', { name: 'Close orders' }).click()
+    await expect(grid).toHaveCount(0)
+    await item(page, 'orders').dblclick()
+    await expect(heads).toHaveText([/id/, 'customer_id', 'total'])
+    await toggle('total')
+    await expect(heads).toHaveCount(2)
+    await page.reload()
+    await expect(heads).toHaveText([/id/, 'customer_id'])
   })
 
   test('a committed change is undone from the history, with a warning when the row changed since', async ({ page }) => {
@@ -1672,4 +1715,22 @@ test.describe('structure', () => {
     await expect(page.getByRole('button', { name: 'Preview changes' })).toBeEnabled()
     await page.getByRole('button', { name: 'Discard', exact: true }).click()
   })
+})
+
+// {order: 1} in capitals names another field: an editor that holds no SQL has no formatter, by button or by key
+test('beautify is for SQL editors only', async ({ page }) => {
+  await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) Object.assign(s.caps, { Editor: 'mongo', Dialect: 'mongo' }); await r.fulfill({ response: a, json: s }) })
+  await connect(page, 'shop')
+  await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+  const text = 'db.c.deleteMany({order: {$ne: 8}})', editor = page.locator('.cm-content').last()
+  await editor.click()
+  await page.keyboard.insertText(text)
+  await expect(page.getByRole('button', { name: 'Split down', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^(Beautify|Uglify)$/ })).toHaveCount(0)
+  for (const key of ['i', 'Shift+I']) {
+    await page.keyboard.press('Control+d')
+    await page.keyboard.press(key)
+    await expect(page.getByText('beautify works on SQL editors only').first()).toBeVisible()
+    await expect(editor).toHaveText(text)
+  }
 })
