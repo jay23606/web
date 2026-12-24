@@ -23,7 +23,7 @@ test('values of 5 MB open as their start, and can be shown in full, replaced fro
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // frozen, locked, masked, shop
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click() // frozen, locked, masked, shop
   await expect(item(page, 'customers')).toBeVisible()
   await runSQL(page, `create table if not exists big_values (id integer primary key, name text, v);
     insert or replace into big_values values (1, 'small', 'a short text'), (2, 'text', printf('%.*c', 5000000, 'x')), (3, 'blob', zeroblob(5000000)), (4, 'json', '{"a":"' || printf('%.*c', 5000000, 'x') || '"}')`)

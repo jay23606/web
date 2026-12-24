@@ -22,9 +22,9 @@ const values = (page: Page, table: string) => sql(page, `select group_concat(id 
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(4)
+  await expect(page.getByRole('button', { name: /^Connect to / })).toHaveCount(4)
   for (const t of ['pane_l', 'pane_r']) await sql(page, `drop table if exists ${t}; create table ${t} (id integer primary key, v text); insert into ${t} values (1, '${t}1'), (2, '${t}2'), (3, '${t}3'), (4, '${t}4'), (5, '${t}5')`)
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // shop, the last by name
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click() // shop, the last by name
   await item(page, 'pane_l').click()
   await item(page, 'pane_r').dblclick()
   await expect(page.getByRole('tab', { name: /^pane_r/ })).toBeVisible()

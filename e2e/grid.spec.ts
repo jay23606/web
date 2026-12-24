@@ -16,7 +16,7 @@ const item = (page: Page, name: string) => page.getByRole('treeitem', { name, ex
 
 async function connect(page: Page) {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // frozen, locked, masked, shop
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click() // frozen, locked, masked, shop
   await expect(item(page, 'customers')).toBeVisible()
 }
 

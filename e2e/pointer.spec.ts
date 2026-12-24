@@ -28,7 +28,7 @@ async function walk(page: Page, list: string) {
 test('Open anything: the arrow keys go on while the pointer rests on the list', async ({ page }) => {
   await page.route(/\/api\/sessions\/[^/]+\/objects(\?|$)/, (r) => r.fulfill({ json: Array.from({ length: 80 }, (_, i) => ({ Schema: '', Name: 't_' + i, Kind: 'table', Detail: '' })) }))
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await expect(page.getByRole('treeitem').first()).toBeVisible()
   await page.mouse.move(640, 400)
   await page.keyboard.press('Control+d'); await page.keyboard.press('p')
@@ -38,7 +38,7 @@ test('Open anything: the arrow keys go on while the pointer rests on the list', 
 
 test('the theme browser: the arrow keys go on while the pointer rests on the list', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await expect(page.getByRole('treeitem').first()).toBeVisible()
   await page.keyboard.press('Control+d'); await page.keyboard.press(',')
   await page.getByRole('dialog').getByRole('button', { name: /^theme$/i }).click()
