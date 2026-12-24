@@ -1,6 +1,7 @@
 // Explain as a tree, with the indexes the plan suggests. Both come from the /explain endpoint.
+import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api } from '../../utils/api'
+import { api, ApiError } from '../../utils/api'
 import { copyText } from '../../utils/copy'
 import { Dialog } from '../shell/Dialogs'
 import { Sql } from '../shell/Sql'
@@ -10,12 +11,15 @@ type Node = { depth: number; label: string; cost?: string; rows?: string }
 type Suggestion = { table: string; columns: string[]; sql: string; reason: string }
 type Answer = { statement: string; nodes: Node[]; suggestions?: Suggestion[]; suggestError?: string; indexNote?: string; noSuggestion?: string } // no suggestions field: the engine has none
 
-export function ExplainDialog({ sid, body, onClose, onSql, notify }: { sid: string; body: { Text: string; Current?: boolean; Offset?: number }; onClose: () => void; onSql?: (text: string) => void; notify: (m: string) => void }) {
+// onParams: the statement has parameters without a value (the answer lists them), so the values have to be asked for first
+export function ExplainDialog({ sid, body, onClose, onParams, onSql, notify }: { sid: string; body: Record<string, unknown>; onClose: () => void; onParams: (e: ApiError) => void; onSql?: (text: string) => void; notify: (m: string) => void }) {
   const q = useQuery({ queryKey: ['explain', sid, body], queryFn: () => api<Answer>('POST', `/sessions/${sid}/explain`, body), gcTime: 0, retry: false })
+  const asks = q.error instanceof ApiError && q.error.status === 422 && q.error.body.params ? q.error : null
+  useEffect(() => { if (asks) onParams(asks) }, [asks]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Dialog title="Explain" onClose={onClose}>
-      {q.isLoading && <div className="text-ink-2">Planning…</div>}
-      {q.error && <div className="text-del whitespace-pre-wrap">{msg(q.error)}</div>}
+      {(q.isLoading || asks) && <div className="text-ink-2">Planning…</div>}
+      {q.error && !asks && <div className="text-del whitespace-pre-wrap">{msg(q.error)}</div>}
       {q.data && <>
         <pre><Sql sid={sid} text={q.data.statement} /></pre>
         <div className="font-mono text-small mt-3 max-h-[50vh] overflow-auto overscroll-contain" role="tree" aria-label="Query plan">

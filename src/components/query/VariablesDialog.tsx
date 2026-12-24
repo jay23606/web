@@ -12,7 +12,7 @@ export type Params = { params: string[]; byStatement?: { statement: string; para
 export const PARAM_FORMATS: [string, string][] = [['colon', ':name'], ['dollar', '$name'], ['at', '@name'], ['brace', '${name}'], ['mustache', '{{name}}'], ['question', '? (by position)']]
 
 // format picker: overrides [editor] param_format for this run; changing it asks the server which parameters the text has in that spelling.
-export function VariablesDialog({ sid, asked, init, format: first_fmt, onFormat, onRun, onClose }: { sid: string; asked: Params; init: Record<string, string>; format: string; onFormat: (f: string) => Promise<Params>; onRun: (v: Record<string, string>, format: string) => void; onClose: () => void }) {
+export function VariablesDialog({ sid, asked, verb, init, format: first_fmt, onFormat, onRun, onClose }: { sid: string; asked: Params; verb: 'Run' | 'Explain'; init: Record<string, string>; format: string; onFormat: (f: string) => Promise<Params>; onRun: (v: Record<string, string>, format: string) => void; onClose: () => void }) {
   const [of, setOf] = useState(asked), [format, setFormat] = useState(first_fmt), [err, setErr] = useState('')
   const [vals, setVals] = useState<Record<string, string>>(Object.fromEntries(asked.params.map((n) => [n, init[n] ?? ''])))
   const want = useRef(first_fmt) // the newest format asked for: a slower answer for an older pick is dropped
@@ -32,7 +32,7 @@ export function VariablesDialog({ sid, asked, init, format: first_fmt, onFormat,
         )) : names.map(field)}
         <div className={HINT}>NULL and plain numbers (42, 3.5) are used as they are. Anything else is text, exactly as typed.</div>
         {err && <div className="text-del mt-1">{err}</div>}
-        <div className={ACTIONS}><button type="button" onClick={onClose}>Cancel</button><button type="submit" className="btn-primary" disabled={names.length === 0}>Run</button></div>
+        <div className={ACTIONS}><button type="button" onClick={onClose}>Cancel</button><button type="submit" className="btn-primary" disabled={names.length === 0}>{verb}</button></div>
       </form>
     </Dialog>
   )

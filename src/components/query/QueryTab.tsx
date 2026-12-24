@@ -127,7 +127,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const [json, setJson] = useState(false)
   const [sel, setSel] = useState<string | null>(null)
   const [cell, setCell] = useState<CellTarget | null>(null)
-  const [vars, setVars] = useState<{ asked: Params; body: Record<string, unknown> } | null>(null)
+  const [vars, setVars] = useState<{ asked: Params; body: Record<string, unknown>; explain?: boolean; refused?: string } | null>(null)
   const [dlg, setDlg] = useState<'' | 'export' | 'copyas' | 'cellsas' | 'setvalue' | 'sort'>('')
   const [cmenu, setCmenu] = useState<{ x: number; y: number } | null>(null) // the result cell menu
   const [hmenu, setHmenu] = useState<{ x: number; y: number; col: string } | null>(null) // the column header menu
@@ -161,7 +161,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const pendingTotal = Object.values(pends).reduce((n, p) => n + pendCount(p), 0)
   useEffect(() => { onDirty?.(pendingTotal > 0, pendingTotal) }, [pendingTotal]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onDirty?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
-  const [explain, setExplain] = useState<{ Text: string; Current?: boolean; Offset?: number } | null>(null)
+  const [explain, setExplain] = useState<Record<string, unknown> | null>(null)
   const [pinId] = useState(() => pinIdOf(tabKey)) // kept when the connection is renamed: an open transaction is under this id
   const [pinned, setPinned] = useState(false) // this tab keeps one dedicated connection (BEGIN, SET and temp tables carry over)
   const pinnedRef = useRef(false); pinnedRef.current = pinned
@@ -480,10 +480,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const explainNow = () => {
     const v = view.current; if (!v) return
     if (info.caps.Explain === 'none') return notify(cannot(info.driver, 'explain a statement'))
-    const sel = v.state.selection.main
-    if (!sel.empty) return setExplain({ Text: v.state.sliceDoc(sel.from, sel.to) })
-    const doc = v.state.doc.toString()
-    setExplain({ Text: doc, Current: true, Offset: new TextEncoder().encode(doc.slice(0, sel.head)).length })
+    setExplain(scope(v, false))
   }
   const findInEditor = () => { if (view.current) { view.current.focus(); openSearchPanel(view.current) } }
   const paramsOf = async (body: Record<string, unknown>, format?: string) => api<Params>('POST', '/params', { text: body.text, current: body.current, offset: body.offset, dialect: info.caps.Dialect, session: sid, tab: pinId, paramFormat: format })
@@ -992,10 +989,10 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       {cur && <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${active}`} className="contents" onFocusCapture={noteFocus}><Boundary name="The result" note={KEPT} of={`${active} ${cur.resultId} ${json} ${chart} ${msgView}`}>{resultsView()}</Boundary></div>}
       </>}
       <Boundary name="This dialog" note={KEPT} dialog onClose={() => { setVars(null); setExplain(null); setDlg(''); setPlan(null); setHmenu(null); setCmenu(null) }}>
-      {vars && <VariablesDialog sid={sid} asked={vars.asked} init={savedVars[sid] ?? {}} format={String(ed.ParamFormat || 'colon')} onClose={() => setVars(null)}
+      {vars && <VariablesDialog sid={sid} asked={vars.asked} verb={vars.explain ? 'Explain' : 'Run'} init={savedVars[sid] ?? {}} format={String(ed.ParamFormat || 'colon')} onClose={() => { if (vars.refused) notify(vars.refused); setVars(null) }}
         onFormat={(f) => paramsOf(vars.body, f)}
-        onRun={(v, f) => { savedVars[sid] = { ...savedVars[sid], ...v }; const b = vars.body; setVars(null); send({ ...b, vars: v, paramFormat: f }) }} />}
-      {explain && <ExplainDialog sid={sid} body={explain} onSql={onSql} notify={notify} onClose={() => setExplain(null)} />}
+        onRun={(v, f) => { savedVars[sid] = { ...savedVars[sid], ...v }; const b = vars.body; setVars(null); const filled = { ...b, vars: v, paramFormat: f }; if (vars.explain) setExplain(filled); else send(filled) }} />}
+      {explain && <ExplainDialog sid={sid} body={explain} onParams={(e) => { setExplain(null); setVars({ asked: e.body, body: explain, explain: true, refused: e.body.refused ? e.message : undefined }) }} onSql={onSql} notify={notify} onClose={() => setExplain(null)} />}
       {dlg === 'export' && cur && <ExportDialog sid={sid} dialect={info.caps.Dialect} notify={notify} onClose={() => setDlg('')} source={{ mode: 'query', text: cur.stmt, columns: [], limit, resultId: cur.resultId, loaded: cur.cells.length, cut: cur.truncated }} />}
       {dlg === 'setvalue' && cur?.table && live.length > 0 && <SetValueDialog sid={sid} schema={cur.table.schema} col={cur.columns[Math.min(colRef.current, ids.length - 1)].name} dialect={info.caps.Dialect} onClose={() => setDlg('')} onPick={(v) => { const c = cur.columns[Math.min(colRef.current, ids.length - 1)].name; setDlg(''); change((p) => live.reduce((q, r) => setEdit(q, r.key, c, v), p)) }} />}
       {plan && <PlanDialog sid={sid} plan={plan} onClose={() => setPlan(null)} onApplied={applied} onFailed={failed} />}
