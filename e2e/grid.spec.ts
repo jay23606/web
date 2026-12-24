@@ -16,7 +16,7 @@ const item = (page: Page, name: string) => page.getByRole('treeitem', { name, ex
 
 async function connect(page: Page) {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // frozen, locked, masked, shop
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click() // frozen, locked, masked, shop
   await expect(item(page, 'customers')).toBeVisible()
 }
 
@@ -526,6 +526,32 @@ test('a duplicated row holds the values of the hidden columns too', async ({ pag
   await expect(page.getByText('Changes sent').first()).toBeVisible()
   await runSQL(page, "SELECT group_concat(name || quote(note) || quote(raw) || quote(nil) || age, ' ') AS made FROM (SELECT * FROM people WHERE id > 2 ORDER BY id)")
   await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText("ann42X'01FF'NULL30 bob'second''NULL''e'31")
+})
+
+test('a row duplicated in a query result holds the values of the columns that were not selected', async ({ page }) => {
+  await connect(page)
+  await runSQL(page, "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT, note, raw TEXT, age INT); INSERT INTO team VALUES (1, 'ann', 42, x'01ff', 30), (2, 'bob', 'second', NULL, 31)")
+  await expect(page.getByRole('tablist', { name: 'Results' }).last().getByRole('tab').first()).toBeVisible()
+  await runSQL(page, 'SELECT id, name FROM team ORDER BY id')
+  const grid = page.getByRole('grid', { name: 'Query result' }).last(), duplicate = page.getByRole('button', { name: /^Duplicate/ }).and(page.locator(':visible')).last()
+  for (const v of ['ann', 'bob']) {
+    await grid.getByRole('gridcell', { name: v, exact: true }).first().click()
+    await duplicate.click()
+    await expect(grid.getByRole('gridcell', { name: v, exact: true })).toHaveCount(2)
+  }
+  await expect(page.getByText('Duplicated with note, raw, age, which the result does not show').first()).toBeVisible()
+  await page.getByRole('button', { name: /^(Send|Commit)/ }).and(page.locator(':visible')).last().click()
+  const send = page.getByRole('dialog').getByRole('button', { name: 'Send changes' })
+  if (await send.waitFor({ timeout: 3000 }).then(() => true, () => false)) await send.click()
+  await expect(page.getByText('Changes sent').first()).toBeVisible()
+
+  await page.route('**/whole', (r) => r.fulfill({ status: 500, json: { error: 'connection reset' } })) // nothing is copied when the rest cannot be read
+  await grid.getByRole('gridcell', { name: 'ann', exact: true }).first().click()
+  await duplicate.click()
+  await expect(page.getByText('Not duplicated: connection reset').first()).toBeVisible()
+  await expect(grid.getByRole('gridcell', { name: 'ann', exact: true })).toHaveCount(2)
+  await runSQL(page, "SELECT group_concat(name || quote(note) || quote(raw) || age, ' ') AS made FROM (SELECT * FROM team WHERE id > 2 ORDER BY id)")
+  await expect(page.getByRole('grid', { name: 'Query result' }).last().getByRole('gridcell').first()).toHaveText("ann42X'01FF'30 bob'second'NULL31")
 })
 
 test('a screen reader is told the cell of the cursor, its row and its column', async ({ page }) => {

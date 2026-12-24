@@ -23,7 +23,7 @@ const item = (page: Page, name: string) => page.getByRole('treeitem', { name, ex
 
 async function connect(page: Page, name: string) {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(ORDER.indexOf(name)).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(ORDER.indexOf(name)).click()
   await expect(item(page, 'customers')).toBeVisible()
 }
 
@@ -1216,7 +1216,7 @@ test.describe('layout', () => {
     await expect(page.getByText('4 connections')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Resume' })).toHaveCount(0)
     expect(await page.evaluate(() => sessionStorage.getItem('manydb-open'))).toBe('{}') // forgotten, not just hidden
-    await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(4)
+    await expect(page.getByRole('button', { name: /^Connect to / })).toHaveCount(4)
   })
 })
 

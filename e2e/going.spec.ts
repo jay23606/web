@@ -8,7 +8,7 @@ const row = (page: Page, name: string) => page.locator('[draggable]').filter({ h
 const switcher = (page: Page) => page.getByTitle(/switch connection/).first()
 const shows = async (page: Page, name: string) => { await expect(switcher(page)).toContainText(name); await expect(item(page, 'customers')).toBeVisible() }
 const pick = async (page: Page, name: string | RegExp) => { await switcher(page).click(); await page.getByRole('menuitem', { name }).first().click() }
-const connect = (page: Page, name: string) => row(page, name).getByRole('button', { name: 'Connect', exact: true }).click()
+const connect = (page: Page, name: string) => row(page, name).getByRole('button', { name: /^Connect to / }).click()
 
 async function slow(page: Page, name: string) {
   let go = () => {}, seen = () => {}
@@ -27,7 +27,7 @@ async function again(page: Page, context: BrowserContext, name: string) {
   const second = await context.newPage(), late = await slow(second, name)
   await second.goto(new URL('/', page.url()).href)
   await late.asked
-  await expect(row(second, name).getByRole('button', { name: 'Reopening…' })).toBeVisible()
+  await expect(row(second, name).getByRole('button', { name: /^Reopening / })).toBeVisible()
   return { second, late }
 }
 
@@ -54,7 +54,7 @@ for (const click of [false, true]) test(click ? 'a click on the row that is bein
   const { second, late } = await again(page, context, 'shop')
   let more = 0
   second.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/api/sessions')) more++ })
-  if (click) await row(second, 'shop').getByRole('button', { name: 'Reopening…' }).click()
+  if (click) await row(second, 'shop').getByRole('button', { name: /^Reopening / }).click()
   await late.answer()
   await shows(second, 'shop')
   expect(more).toBe(0) // the one asked for at the start was enough
