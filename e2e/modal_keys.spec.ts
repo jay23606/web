@@ -12,7 +12,7 @@ test.afterEach(async ({ page }) => { // the server holds a limited number of ses
 
 test('no shortcut acts behind a dialog', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(1).click() // locked: its tables do not change
+  await page.getByRole('button', { name: /^Connect to / }).nth(1).click() // locked: its tables do not change
   await item(page, 'customers').click()
   const grid = page.getByRole('grid', { name: 'Table data' }), dialog = page.getByRole('dialog')
   for (const [was, now] of [['Cy', 'Cyd'], ['Ann', 'Anna']]) { // two rows: Discard asks

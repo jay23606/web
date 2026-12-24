@@ -4,7 +4,7 @@ const editors = (page: Page) => page.locator('.cm-content')
 const stored = (page: Page) => page.evaluate(async () => ((await (await fetch('/api/state/tabs?conn=masked')).json()) as { text?: string }[]).map((t) => t.text ?? ''))
 const open = async (page: Page) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(2).click() // masked
+  await page.getByRole('button', { name: /^Connect to / }).nth(2).click() // masked
   await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
 }
 

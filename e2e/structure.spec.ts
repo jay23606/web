@@ -20,7 +20,7 @@ test.afterEach(async ({ page }) => { // the server holds a limited number of ses
 
 test('Reload reads the columns again and asks before it drops a draft; a rename takes the tab along', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // shop, the last by name
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click() // shop, the last by name
   await expect(item(page, 'customers')).toBeVisible()
   await runSQL(page, 'CREATE TABLE moving (id INTEGER PRIMARY KEY, a TEXT)')
   await page.getByRole('button', { name: 'Refresh the list' }).click()
@@ -59,7 +59,7 @@ test('Reload reads the columns again and asks before it drops a draft; a rename 
 
 test('The structure editor by keyboard: the focus stays with what was pressed, moved or added', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await expect(item(page, 'customers')).toBeVisible()
   await button(page, 'New query').first().click()
   await expect(page.locator('.cm-content').last()).toBeFocused() // typing goes into the new tab
@@ -99,7 +99,7 @@ test('The structure editor by keyboard: the focus stays with what was pressed, m
 test('The prefix keys act on the structure draft while it shows, not on the rows staged behind it', async ({ page }) => {
   const press = async (k: string) => { await page.keyboard.press('Control+d'); await page.keyboard.press(k) }
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await expect(item(page, 'customers')).toBeVisible()
   await item(page, 'customers').click()
   await expect(page.getByRole('gridcell', { name: 'Ann', exact: true })).toBeVisible()
@@ -128,7 +128,7 @@ test('The prefix keys act on the structure draft while it shows, not on the rows
 test('a new table starts with a type of the engine, although the list of types arrives after the dialog', async ({ page }) => {
   await page.route('**/datatypes', async (r) => { await new Promise((ok) => setTimeout(ok, 500)); await r.continue() })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click() // shop
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click() // shop
   await expect(item(page, 'customers')).toBeVisible()
   await item(page, 'customers').click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'New table…' }).click()
@@ -143,7 +143,7 @@ test('a new table starts with a type of the engine, although the list of types a
 
 test('A structure change that was saved in part leaves a note on the page until Reload', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await page.getByRole('button', { name: /^Connect to / }).nth(3).click()
   await item(page, 'customers').click()
   await page.getByRole('button', { name: 'View', exact: true }).click()
   await page.getByRole('menuitemradio', { name: 'Structure' }).click()
