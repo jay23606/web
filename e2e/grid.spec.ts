@@ -854,3 +854,59 @@ test('the chart key shows the chart and brings the rows back, with the focus; no
   await expect(grid.locator('[data-rk]')).toHaveCount(1)
   await expect(grid).toBeFocused()
 })
+
+test('a cancelled load leaves the rows of before, and what was asked for can be loaded again', async ({ page }) => {
+  const asked: string[] = []
+  let hold = false
+  await page.route(/\/rows$/, async (r) => {
+    asked.push(JSON.stringify(r.request().postDataJSON().filters.Filters.map((f: { Value: string }) => f.Value)))
+    if (!hold) return r.continue()
+  })
+  await page.route(/\/processes$/, (r) => r.fulfill({ json: { supported: false } }))
+  const cancel = async () => { await page.keyboard.press('Control+d'); await page.keyboard.press('Alt+x') }
+  const grid = page.getByRole('grid').last(), note = page.getByText('The load was cancelled.')
+  await connect(page)
+  // the first load of a table: nothing to go back to
+  hold = true
+  await item(page, 'customers').click()
+  await expect.poll(() => asked.length).toBe(1)
+  await cancel()
+  await expect(note).toBeVisible()
+  await expect(page.getByText(/signal is aborted/)).toHaveCount(0)
+  hold = false
+  await page.getByRole('button', { name: 'Load again' }).click()
+  await expect(grid.locator('[data-rk]')).toHaveCount(4)
+  await expect(note).toHaveCount(0)
+  // a filter: the rows stay and can be edited, the typed filter stays in the bar
+  if (!(await page.getByRole('group', { name: 'Filters' }).count())) await page.getByRole('button', { name: /^Filter/ }).first().click()
+  const value = page.getByRole('textbox', { name: 'Filter value' })
+  hold = true
+  await value.fill('3'); await value.press('Enter')
+  await expect.poll(() => asked.at(-1)).toBe('["3"]')
+  await cancel()
+  await expect(note).toBeVisible()
+  await expect(grid.locator('[data-rk]')).toHaveCount(4)
+  await expect(value).toHaveValue('3')
+  const n = asked.length
+  await page.waitForTimeout(300)
+  expect(asked.length).toBe(n) // going back reads nothing
+  await cell(grid, 0, 1).dblclick()
+  await expect(grid.locator('input, textarea').first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  hold = false
+  await value.press('Enter') // Apply, with the filter as it is
+  await expect(grid.locator('[data-rk]')).toHaveCount(1)
+  await expect(note).toHaveCount(0)
+  // a reload that is cancelled: the same filter, applied again
+  hold = true
+  await page.keyboard.press('Control+d'); await page.keyboard.press('r')
+  await expect.poll(() => asked.length).toBe(n + 2)
+  await cancel()
+  await expect(note).toBeVisible()
+  await expect(grid.locator('[data-rk]')).toHaveCount(1)
+  hold = false
+  await page.getByRole('button', { name: 'Load again' }).click()
+  await expect.poll(() => asked.length).toBe(n + 3)
+  await expect(note).toHaveCount(0)
+  await expect(grid.locator('[data-rk]')).toHaveCount(1)
+})
