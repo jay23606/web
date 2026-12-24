@@ -144,6 +144,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const [find, setFind] = useState<FindState | null>(null) // the results find / replace bar; null = closed
   const [focusCell, setFocusCell] = useState<{ row: string; col: number; n: number } | null>(null)
   const focusN = useRef(0)
+  const goTo = (key: string, col = Math.max(0, Math.min(colRef.current, ids.length - 1))) => { setSel(key); setFocusCell({ row: key, col, n: ++focusN.current }) } // the grid shows the row and drops the shift-selected rectangle, as for an arrow key
   // pending changes of the editable results, by resultId (a re-run gets a new id). hist is the undo stack: the state before each change; undone is the redo stack.
   const [pends, setPends] = useState<Record<string, Pend>>({})
   const pendsRef = useRef(pends); pendsRef.current = pends
@@ -581,7 +582,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     if (c >= cur.columns.length) { c = 0; r++ } else if (c < 0) { c = cur.columns.length - 1; r-- }
     const row = gridRows[r]
     if (!row) return
-    setSel(row.key); setFocusCell({ row: row.key, col: c, n: ++focusN.current })
+    goTo(row.key, c)
     setCell({ row: row.key, col: ids[c], readOnly: !canEdit || row.state === 'deleted' })
   }
 
@@ -733,7 +734,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
   const record = () => { hist.current.push({ id: rid, p: P }); undone.current = undone.current.filter((h) => h.id !== rid) } // a new change ends the redo chain
   const change = (f: (p: Pend) => Pend) => { record(); setPends((m) => ({ ...m, [rid]: f(m[rid] ?? emptyPend()) })) }
   const onEditCell = (key: string, col: string, v: Val) => change((p) => setEdit(p, key, col, v))
-  const addRow = () => { if (!canEdit) return; const id = nextId.current++; change((p) => ({ ...p, inserts: [...p.inserts, { id, vals: {} }] })); setSel('n' + id) }
+  const addRow = () => { if (!canEdit) return; const id = nextId.current++; change((p) => ({ ...p, inserts: [...p.inserts, { id, vals: {} }] })); goTo('n' + id) }
   // the row actions cover the shift-selected rows, else the cursor row; each is one undo step
   const picked = selectedRows(gridRows, cursor.range, sel), live = picked.filter((r) => r.state !== 'deleted')
   const keepRows = picked.length > 0 && !live.length
@@ -743,7 +744,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
       const { like, from } = r.state === 'new' ? P.inserts.find((n) => 'n' + n.id === r.key)! : { like: cur?.docs?.[rowNo(r.key)], from: r.key }
       return { id: nextId.current++, like, from, vals: r.state === 'new' ? { ...edited[r.key] } : dupVals(curCols, r.cells, edited[r.key], show, like) }
     })
-    change((p) => ({ ...p, inserts: [...p.inserts, ...add] })); setSel('n' + add[0].id)
+    change((p) => ({ ...p, inserts: [...p.inserts, ...add] })); goTo('n' + add[0].id)
   }
   const delRows = () => {
     if (!canEdit || !picked.length) return notify('Select a row first')
@@ -819,7 +820,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const at = Math.max(0, gridRows.findIndex((r) => r.key === sel))
     const hit = findCell((r, c) => cellVal(gridRows[r], c), gridRows.length, ids, f, { r: at, c: Math.min(colRef.current, ids.length - 1) }, dir)
     if (!hit) return notify(`"${f.text}" is not in the loaded rows`)
-    setSel(gridRows[hit.r].key); setFocusCell({ row: gridRows[hit.r].key, col: hit.c, n: ++focusN.current })
+    goTo(gridRows[hit.r].key, hit.c)
   }
   const replaceCell = (r: GridRow, ci: number, f: FindState, into: Pend) => {
     if (r.state === 'deleted') return null

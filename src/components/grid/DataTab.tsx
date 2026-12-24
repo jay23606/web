@@ -359,7 +359,9 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     return cur.Desc ? rest : [...rest, { Column: col, Desc: true }]
   })())
 
-  const addRow = () => { record(); const id = nextId.current++; setInserts((l) => [...l, { id, vals: {} }]); setSelected('n' + id); setFocusCell({ row: 'n' + id, col: Math.max(0, res?.columns.findIndex((c) => !c.pk) ?? 0), n: ++focusN.current }) } // the grid scrolls to the new row
+  // the cursor goes to a row as an arrow key takes it there: the grid shows the row and drops the shift-selected rectangle. setSelected alone does neither
+  const goTo = (key: string, col = cc()) => { setSelected(key); setFocusCell({ row: key, col, n: ++focusN.current }) }
+  const addRow = () => { record(); const id = nextId.current++; setInserts((l) => [...l, { id, vals: {} }]); goTo('n' + id, Math.max(0, res?.columns.findIndex((c) => !c.pk) ?? 0)) }
   // the row actions cover the shift-selected rows, else the cursor row
   useEffect(() => { setMarked((m) => (m.size ? new Set() : m)) }, [rowsQ.data])
   const picked = selectedRows(rows, cursor.range, selected, marked), keepRows = picked.length > 0 && picked.every((r) => r.state === 'deleted')
@@ -384,7 +386,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
       const { like, from } = r.state === 'new' ? inserts.find((n) => 'n' + n.id === r.key)! : { like: w?.like ?? res.docs?.[rowIdx(r.key)], from: r.key }
       return { id: nextId.current++, like, from, vals: r.state === 'new' ? { ...editedAll[r.key] } : { ...dupVals(res.columns, r.cells, editedAll[r.key], show, like), ...w?.vals } }
     })
-    setInserts((l) => [...l, ...add]); setSelected('n' + add[0].id)
+    setInserts((l) => [...l, ...add]); goTo('n' + add[0].id)
   }
   const del = () => {
     if (!picked.length) return
@@ -526,7 +528,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     if (c >= res.columns.length) { c = 0; r++ } else if (c < 0) { c = res.columns.length - 1; r-- }
     const row = rows[r]
     if (!row) return
-    setSelected(row.key); setFocusCell({ row: row.key, col: c, n: ++focusN.current })
+    goTo(row.key, c)
     setCell({ row: row.key, col: res.columns[c].name, readOnly: !res.editable || stale || row.state === 'deleted' })
   }
   const clipRows = async () => { // clipboard text -> rows of cells
@@ -538,7 +540,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     const lines = withoutHeader(await clipRows(), res.columns.map((c) => c.name)); if (!lines.length) return
     record()
     const made = lines.map((cells) => { const id = nextId.current++; return { id, vals: Object.fromEntries(cells.slice(0, res.columns.length).map((v, i) => [res.columns[i].name, asVal(v)])) } })
-    setInserts((l) => [...l, ...made]); setSelected('n' + made[made.length - 1].id)
+    setInserts((l) => [...l, ...made]); goTo('n' + made[made.length - 1].id)
     notify(`Pasted ${made.length} row${made.length === 1 ? '' : 's'}`)
   }
   async function pasteCells() {
@@ -567,7 +569,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     const at = Math.max(0, rows.findIndex((r) => r.key === selected))
     const hit = findNext((r, c) => cellValue(rows[r], c), rows.length, colNames2, f, { r: at, c: cc() }, dir)
     if (!hit) return notify(`"${f.text}" is not in the loaded rows`)
-    setSelected(rows[hit.r].key); setFocusCell({ row: rows[hit.r].key, col: hit.c, n: ++focusN.current })
+    goTo(rows[hit.r].key, hit.c)
   }
   const replaceCell = (r: GridRow, ci: number, f: FindState) => {
     if (r.state === 'deleted' || !res) return false
@@ -620,7 +622,7 @@ export function DataTab({ sid, info, meta, obj, notify, active, initFilters, ini
     next_page: () => { if (hasNext) change<number>(setOffset)(offset + page) },
     prev_page: () => { if (offset > 0) change<number>(setOffset)(Math.max(0, offset - page)) },
     find: () => { if (view === 'data') openFind() }, find_next: () => stepFind(1), find_prev: () => stepFind(-1),
-    first_row: () => rows[0] && setSelected(rows[0].key), last_row: () => rows.length && setSelected(rows[rows.length - 1].key),
+    first_row: () => rows[0] && goTo(rows[0].key), last_row: () => rows.length && goTo(rows[rows.length - 1].key),
     count_exact: () => setExact(true), show_data: () => setView('data'), show_structure: () => setView('structure'),
     show_json: () => info.caps.Document && setView('json'),
     bulk_update: () => { if (info.caps.NoEdit || info.caps.NoBulkUpdate) return notify(cannot(info.driver, 'update rows in bulk')); if (!rowsQ.data?.editable) return notify(readOnlyWhy); if (!hasActive) return notify('Add a filter first: a bulk update needs one'); setDlg('bulk') },
