@@ -562,3 +562,30 @@ test('a sort the server refuses leaves the rows as they were, and a saved one do
     await page.unrouteAll({ behavior: 'ignoreErrors' })
   }
 })
+
+test('in forced colours the cursor, a changed cell, the open tab and table, and the highlighted entry can be told apart', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' })
+  await connect(page)
+  await item(page, 'customers').click()
+  const grid = page.getByRole('grid', { name: 'Table data' }), staged = page.getByRole('region', { name: 'Staged changes' })
+  const line = (l: Locator) => l.evaluate((el) => { const s = getComputedStyle(el); return s.outlineStyle + ' ' + s.outlineWidth })
+  await cell(grid, 0, 1).click()
+  await page.keyboard.press('ArrowRight')
+  expect(await line(cell(grid, 0, 2))).toBe('solid 3px') // the cursor
+  expect(await line(cell(grid, 0, 1))).toBe('dashed 1px') // its row
+  expect(await line(cell(grid, 1, 2))).toMatch(/^none/)
+  await cell(grid, 2, 3).dblclick()
+  await page.getByRole('dialog').getByRole('textbox').fill('Bergen')
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(cell(grid, 2, 3)).toHaveCSS('text-decoration-line', 'underline')
+  await expect(cell(grid, 1, 3)).toHaveCSS('text-decoration-line', 'none')
+  expect(await line(page.locator('[data-tabbar] > [aria-selected=true]'))).toBe('solid 2px')
+  expect(await line(item(page, 'customers'))).toBe('solid 2px')
+  expect(await line(item(page, 'orders'))).toMatch(/^none/)
+  await page.getByRole('button', { name: /Open anything/ }).first().click()
+  await page.keyboard.press('ArrowDown')
+  expect(await line(page.getByRole('option', { selected: true }))).toBe('solid 2px')
+  expect(await line(page.getByRole('option', { selected: false }).first())).toMatch(/^none/)
+  await page.keyboard.press('Escape')
+  await staged.getByRole('button', { name: 'Undo' }).click()
+})
