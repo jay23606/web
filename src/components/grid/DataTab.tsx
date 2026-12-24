@@ -63,7 +63,7 @@ const KEPT = 'Your unsent changes to the rows are kept.' // they are state of th
 export function DataTab({ sid, info, meta, obj, notify, active, initFilters, initView, carry, onHold, onFollow, onDirty, onFilters, onSql, onRenamed }: { carry?: string; onHold?: (get: () => Carried | null) => void; onSql?: (sql: string) => void; onRenamed?: (name: string) => void; sid: string; info: SessionInfo; meta: Meta; obj: ObjRef; notify: (m: string) => void; active?: boolean; initFilters?: FilterSet; initView?: View; onFollow?: (ref: ObjRef, f: FilterSet) => void; onDirty?: (dirty: boolean, lost?: number) => void; onFilters?: (f: FilterSet) => void }) {
   const base = `/sessions/${sid}`
   const refQ = qs({ schema: obj.Schema, name: obj.Name, kind: obj.Kind })
-  const stateQ = qs({ conn: info.name, db: info.database, table: recentKey(obj) })
+  const stateQ = qs({ session: sid, conn: info.name, db: info.database, table: recentKey(obj) })
 
   const [view, setViewNow] = useState<View>(initView ?? 'data')
   const [carried] = useState(() => carriedOf(carry)) // unsent changes from before a reconnect, with the page they belong to

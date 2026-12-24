@@ -40,7 +40,7 @@ export function BackupDialog({ sid, info, restore, onClose, notify }: { sid: str
   }, [common.data, common.isPlaceholderData])
   const [job, setJob] = useState<{ id: string; data: Job } | null>(null)
   // what was chosen last time on this connection (remembered by the server, shared with the terminal UI)
-  const last = useQuery({ queryKey: ['backup-options', info.name], queryFn: () => api<{ options: Record<string, string> }>('GET', '/state/backup-options' + qs({ conn: info.name })), gcTime: 0 })
+  const last = useQuery({ queryKey: ['backup-options', info.name], queryFn: () => api<{ options: Record<string, string> }>('GET', '/state/backup-options' + qs({ conn: info.name, session: sid })), gcTime: 0 })
   const used = useRef(false)
   useEffect(() => {
     const o = last.data?.options; if (!o || used.current) return

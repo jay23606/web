@@ -319,7 +319,7 @@ export function QueryTab({ built, onBuild, sid, info, meta, initial, notify, sho
     const doc = v.state.doc
     return (await api<[number, number][]>('POST', '/split', { text: doc.toString(), dialect: info.caps.Dialect })).map(([a, b]) => ({ from: doc.lineAt(a).to, to: b, text: doc.sliceString(a, b) })) // one-line statements get an empty range (from >= to) to keep indexes aligned
   }
-  const foldKeyQ = `?key=${encodeURIComponent(tabKey)}`
+  const foldKeyQ = qs({ key: tabKey, session: sid })
   const saveFolds = (v: EditorView, rs: { from: number; to: number; text: string }[]) => {
     const idx: number[] = [], hashes: string[] = []
     rs.forEach((x, k) => foldedRanges(v.state).between(x.from, x.from, (a) => { if (a === x.from) { idx.push(k); hashes.push(stmtHash(x.text)) } }))
