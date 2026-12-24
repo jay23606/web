@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 // The object list of the sidebar over schemas of many sizes. The engine is the real one; only what the list is made of
 // (objects, columns, pins, recents, settings) is answered here, so a schema of 20,000 tables needs no database.
 type Obj = { Schema: string; Name: string; Kind: string; Detail: string }
-type Given = { objects: Obj[]; pinned?: string[]; recent?: string[]; sidebar?: Record<string, unknown>; caps?: Record<string, unknown> }
+type Given = { objects: Obj[]; pinned?: string[]; recent?: string[]; sidebar?: Record<string, unknown>; caps?: Record<string, unknown>; refused?: Record<string, string>; schemaFixed?: boolean }
 
 test.afterEach(async ({ page }) => { // the server holds a limited number of sessions
   await page.unrouteAll({ behavior: 'ignoreErrors' })
@@ -25,7 +25,7 @@ const inView = async (page: Page, l: Locator) => { const a = (await tree(page).b
 
 async function open(page: Page, given: Given) {
   await page.route('**/api/meta', async (r) => { const a = await r.fetch(), m = await a.json(); Object.assign(m.config.sidebar, given.sidebar); await r.fulfill({ response: a, json: m }) })
-  if (given.caps) await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) Object.assign(s.caps, given.caps); await r.fulfill({ response: a, json: s }) })
+  if (given.caps) await page.route(/\/api\/sessions(\/[^/?]+)?$/, async (r) => { const a = await r.fetch(); if (r.request().method() === 'DELETE' || !a.ok()) return r.fulfill({ response: a }); const s = await a.json(); if (s.caps) { Object.assign(s.caps, given.caps); s.refused = given.refused ?? s.refused; s.schemaFixed = given.schemaFixed } await r.fulfill({ response: a, json: s }) })
   await page.route(/\/api\/sessions\/[^/]+\/objects(\?|$)/, (r) => r.fulfill({ json: given.objects }))
   await page.route(/\/object\/columns\?/, (r) => r.fulfill({ json: Array.from({ length: 10 }, (_, i) => ({ Name: `col_${i}`, Type: 'text', PK: i === 0 })) }))
   await page.route(/\/api\/state\/shortcuts/, (r) => r.fulfill({ json: { pinned: given.pinned ?? [], recent: given.recent ?? [] } }))
@@ -285,12 +285,31 @@ test('the list keeps its place through a narrow window, the phone overlay and an
 })
 
 test('on Oracle the New schema key says that a schema is a user', async ({ page }) => {
-  await open(page, { objects: [{ Schema: 'QA', Name: 'items', Kind: 'table', Detail: '' }], caps: { Dialect: 'oracle', Schemas: true, NoSchemaDDL: true } })
+  await open(page, { objects: [{ Schema: 'QA', Name: 'items', Kind: 'table', Detail: '' }], caps: { Dialect: 'oracle', Schemas: true, NoSchemaDDL: true }, refused: { new_schema: 'an Oracle schema is a user: use CREATE USER / DROP USER in the SQL editor' } })
   await item(page, 'items').focus()
   await page.keyboard.press('Control+d')
   await page.keyboard.press('Alt+n')
   await expect(page.getByText('an Oracle schema is a user: use CREATE USER / DROP USER in the SQL editor')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('New schema and Drop schema work wherever the engine has them, not only on PostgreSQL', async ({ page }) => {
+  await page.route(/\/schemas$/, (r) => r.fulfill({ json: { schemas: ['main', 'extra'], current: 'main' } }))
+  const sent: unknown[] = []
+  await page.route(/\/plan\/admin$/, (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ status: 400, json: { error: 'played' } }) })
+  await open(page, { objects: [{ Schema: 'main', Name: 'items', Kind: 'table', Detail: '' }], caps: { Dialect: 'duckdb', Schemas: true }, refused: {}, schemaFixed: true })
+  await item(page, 'items').focus()
+  await page.keyboard.press('Control+d')
+  await page.keyboard.press('Alt+n')
+  await page.keyboard.insertText('fresh'); await page.keyboard.press('Enter')
+  await expect.poll(() => sent.length).toBe(1)
+  expect(sent[0]).toMatchObject({ Op: 'create_schema', Ref: { Schema: 'fresh' } })
+  // DuckDB's session stays in its schema: the list alone goes to another one
+  const asked = page.waitForRequest(/\/objects\?schema=extra/)
+  await page.getByLabel('Schema', { exact: true }).click()
+  await page.getByRole('menuitemradio', { name: 'extra' }).click()
+  await asked
+  await expect(page.getByLabel('Schema', { exact: true })).toContainText('extra')
 })
 
 test('Delete, Truncate and Mark by key act on the row with the focus, not on the one clicked before', async ({ page }) => {

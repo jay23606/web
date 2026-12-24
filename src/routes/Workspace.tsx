@@ -33,7 +33,7 @@ import type { Publishing } from '../components/admin/SharedDialog'
 import type { PluginCtx } from '../components/admin/PluginsDialog'
 import { SearchDialog } from '../components/tools/SearchDialog'
 import { AssistantTab, AuditDialog, BackupDialog, BuilderTab, DataDiffDialog, DiagramTab, McpDialog, MetricsTab, PluginsDialog, ProcessDialog, PublishDialog, SchedulesDialog, SchemaDiffDialog, SettingsDialog, SharedDialog, UsersDialog } from '../components/parts'
-import { Logo, cannot } from '../components/shell/Logo'
+import { Logo } from '../components/shell/Logo'
 import { Select } from '../components/shell/Select'
 import { Sql } from '../components/shell/Sql'
 import { Layer, MENU, at as place, menuKeys, useReturnFocus } from '../components/shell/Layer'
@@ -441,7 +441,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   const newQuery = (text = '', autorun = false, q?: SavedRef, back?: boolean) => {
     const id = addTab({ kind: 'query', n: ++queries.current, text, autorun, fresh: true, back, ...(q && { name: q.Name, saved: { Path: q.Path, Name: q.Name, Folder: q.Folder, Shared: q.Shared } }) }); texts.current[id] = text
   }
-  const openBuilder = (first?: ObjRef) => { if (i.caps.QueryBuilder) addTab({ kind: 'builder', first }); else notify('The query builder needs an engine with SQL joins') }
+  const openBuilder = (first?: ObjRef) => addTab({ kind: 'builder', first })
   const openPage = (kind: 'diagram' | 'metrics' | 'assistant', focusOn?: ObjRef) => {
     const ex = tabs.find((t) => t.kind === kind)
     if (ex) { toPane(ex.pane); setActive(ex.pane, ex.id); if (kind === 'diagram') setTabs((l) => l.map((x) => (x.id === ex.id ? { ...x, focus: focusOn } as Tab : x))) } else addTab(kind === 'diagram' ? { kind, focus: focusOn } : { kind })
@@ -500,6 +500,11 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
   // not there any more, so neither is anything to send to it. The answer is what the toast adds to "Changes sent".
   const afterPlan = (then: Plan['then']): string => {
     if (!then) return ''
+    if (then.droppedSchema !== undefined && then.droppedSchema === i.schema && !i.schemaFixed) // the open schema is gone: public, else the first other one, as in the terminal
+      void api<{ schemas: string[] | null }>('GET', `/sessions/${sid}/schemas`).then(({ schemas }) => {
+        const left = (schemas ?? []).filter((s) => s !== then.droppedSchema), next = left.includes('public') ? 'public' : left[0]
+        return next === undefined ? undefined : switchSchema(sid, next).then((x) => qc.setQueryData(['session', sid], x))
+      }).catch((e) => notify(e instanceof Error ? e.message : String(e)))
     if (then.renamed) { const [o, name] = then.renamed; setTabs((l) => l.map((t) => (t.kind === 'table' && sameRef(t.obj, o) ? { ...t, obj: { ...t.obj, Name: name } } : t))); return '' }
     const gone = (t: Tab) => t.kind === 'table' && (then.droppedSchema !== undefined ? t.obj.Schema === then.droppedSchema : !!then.dropped?.some((o) => sameRef(o, t.obj)))
     const out = tabs.filter(gone)
@@ -747,6 +752,8 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
     const go = (j: number) => mine.length && setActive(p, mine[(j + mine.length) % mine.length].id)
     const n = /^tab_(\d)$/.exec(action)
     if (action.startsWith('plugin:')) return pluginRun.current(action.slice(7))
+    const no = i.refused?.[action]
+    if (no && !(action === 'process_list' && inflightCount() > 0)) return notify(no) // that key also cancels what runs
     switch (action) {
       case 'help': return setHelp(true)
       case 'reconnect': if (isSending(sid)) return notify(SENDING); return void confirm(`Reconnect to ${i.name}?`, reconnectText(tabs.reduce((n, t) => n + pendCount(holds.current[t.id]?.()?.pend), 0), tabs.reduce((n, t) => n + (lost.current[t.id] ?? 0), 0), tabs.some((t) => txOpen.current[t.id]), stopsText(statementRuns(), jobs.running)), 'Reconnect').then((ok) => { if (ok) reconnect() })
@@ -793,9 +800,9 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
       case 'new_session': setAskDb(sid); return setSwitcher(true)
       case 'search_in_database': return setTool('search')
       case 'process_list': return inflightCount() > 0 ? cancelQueries() : setTool('procs') // the same key: cancel while something runs, the process list otherwise
-      case 'schema_diff': return i.caps.NoDesign ? notify(cannot(i.driver, 'change tables')) : setTool('schemadiff')
+      case 'schema_diff': return setTool('schemadiff')
       case 'data_diff': return setTool('datadiff')
-      case 'fake_rows': { if (i.caps.NoEdit) return notify(cannot(i.driver, 'add rows')); const t = tabs.find((x) => x.id === active); return t?.kind === 'table' ? setFake(t.obj) : notify('Open a table first: fake data fills the table of the current tab') }
+      case 'fake_rows': { const t = tabs.find((x) => x.id === active); return t?.kind === 'table' ? setFake(t.obj) : notify('Open a table first: fake data fills the table of the current tab') }
       case 'mcp_log': return setTool('mcp')
       case 'schedules': return setTool('schedules')
       case 'audit_log': return setTool('audit')
@@ -808,7 +815,7 @@ export function Workspace({ sid, target }: { sid: string; target?: Target }) {
         return action === 'notebook' ? setNotebook({ text, title: tabText(t) }) : setPublishing({ title: 'Publish this notebook', name: tabText(t), folder: 'notebooks', text })
       }
       case 'clear_console': return void api('DELETE', '/console').then(() => { qc.invalidateQueries({ queryKey: ['console'] }); notify('Console cleared') }, (e) => notify(String(e.message ?? e)))
-      case 'users': return i.caps.Users ? setTool('users') : notify(`user management is not supported by ${i.driver}`)
+      case 'users': return setTool('users')
       case 'backup': return setTool('backup')
       case 'restore': return setTool('restore')
       case 'plugins': return onPlugin()

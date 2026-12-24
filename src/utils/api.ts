@@ -221,6 +221,8 @@ export type SessionInfo = {
   id: string; name: string; driver: string; caps: Caps; serverInfo: string; database: string; schema: string
   level: string; levelLabel: string; rowLimit: number; color: string; tag: string; encoding?: string
   readOnly?: boolean; open?: OpenTarget | null; pinnable?: boolean
+  schemaFixed?: boolean // the session cannot change its schema: the sidebar shows another one by itself
+  refused?: Record<string, string> // menus.Refused: the actions this connection has no use for, and what to say instead (the terminal says the same)
   host?: string; port?: number; user?: string; sslMode?: string; ssh?: boolean
   place?: string // a mark of the server, account or file the connection leads to; equal marks = the same place
 }
