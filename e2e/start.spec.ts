@@ -184,3 +184,25 @@ test('a number of config.toml that the server had to change is said until it is 
   await toast.getByRole('button', { name: 'Dismiss' }).click()
   await expect(toast).toBeHidden()
 })
+
+test('a connection that does not open says what to check, and shows the error itself when there is no such sentence', async ({ page }) => {
+  let json: Record<string, string> = { error: 'connect shop: WRONGPASS invalid username-password pair', advice: 'The user name or password was not accepted.' }
+  await page.route(/\/api\/(sessions|connections\/test)$/, (r) => r.fulfill({ status: 400, json }))
+  await page.goto('/')
+  const connect = page.getByRole('button', { name: 'Connect', exact: true }).first(), box = page.getByRole('alert')
+  await connect.click()
+  await expect(box.getByText('The user name or password was not accepted.')).toBeVisible()
+  await expect(box.getByText(/WRONGPASS/)).toBeHidden()
+  await box.getByText('Technical details').click()
+  await expect(box.getByText(/WRONGPASS/)).toBeVisible()
+  await box.getByRole('button', { name: 'Edit connection…' }).click()
+  const form = page.getByRole('dialog')
+  await form.getByRole('button', { name: 'Test', exact: true }).click()
+  await expect(form.getByText('The user name or password was not accepted.')).toBeVisible()
+  await expect(form.getByText(/WRONGPASS/)).toBeVisible()
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click()
+  json = { error: 'connect shop: something odd' }
+  await connect.click()
+  await expect(box.getByText('connect shop: something odd')).toBeVisible()
+  await expect(box.getByText('Technical details')).toHaveCount(0)
+})

@@ -200,7 +200,9 @@ html[data-theme-switch] *, html[data-theme-switch] ::before, html[data-theme-swi
   [role='grid']:focus-visible { outline: 1px solid Highlight; outline-offset: -1px; }
   [role='gridcell'][data-selected] { outline: 1px dashed Highlight; outline-offset: -1px; }
   [role='gridcell'][aria-selected='true'] { outline: 3px solid Highlight; outline-offset: -3px; }
-  [role='gridcell'][data-edited] { text-decoration: underline 2px; text-underline-offset: 3px; }
+  [role='gridcell'][data-edited], [data-ctx='detail'] [data-edited] [data-value] { text-decoration: underline 2px; text-underline-offset: 3px; }
+  /* the row details: the field of the cursor's cell */
+  [data-ctx='detail'] [aria-current='true'] { outline: 2px solid Highlight; outline-offset: -2px; }
   /* the dot of a tab with unsent changes */
   .bg-current { background-color: CanvasText; }
 }

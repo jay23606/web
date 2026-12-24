@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { PRESETS, onAccent, onNotice } from '../src/utils/theme.ts'
+import { PRESETS, onAccent, onNotice, themeStyle } from '../src/utils/theme.ts'
 
 const lum = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i], 0)
 const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
@@ -47,4 +47,10 @@ test('#256: a message can be read on the notification_bg of any theme', () => {
   assert.equal(onNotice({ fg: '#ffffff' }), undefined, 'no notification_bg: the bar has the text colour, the message the canvas')
   assert.equal(onNotice(null), undefined)
   assert.equal(on('teal'), 'var(--ink)', 'a colour that cannot be worked out')
+})
+
+test('manydb/engine#684: text in the accent takes the shade the theme has for it, and the accent where it has none', () => {
+  const of = (Colors) => themeStyle({ Name: 'light', Colors })
+  assert.equal(of({ accent: '#56949f', accent_text: '#427179' })['--accent-ink'], '#427179')
+  assert.equal(of({ accent: '#56949f' })['--accent-ink'], undefined, 'the stylesheet: var(--accent)')
 })
