@@ -24,7 +24,7 @@ export function VariablesDialog({ names: first, init, format: first_fmt, onForma
         {names.map((n, i) => (
           <div key={n} className={ROW}><label className={`${LABEL} font-mono text-small truncate`} title={n}>{n}</label><input autoFocus={i === 0} className={FIELD} aria-label={n} value={vals[n] ?? ''} onChange={(e) => setVals({ ...vals, [n]: e.target.value })} /></div>
         ))}
-        <div className={HINT}>Numbers and NULL are used as they are; anything else is quoted.</div>
+        <div className={HINT}>NULL and plain numbers (42, 3.5) are used as they are. Anything else is text, exactly as typed.</div>
         {err && <div className="text-del mt-1">{err}</div>}
         <div className={ACTIONS}><button type="button" onClick={onClose}>Cancel</button><button type="submit" className="btn-primary" disabled={names.length === 0}>Run</button></div>
       </form>
