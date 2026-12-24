@@ -160,3 +160,11 @@ export function planBody(resultId: string | undefined, columns: Col[], cells: (s
     ...insertsBody(p.inserts, rowNo),
   }
 }
+
+// The actions that read or change the rows of a grid; the terminal has the same list (onRows in internal/ui/workspace.go).
+const ON_ROWS = new Set(['add_row', 'duplicate_rows', 'delete_rows', 'set_value', 'paste_rows', 'paste_cells', 'copy_rows', 'copy_cells', 'copy_rows_as', 'copy_cells_as', 'copy_column',
+  'column_menu', 'quick_look', 'find', 'undo', 'redo', 'commit', 'discard'])
+// rowsAway refuses such an action while something else is shown in place of the rows (away, "" = the rows are there): it would copy or
+// change a row that nobody sees. preview shows the SQL, so it stays. back is the button or the choice that shows the rows again.
+export const rowsAway = (action: string, away: string, back: string, pending: number) =>
+  away && ON_ROWS.has(action) && (pending > 0 || (action !== 'commit' && action !== 'discard')) ? `The ${away} is shown, not the rows: ${back} goes back to them` : ''
