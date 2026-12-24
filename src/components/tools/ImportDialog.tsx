@@ -36,6 +36,7 @@ export function withPicked(auto: Record<string, string>, picked: Record<string, 
   return { mapping: Object.fromEntries(Object.keys(auto).map((c) => [c, Object.hasOwn(picked, c) && ok(c) ? picked[c] : auto[c]])), lost: Object.keys(picked).filter((c) => !ok(c)) }
 }
 
+const FILES = /\.(csv|tsv|txt|json|sql|parquet|pq|gz)$/i
 const sourceOf = (file: string) => (/\.json(\.gz)?$/i.test(file) ? 'json' : /\.sql(\.gz)?$/i.test(file) ? 'sql' : /\.(parquet|pq)$/i.test(file) ? 'parquet' : 'csv')
 
 // `file` starts the dialog with a file dropped on the table (the drop zones live in the grid and the sidebar).
@@ -92,6 +93,18 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
     if (!f) return
     setFileName(f.name); setSource(sourceOf(f.name)); setFile(f); setPicks({})
   }
+  // a file dropped anywhere on the dialog is as good as one picked in its field, and nothing behind the dialog hears of it
+  const field = useRef<HTMLInputElement>(null)
+  const overFile = (e: React.DragEvent) => { if (!e.dataTransfer.types.includes('Files')) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = running ? 'none' : 'copy' }
+  const dropFile = (e: React.DragEvent) => {
+    const f = e.dataTransfer.files?.[0]
+    if (!f) return
+    e.preventDefault(); e.stopPropagation()
+    if (running) return
+    if (!FILES.test(f.name)) return setErr('Drop a CSV, JSON, SQL or Parquet file')
+    const one = new DataTransfer(); one.items.add(f); if (field.current) field.current.files = one.files // the field shows its name
+    setErr(''); pick(f)
+  }
   const start = async (confirmed: boolean) => {
     if (startingRef.current) return
     startingRef.current = true; setStarting(true); setJobId(''); setJob(null)
@@ -126,9 +139,9 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
   const noRows = !!prev && source !== 'sql' && !create && !prev.rows.length
   const ready = !!prev && mapped && !noRows && (!create || !!newName.trim())
 
-  return (
+  return (<div className="contents" onDragOver={overFile} onDrop={dropFile}>
     <Dialog title={`Import into ${ref.Name}`} onClose={() => !running && onClose()}>
-      <div className={ROW}><span className={LABEL} aria-hidden>File</span><input className={FIELD} type="file" aria-label="File" accept=".csv,.tsv,.json,.sql,.parquet,.pq,.gz,text/*" onChange={(e) => pick(e.target.files?.[0])} /></div>
+      <div className={ROW}><span className={LABEL} aria-hidden>File</span><input ref={field} className={FIELD} type="file" aria-label="File" accept=".csv,.tsv,.json,.sql,.parquet,.pq,.gz,text/*" onChange={(e) => pick(e.target.files?.[0])} /></div>
       {file && <>
         <div className={ROW}><span className={LABEL} aria-hidden>Source</span>
           <Select className={FIELD} look="choice" aria-label="Source" value={source} onChange={setSource} options={[{ value: 'csv', label: 'CSV' }, { value: 'json', label: 'JSON' }, { value: 'sql', label: 'SQL dump' }, { value: 'parquet', label: 'Parquet' }]} />
@@ -176,5 +189,5 @@ export function ImportDialog({ sid, table: ref, file: dropped, onClose, onDone, 
         {(!job?.done || !!job.error) && <button className="btn-primary" disabled={running || !file || !ready || info.isPending || (gate?.password && !password) || undefined} onClick={() => start(!!gate)}>{job?.error ? 'Import again' : 'Import'}</button>}
       </div>
     </Dialog>
-  )
+  </div>)
 }

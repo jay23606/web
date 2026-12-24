@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 const store = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) } }
 globalThis.sessionStorage = store()
 globalThis.localStorage = store()
-const { openSessions, loadTabs, lastWorkspaces, remember, renameConnection, dropConnection, tabsFor } = await import('../src/utils/workspaces.ts')
+const { autosave, autosaved, noteAutosaved, toAutosave, openSessions, loadTabs, lastWorkspaces, remember, renameConnection, dropConnection, tabsFor } = await import('../src/utils/workspaces.ts')
 
 test('P2-29: valid JSON of the wrong shape reads like nothing stored', () => {
   for (const bad of ['5', '[]', '"x"', 'true']) {
@@ -60,4 +60,24 @@ test('a session has one name', () => {
   assert.deepEqual(openSessions(), { b: 's1' })
   remember('d', 's3')
   assert.deepEqual(openSessions(), { b: 's1', d: 's3' })
+})
+
+test('a save of the open tabs says what this page read or saved last', async () => {
+  const sql = (...l) => l.map((text) => ({ kind: 'sql', text })), sent = []
+  const put = async (b) => { sent.push(structuredClone(b)) }
+  await autosave('c', sql('a'), put)
+  noteAutosaved('c', sql('a'))
+  await Promise.all([autosave('c', sql('a1'), put), autosave('c', sql('a12'), put)]) // typed on before the first answer
+  await assert.rejects(autosave('c', sql('lost'), async () => { throw new Error('no answer') }))
+  await autosave('c', sql('a123'), put)
+  assert.deepEqual(sent.map((b) => b.was?.map((t) => t.text)), [undefined, ['a'], ['a1'], ['a12']])
+  assert.deepEqual(JSON.parse(sessionStorage.getItem('manydb-autosaved-c')), sql('a123'))
+  renameConnection('c', 'd')
+  assert.deepEqual(autosaved('d'), sql('a123'))
+})
+
+test('auto_save_tabs = first keeps the editors that came back until they are closed', () => {
+  const tabs = [{ kind: 'table', name: 't' }, { kind: 'sql', text: ' ' }, { kind: 'sql', text: 'a' }, { kind: 'sql', text: 'b' }, { kind: 'sql', text: 'c', back: true }]
+  assert.deepEqual(toAutosave('first', tabs).map((t) => t.text), ['a', 'c'])
+  assert.deepEqual(toAutosave('all', tabs), [{ kind: 'table', name: 't' }, { kind: 'sql', text: 'a' }, { kind: 'sql', text: 'b' }, { kind: 'sql', text: 'c' }])
 })
