@@ -123,3 +123,20 @@ test('Explain asks for the values a statement needs, with those of the last run 
   await expect(plan).toContainText('where id = 3')
   await expect(plan.getByRole('treeitem').first()).toBeVisible()
 })
+
+test('the key that fills parameters finds them in the other formats too', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /^Connect to / }).first().click()
+  await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
+  await page.getByRole('button', { name: 'New query', exact: true }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Query parameters' }), first = page.getByRole('grid', { name: 'Query result' }).getByRole('gridcell').first()
+  for (const [sql, name, format] of [['select ${x} + 1', 'x', '${name}'], ['select ? + 1', '1', /by position/], ['select :a + 1, ?', 'a', ':name']] as const) { // the last has two: the settings' format comes first
+    await type(page, sql)
+    await fill(page)
+    await expect(dialog.getByRole('button', { name: 'Parameter format' })).toHaveText(format)
+    await dialog.getByLabel(name, { exact: true }).fill('41')
+    if (name === 'a') break
+    await settled(page, () => page.keyboard.press('Enter'))
+    await expect(first).toHaveText('42')
+  }
+})
