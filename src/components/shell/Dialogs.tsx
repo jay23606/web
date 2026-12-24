@@ -46,14 +46,15 @@ const stack: object[] = [] // the open dialogs, the top-most last: Escape closes
 
 // wide: 960px for tables and side-by-side panes; 'mid' is 800px, for a form with a list of its sections beside it; otherwise 680px
 // onOutside: what a click beside the dialog does, where that is not the same as closing it
-export function Dialog({ title, children, onClose, onOutside = onClose, wide }: { title: string; children: ReactNode; onClose: () => void; onOutside?: () => void; wide?: boolean | 'mid' }) {
+// unasked: it opened by itself, so the first focus is on the dialog and not on a control, where the next Space or Enter would press it
+export function Dialog({ title, children, onClose, onOutside = onClose, wide, unasked }: { title: string; children: ReactNode; onClose: () => void; onOutside?: () => void; wide?: boolean | 'mid'; unasked?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
   const close = useRef(onClose); close.current = onClose
   useReturnFocus()
   // focus moves into the dialog (unless a field took it with autoFocus), Tab stays inside it, and closing returns focus to where it was
   useEffect(() => {
     const el = box.current
-    if (el && !el.contains(document.activeElement)) (el.querySelector<HTMLElement>(FOCUSABLE) ?? el).focus()
+    if (el && !el.contains(document.activeElement)) ((!unasked && el.querySelector<HTMLElement>(FOCUSABLE)) || el).focus()
     const me = {}
     stack.push(me)
     // Escape is heard on the window, not on the box: when Save disables the focused button the focus falls to <body>, where the box hears nothing.

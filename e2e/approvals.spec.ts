@@ -46,3 +46,39 @@ test('an answer that comes too late says so', async ({ page }) => {
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
+
+test('a sheet that opens while the user types takes none of the keys as an answer', async ({ page }) => {
+  const mcp = await played(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Connect', exact: true }).nth(3).click()
+  await expect(page.getByRole('treeitem', { name: 'customers', exact: true }).last()).toBeVisible()
+  await page.keyboard.press('Control+d'); await page.keyboard.press('e')
+  const editor = page.locator('.cm-content').last()
+  await editor.click()
+  mcp.ask('a', 'update customers set name = 1')
+  // on past the 700 ms after the sheet opened: Space, Enter, Escape and Tab are all keys of the editor
+  for (let n = 0, seen = 0; seen < 24 && n < 200; n++) {
+    await page.keyboard.press(['a', 'Space', 'b', 'Enter', 'c', 'Escape', 'd', 'Tab', 'Space'][n % 9])
+    await page.waitForTimeout(60)
+    if (await sheet(page).isVisible()) seen++
+  }
+  await expect(sheet(page)).toBeVisible()
+  expect(mcp.answers).toEqual([])
+  // the typing has stopped: Esc denies, and the focus goes back to where it was
+  await page.waitForTimeout(800)
+  await page.keyboard.press('Escape')
+  await expect(sheet(page)).toBeHidden()
+  expect(mcp.answers).toEqual([{ id: 'a', approve: false }])
+  await expect(editor).toBeFocused()
+  // nobody types: still no button has the focus, so Space and Enter answer nothing; Tab goes to Close, then Deny, then Approve
+  mcp.ask('b', 'delete from customers')
+  await expect(sheet(page)).toBeVisible()
+  await expect(sheet(page)).toBeFocused()
+  await page.waitForTimeout(800)
+  await page.keyboard.press('Space'); await page.keyboard.press('Enter')
+  await expect(sheet(page)).toBeVisible()
+  expect(mcp.answers).toHaveLength(1)
+  await sheet(page).getByRole('button', { name: 'Approve' }).press('Enter')
+  await expect(sheet(page)).toBeHidden()
+  expect(mcp.answers[1]).toEqual({ id: 'b', approve: true })
+})
